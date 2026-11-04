@@ -32,6 +32,7 @@ _FIELDS = {
     "personality_style": "SALIERI_PERSONALITY_STYLE",
     "response_length": "SALIERI_RESPONSE_LENGTH",
     "mascot_character": "SALIERI_MASCOT_CHARACTER",
+    "proactivity_level": "SALIERI_PROACTIVITY_LEVEL",
 }
 
 _DEFAULTS = {
@@ -47,12 +48,14 @@ _DEFAULTS = {
     "personality_style": "",
     "response_length": "normal",
     "mascot_character": "female",
+    "proactivity_level": "off",
 }
 
 # Fields restricted to a fixed set of values: {key: (allowed, ...)}
 _ENUM_FIELDS = {
     "response_length": ("concise", "normal", "detailed"),
     "mascot_character": ("male", "female"),
+    "proactivity_level": ("off", "low", "medium", "high"),
 }
 
 # Model name used when the user hasn't picked one, per provider.

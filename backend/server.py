@@ -58,7 +58,12 @@ from settings import SettingsStore
 from tts import TTSEngine
 from stt import STTEngine
 
+from events import EventBus, Event
+from agent_state import AgentState, AgentStateManager
+from proactive import ProactiveEngine
+from tools.base import ToolRegistry
 from tools.reminders import ReminderStore, parse_time, parse_reminder_intent, reminder_scheduler
+from tools.reminder_tools import SetReminderTool, ListRemindersTool, CancelReminderTool
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("salieri-backend")
@@ -119,8 +124,17 @@ class SalieriBackend:
         self.tts = TTSEngine()
         self.stt = STTEngine()
         self.active_voice_call = False
+        self.events = EventBus()
+        self.tool_registry = ToolRegistry()
+        self.tool_registry.register(SetReminderTool(self.reminders))
+        self.tool_registry.register(ListRemindersTool(self.reminders))
+        self.tool_registry.register(CancelReminderTool(self.reminders))
+        self.state_manager = AgentStateManager(self.events)
+        self.proactive = ProactiveEngine()
         self.websocket = None
         self._scheduler_task = None
+        self.protocol_version = 0
+        self.heartbeat_interval = 30
         # Apply the persisted voice/personality settings from the last session
         # so the first chat already reflects what the user configured.
         self._apply_user_settings()
@@ -141,9 +155,27 @@ class SalieriBackend:
         # (handled in the update_settings handler).
         self.tts.set_voice(self.personality.default_voice, self.personality.default_rate)
 
+        # Configure proactive behavior from settings.
+        self.proactive.configure(
+            level=eff.get("proactivity_level", "off"),
+            greeting=self.personality.get_greeting(),
+            user_name=self.memory.get_user_profile().get("name", ""),
+        )
+
     async def handle_message(self, websocket, data: dict):
         """Route incoming messages from the frontend."""
         msg_type = data.get("type", "")
+
+        # Forward system events from the Tauri shell to the event bus.
+        if msg_type == "system_event":
+            event_name = data.get("event", "")
+            if event_name in ("focus", "blur"):
+                await self.events.emit(Event(
+                    type=f"system.{event_name}",
+                    data=data.get("data", {}),
+                    source="tauri",
+                ))
+            return
 
         if msg_type == "chat":
             await self.handle_chat(websocket, data.get("content", ""))
@@ -169,7 +201,7 @@ class SalieriBackend:
             })
 
         elif msg_type == "load_history":
-            await self.handle_load_history(websocket, data.get("limit", 100))
+            await self.handle_load_history(websocket, data.get("limit", 100), data.get("offset", 0))
 
         elif msg_type == "clear_history":
             await self.handle_clear_history(websocket)
@@ -192,8 +224,29 @@ class SalieriBackend:
         elif msg_type == "test_connection":
             await self.handle_test_connection(websocket)
 
+        elif msg_type == "handshake":
+            version = data.get("protocol_version", 0)
+            self.protocol_version = min(version, 1)
+            interval = data.get("heartbeat_interval", 30)
+            self.heartbeat_interval = max(5, min(interval, 120))
+            response = {
+                "type": "handshake_ack",
+                "protocol_version": self.protocol_version,
+                "heartbeat_interval": self.heartbeat_interval,
+                "server_version": "0.3.1",
+            }
+            msg_id = data.get("id")
+            if msg_id is not None:
+                response["id"] = msg_id
+            await self.send_json(websocket, response)
+
+
         elif msg_type == "ping":
-            await self.send_json(websocket, {"type": "pong"})
+            response = {"type": "pong"}
+            msg_id = data.get("id")
+            if msg_id is not None:
+                response["id"] = msg_id
+            await self.send_json(websocket, response)
 
         else:
             await self.send_json(websocket, {
@@ -202,41 +255,27 @@ class SalieriBackend:
             })
 
     async def handle_chat(self, websocket, content: str):
-        """Process a chat message through the full pipeline."""
-        try:
-            # Check for reminder intent before the full LLM pipeline
-            reminder_intent = parse_reminder_intent(content)
-            if reminder_intent:
-                fire_at = parse_time(reminder_intent["fire_at"])
-                reminder_id = self.reminders.add_reminder(
-                    reminder_intent["message"], fire_at, reminder_intent.get("recurring")
-                )
-                await self.send_json(websocket, {
-                    "type": "reminder_set",
-                    "id": reminder_id,
-                    "message": reminder_intent["message"],
-                    "fire_at": fire_at,
-                    "recurring": reminder_intent.get("recurring"),
-                })
-                await self.send_json(websocket, {
-                    "type": "chat_response",
-                    "content": f"I've set a reminder: '{reminder_intent['message']}' at {reminder_intent['fire_at']}.",
-                    "emotion": "neutral",
-                })
-                return
+        """Process a chat message through the full pipeline.
 
-            # Extract personal facts (name, age, occupation, ...) from the
-            # user's message and persist them. Runs on a worker thread so a
-            # slow/blocked DB never stalls the websocket loop. Extract BEFORE
-            # building the prompt so this very message can benefit.
+        Uses LLM function calling when tools are available.  The LLM can
+        invoke tools (e.g. set_reminder) and the results are fed back into
+        the conversation for a natural response.  Falls back to regex-based
+        reminder detection when function calling is not supported.
+        """
+        try:
+            await self.events.emit(Event(type="user.chat", data={"content": content}, source="user"))
+            await self.state_manager.transition(AgentState.THINKING)
+
+            # Extract personal facts before building the prompt.
             try:
                 await asyncio.to_thread(self.memory.extract_facts, content)
             except Exception as fact_err:
                 logger.warning(f"Fact extraction failed (non-critical): {fact_err}")
 
-            # Retrieve relevant memories and recent context
+            # Retrieve relevant memories, recent context, and compressed history
             memories = self.memory.search(content, limit=5)
             recent_context = self.memory.get_recent_context(count=10)
+            summarized_context = self.memory.get_summarized_context(limit=5)
             profile = self.memory.profile_summary()
 
             # Build the message array with personality, memory, and context
@@ -244,20 +283,98 @@ class SalieriBackend:
                 content, memories, recent_context, user_profile=profile
             )
 
-            # Generate response from LLM
-            response_text = ""
-            emotion = "neutral"
+            # Inject compressed long-term context
+            if summarized_context:
+                system_idx = next(
+                    (i for i, m in enumerate(messages) if m["role"] == "system"),
+                    0,
+                )
+                for j, summary_msg in enumerate(summarized_context):
+                    messages.insert(system_idx + 1 + j, summary_msg)
 
-            async for chunk in self.llm.chat_stream(messages):
-                response_text += chunk
+            # --- Tool-calling loop ---
+            # Try LLM function calling first.  If the model returns tool
+            # calls, execute them and feed results back for up to 3 rounds.
+            tool_schemas = self.tool_registry.schemas()
+            response_text = ""
+            used_tools = False
+
+            for _round in range(3):
+                try:
+                    result = await self.llm.chat_with_tools(messages, tool_schemas)
+                except Exception:
+                    break  # fall through to streaming
+
+                if not result.get("tool_calls"):
+                    response_text = result.get("content", "")
+                    if response_text:
+                        used_tools = True
+                    break
+
+                # Execute each tool call
+                used_tools = True
+                messages.append({"role": "assistant", "content": result.get("content", ""), "tool_calls": [
+                    {"id": tc["id"], "type": "function", "function": {"name": tc["name"], "arguments": str(tc["arguments"])}}
+                    for tc in result["tool_calls"]
+                ]})
+
+                for tc in result["tool_calls"]:
+                    tool_result = await self.tool_registry.execute(tc["name"], tc["arguments"])
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tc["id"],
+                        "content": tool_result.output,
+                    })
+
+                    # Emit tool-specific events
+                    if tc["name"] == "set_reminder" and tool_result.success:
+                        await self.send_json(websocket, {
+                            "type": "reminder_set",
+                            **tool_result.data,
+                        })
+                # Loop to let the LLM generate a natural response incorporating tool results
+
+            # If tool calling produced a response, send it directly.
+            # Otherwise fall back to streaming (model may not support tools).
+            if used_tools and response_text:
                 await self.send_json(websocket, {
                     "type": "chat_stream",
-                    "content": chunk,
+                    "content": response_text,
                     "streamId": "current",
                 })
-
-            # Signal end of stream
-            await self.send_json(websocket, {"type": "stream_end"})
+                await self.send_json(websocket, {"type": "stream_end"})
+            elif not used_tools:
+                # Regex fallback for reminder detection (models without tool support)
+                reminder_intent = parse_reminder_intent(content)
+                if reminder_intent:
+                    fire_at = parse_time(reminder_intent["fire_at"])
+                    reminder_id = self.reminders.add_reminder(
+                        reminder_intent["message"], fire_at, reminder_intent.get("recurring")
+                    )
+                    await self.send_json(websocket, {
+                        "type": "reminder_set",
+                        "id": reminder_id,
+                        "message": reminder_intent["message"],
+                        "fire_at": fire_at,
+                        "recurring": reminder_intent.get("recurring"),
+                    })
+                    response_text = f"I've set a reminder: '{reminder_intent['message']}' at {reminder_intent['fire_at']}."
+                    await self.send_json(websocket, {
+                        "type": "chat_stream",
+                        "content": response_text,
+                        "streamId": "current",
+                    })
+                    await self.send_json(websocket, {"type": "stream_end"})
+                else:
+                    # Standard streaming response
+                    async for chunk in self.llm.chat_stream(messages):
+                        response_text += chunk
+                        await self.send_json(websocket, {
+                            "type": "chat_stream",
+                            "content": chunk,
+                            "streamId": "current",
+                        })
+                    await self.send_json(websocket, {"type": "stream_end"})
 
             # Detect emotion from response
             emotion = self.personality.detect_emotion(response_text)
@@ -268,6 +385,8 @@ class SalieriBackend:
                 "content": response_text,
                 "emotion": emotion,
             })
+
+            await self.state_manager.transition(AgentState.IDLE)
 
             # Store conversation in memory
             self.memory.store_conversation(content, response_text)
@@ -299,19 +418,32 @@ class SalieriBackend:
                 "message": f"Failed to generate response: {str(e)}"
             })
 
-    async def handle_load_history(self, websocket, limit: int = 100):
+    async def handle_load_history(self, websocket, limit: int = 100, offset: int = 0):
         """Restore prior exchanges so the UI isn't blank on every launch.
 
         Runs on a worker thread: sqlite reads can block when the DB is large,
         and we never want to stall the websocket loop.
+
+        Supports pagination via offset for loading older history on scroll.
         """
         try:
             limit = max(1, min(int(limit or 100), 1000))
         except (TypeError, ValueError):
             limit = 100
         try:
-            history = await asyncio.to_thread(self.memory.get_history, limit)
-            await self.send_json(websocket, {"type": "history", "history": history})
+            offset = max(0, int(offset or 0))
+        except (TypeError, ValueError):
+            offset = 0
+        try:
+            history = await asyncio.to_thread(self.memory.get_history, limit, offset)
+            total = await asyncio.to_thread(self.memory.get_conversation_count)
+            await self.send_json(websocket, {
+                "type": "history",
+                "history": history,
+                "total": total,
+                "offset": offset,
+                "has_more": offset + limit < total,
+            })
         except Exception as e:
             logger.error(f"History load failed: {e}")
             await self.send_json(websocket, {
@@ -474,6 +606,7 @@ class SalieriBackend:
         """Start listening for speech."""
         try:
             self.stt.start_listening()
+            await self.state_manager.transition(AgentState.LISTENING)
             await self.send_json(websocket, {"type": "status", "status": "listening"})
         except Exception as e:
             logger.error(f"STT start error: {e}")
@@ -492,6 +625,7 @@ class SalieriBackend:
                     "content": text,
                 })
                 # Auto-send the transcribed text as a chat message
+                await self.state_manager.transition(AgentState.IDLE)
                 await self.handle_chat(websocket, text)
         except Exception as e:
             logger.error(f"STT stop error: {e}")
@@ -541,6 +675,23 @@ async def handler(websocket):
     backend = SalieriBackend()
     backend.websocket = websocket
     logger.info("Client connected")
+    await backend.events.emit(Event(type="system.connected", source="websocket"))
+
+    # Start proactive behavior — sends greeting, monitors idle, etc.
+    async def proactive_send(prompt: str):
+        await backend.handle_chat(websocket, prompt)
+
+    backend.proactive.start(backend.events, proactive_send)
+
+    # Forward agent state changes to the frontend.
+    async def on_state_change(event):
+        if backend.websocket:
+            await backend.send_json(backend.websocket, {
+                "type": "agent_state",
+                "state": event.data.get("new_state", "idle"),
+            })
+
+    backend.events.on("agent.state_change", on_state_change)
 
     backend._scheduler_task = asyncio.create_task(
         reminder_scheduler(backend.reminders, lambda r: _fire_reminder(backend, r))
@@ -565,6 +716,7 @@ async def handler(websocket):
                 await backend._scheduler_task
             except asyncio.CancelledError:
                 pass
+        backend.proactive.stop()
         backend.stt.cleanup()
 
 

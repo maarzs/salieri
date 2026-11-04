@@ -9,7 +9,7 @@ import sqlite3
 import json
 import logging
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 
 logger = logging.getLogger("salieri.memory")
@@ -101,6 +101,25 @@ class MemoryStore:
             )
         """)
 
+        
+        # Schema migrations: add columns introduced after the initial release.
+        # ALTER TABLE ... ADD COLUMN is safe to call repeatedly in SQLite —
+        # it raises an error if the column already exists, which we ignore.
+        for stmt in [
+            "ALTER TABLE memories ADD COLUMN last_accessed DATETIME",
+            "ALTER TABLE memories ADD COLUMN access_count INTEGER DEFAULT 0",
+            "ALTER TABLE conversations ADD COLUMN summary TEXT",
+        ]:
+            try:
+                self.conn.execute(stmt)
+            except sqlite3.OperationalError:
+                pass  # column already exists
+
+        # Index for pagination queries on conversations.
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_conversations_id ON conversations(id)"
+        )
+
         self.conn.commit()
 
     def store_conversation(self, user_msg: str, response: str, emotion: str = "neutral"):
@@ -111,7 +130,7 @@ class MemoryStore:
         )
         self.conn.commit()
 
-    def get_history(self, limit: int = 100) -> list[dict]:
+    def get_history(self, limit: int = 100, offset: int = 0) -> list[dict]:
         """Return the most recent exchanges, oldest first, for UI restore.
 
         Timestamps are normalized to epoch milliseconds so the renderer can
@@ -119,8 +138,8 @@ class MemoryStore:
         """
         rows = self.conn.execute(
             "SELECT user_message, salieri_response, emotion, timestamp "
-            "FROM conversations ORDER BY id DESC LIMIT ?",
-            (limit,),
+            "FROM conversations ORDER BY id DESC LIMIT ? OFFSET ?",
+            (limit, offset),
         ).fetchall()
 
         history = []
@@ -256,16 +275,24 @@ class MemoryStore:
             score = overlap / max(1, min(len(query_words), len(mem_words)))
             if category in ("name", "age", "occupation", "location"):
                 score += 0.25 * overlap
-            scored.append((score, content, category))
+            # Weight by importance (default 0.5) so frequently accessed
+            # or explicitly important memories rank higher.
+            score *= (0.5 + importance)
+            scored.append((score, content, category, _id))
 
         scored.sort(key=lambda x: x[0], reverse=True)
-        for score, content, category in scored[:limit]:
+        hit_ids = []
+        for score, content, category, mem_id in scored[:limit]:
             results.append({
                 "type": "memory",
                 "content": content,
                 "category": category,
                 "relevance": round(score, 3),
             })
+            hit_ids.append(mem_id)
+
+        # Bump access stats for retrieved memories.
+        self._touch_memories(hit_ids)
 
         return results
 
@@ -316,6 +343,101 @@ class MemoryStore:
             context.append({"role": "user", "content": row[0]})
             context.append({"role": "assistant", "content": row[1]})
         return context
+    def _touch_memories(self, ids: list[int]):
+        """Bump access_count and last_accessed for retrieved memories.
+
+        This feeds the importance-decay system: frequently recalled facts
+        stay relevant; forgotten ones decay.
+        """
+        if not ids:
+            return
+        placeholders = ",".join("?" for _ in ids)
+        self.conn.execute(
+            f"UPDATE memories SET access_count = COALESCE(access_count, 0) + 1, "
+            f"last_accessed = CURRENT_TIMESTAMP WHERE id IN ({placeholders})",
+            ids,
+        )
+        self.conn.commit()
+
+    def _recency_weight(self, timestamp_str: str | None, half_life_days: float = 30.0) -> float:
+        """Exponential decay weight based on how old a memory is.
+
+        Returns a value in (0, 1] where 1.0 is "just created" and 0.5 is
+        one half-life (default 30 days) old. Used to discount stale memories
+        in search ranking without discarding them outright.
+        """
+        if not timestamp_str:
+            return 0.5
+        try:
+            import math
+            age = datetime.utcnow() - datetime.fromisoformat(str(timestamp_str))
+            days = max(age.total_seconds() / 86400.0, 0)
+            return math.exp(-0.693 * days / half_life_days)
+        except Exception:
+            return 0.5
+
+    def get_conversation_count(self) -> int:
+        """Return total number of stored conversations."""
+        row = self.conn.execute("SELECT COUNT(*) FROM conversations").fetchone()
+        return row[0] if row else 0
+
+    def summarize_old_conversations(self, keep_recent: int = 20) -> list[dict]:
+        """Return older conversations that should be summarized.
+
+        Finds conversations older than the most recent `keep_recent` that
+        have no summary yet. The caller (server.py) is responsible for
+        generating the summary text via the LLM and calling
+        `store_summary()` to persist it.
+        """
+        rows = self.conn.execute(
+            "SELECT id, user_message, salieri_response, emotion, timestamp "
+            "FROM conversations "
+            "WHERE summary IS NULL "
+            "AND id NOT IN ("
+            "  SELECT id FROM conversations ORDER BY id DESC LIMIT ?"
+            ") "
+            "ORDER BY id ASC LIMIT 10",
+            (keep_recent,),
+        ).fetchall()
+
+        return [
+            {
+                "id": r[0],
+                "user_message": r[1],
+                "response": r[2],
+                "emotion": r[3],
+                "timestamp": r[4],
+            }
+            for r in rows
+        ]
+
+    def store_summary(self, conversation_id: int, summary: str):
+        """Persist a summarized version of an old conversation."""
+        self.conn.execute(
+            "UPDATE conversations SET summary = ? WHERE id = ?",
+            (summary, conversation_id),
+        )
+        self.conn.commit()
+
+    def get_summarized_context(self, limit: int = 10) -> list[dict]:
+        """Retrieve summaries of older conversations for context injection.
+
+        Returns summarized exchanges (oldest first) that precede the recent
+        raw context, giving the LLM compressed long-term memory.
+        """
+        rows = self.conn.execute(
+            "SELECT summary, timestamp FROM conversations "
+            "WHERE summary IS NOT NULL "
+            "ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+
+        return [
+            {"role": "system", "content": f"[Earlier conversation summary] {r[0]}"}
+            for r in reversed(rows)
+            if r[0]
+        ]
+
 
     def close(self):
         self.conn.close()

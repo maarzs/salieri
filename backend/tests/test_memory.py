@@ -152,3 +152,109 @@ def test_recent_context_pairs_user_and_assistant(memory_store):
         {"role": "user", "content": "hello there"},
         {"role": "assistant", "content": "hi!"},
     ]
+
+
+# ---------------------------------------------------------------------------
+# Pagination
+# ---------------------------------------------------------------------------
+
+def test_history_offset_paginates(memory_store):
+    for i in range(6):
+        memory_store.store_conversation(f"q{i}", f"a{i}")
+    # First page: most recent 3
+    page1 = memory_store.get_history(limit=3, offset=0)
+    assert [h["user_message"] for h in page1] == ["q3", "q4", "q5"]
+    # Second page: next 3
+    page2 = memory_store.get_history(limit=3, offset=3)
+    assert [h["user_message"] for h in page2] == ["q0", "q1", "q2"]
+
+
+def test_get_conversation_count(memory_store):
+    assert memory_store.get_conversation_count() == 0
+    memory_store.store_conversation("q1", "a1")
+    memory_store.store_conversation("q2", "a2")
+    assert memory_store.get_conversation_count() == 2
+
+
+# ---------------------------------------------------------------------------
+# Access tracking
+# ---------------------------------------------------------------------------
+
+def test_touch_memories_increments_count(memory_store):
+    memory_store.store_memory("user likes chess", category="interest")
+    # Get the ID of the just-inserted row.
+    row = memory_store.conn.execute(
+        "SELECT id FROM memories ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    mem_id = row[0]
+
+    # Before any search: access_count should be 0.
+    cnt = memory_store.conn.execute(
+        "SELECT COALESCE(access_count, 0) FROM memories WHERE id = ?", (mem_id,)
+    ).fetchone()[0]
+    assert cnt == 0
+
+    # Search that hits this memory.
+    results = memory_store.search("chess")
+    assert results, "should find chess memory"
+
+    cnt = memory_store.conn.execute(
+        "SELECT COALESCE(access_count, 0) FROM memories WHERE id = ?", (mem_id,)
+    ).fetchone()[0]
+    assert cnt == 1
+
+
+# ---------------------------------------------------------------------------
+# Conversation summarization
+# ---------------------------------------------------------------------------
+
+def test_summarize_old_returns_unsummarized(memory_store):
+    for i in range(25):
+        memory_store.store_conversation(f"q{i}", f"a{i}")
+
+    # With keep_recent=20, there should be 5 unsummarized old conversations.
+    old = memory_store.summarize_old_conversations(keep_recent=20)
+    assert len(old) == 5
+    assert old[0]["user_message"] == "q0"
+
+
+def test_store_summary_marks_as_done(memory_store):
+    for i in range(25):
+        memory_store.store_conversation(f"q{i}", f"a{i}")
+
+    old = memory_store.summarize_old_conversations(keep_recent=20)
+    for conv in old:
+        memory_store.store_summary(conv["id"], f"Summary of {conv['user_message']}")
+
+    # After summarizing, no more unsummarized old conversations.
+    remaining = memory_store.summarize_old_conversations(keep_recent=20)
+    assert remaining == []
+
+
+def test_get_summarized_context(memory_store):
+    for i in range(25):
+        memory_store.store_conversation(f"q{i}", f"a{i}")
+
+    old = memory_store.summarize_old_conversations(keep_recent=20)
+    for conv in old:
+        memory_store.store_summary(conv["id"], f"Summary of {conv['user_message']}")
+
+    context = memory_store.get_summarized_context(limit=3)
+    assert len(context) == 3
+    assert context[0]["role"] == "system"
+    assert "[Earlier conversation summary]" in context[0]["content"]
+
+
+# ---------------------------------------------------------------------------
+# Importance-weighted scoring
+# ---------------------------------------------------------------------------
+
+def test_search_factors_importance(memory_store):
+    # Store two memories with different importance levels.
+    memory_store.store_memory("user plays guitar in bands", category="interest", importance=0.9)
+    memory_store.store_memory("user plays guitar at home", category="interest", importance=0.1)
+
+    results = memory_store.search("guitar")
+    assert len(results) == 2
+    # Higher-importance memory should rank first.
+    assert "bands" in results[0]["content"]

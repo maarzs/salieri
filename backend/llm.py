@@ -262,6 +262,71 @@ class LLMEngine:
                 data = await resp.json()
                 return data.get("message", {}).get("content", "")
 
+    async def chat_with_tools(self, messages: list[dict], tools: list[dict]) -> dict:
+        """Chat with function-calling support.  Returns a dict with:
+            - content: str (text response, may be empty if tool call)
+            - tool_calls: list[dict] (each with id, name, arguments)
+
+        Falls back to a plain chat() when the provider does not support
+        function calling or no tools are provided.
+        """
+        self._guard_ready()
+
+        if not tools:
+            text = await self.chat(messages)
+            return {"content": text, "tool_calls": []}
+
+        if self.provider == "openai" and self._client:
+            response = await self._client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                tools=tools,
+                tool_choice="auto",
+                temperature=0.8,
+                max_tokens=1024,
+            )
+            msg = response.choices[0].message
+            tool_calls = []
+            if msg.tool_calls:
+                import json
+                for tc in msg.tool_calls:
+                    try:
+                        args = json.loads(tc.function.arguments)
+                    except (json.JSONDecodeError, TypeError):
+                        args = {}
+                    tool_calls.append({
+                        "id": tc.id,
+                        "name": tc.function.name,
+                        "arguments": args,
+                    })
+            return {"content": msg.content or "", "tool_calls": tool_calls}
+
+        elif self.provider == "ollama" and self._client:
+            try:
+                response = await self._client.chat(
+                    model=self.model,
+                    messages=messages,
+                    tools=tools,
+                )
+                msg = response.get("message", {})
+                tool_calls = []
+                for tc in msg.get("tool_calls", []):
+                    fn = tc.get("function", {})
+                    tool_calls.append({
+                        "id": tc.get("id", ""),
+                        "name": fn.get("name", ""),
+                        "arguments": fn.get("arguments", {}),
+                    })
+                return {"content": msg.get("content", ""), "tool_calls": tool_calls}
+            except Exception:
+                # Ollama model may not support tools — fall back to plain chat
+                text = await self.chat(messages)
+                return {"content": text, "tool_calls": []}
+
+        else:
+            text = await self._http_generate(messages)
+            return {"content": text, "tool_calls": []}
+
     async def list_models(self) -> list[str]:
         """Fetch available model names from the configured provider.
 
