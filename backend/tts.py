@@ -1,14 +1,14 @@
 """
 TTS Engine - Text-to-Speech using Edge TTS (free, natural voices).
 
-Uses Microsoft Edge's free TTS service. Falls back to Windows SAPI if needed.
+Uses Microsoft Edge's online TTS service.
 Set SALIERI_TTS_ENABLED=false to disable TTS entirely.
 """
 
 import asyncio
 import base64
 import logging
-import tempfile
+import re
 import os
 from pathlib import Path
 
@@ -22,8 +22,18 @@ except ImportError:
     logger.warning("edge-tts not installed, TTS will be limited")
 
 
+def spoken_text(text: str) -> str:
+    """Avoid reading markup, long URLs and literal code aloud."""
+    text = re.sub(r'\x60{3}[\s\S]*?(?:\x60{3}|$)', 'See the code in chat.', text)
+    text = re.sub(r'!?\[([^\]]+)\]\(https?://[^)]+\)', r'\1', text)
+    text = re.sub(r'https?://\S+', 'the link in chat', text)
+    text = re.sub(r'(?m)^\s*(?:#{1,6}|[-*>])\s+', '', text)
+    text = re.sub(r'(\*{1,2}|__|\x60)([^\n]+?)\1', r'\2', text)
+    return re.sub(r'\s+', ' ', text).strip()
+
+
 class TTSEngine:
-    """Text-to-speech engine with Edge TTS as primary, SAPI as fallback."""
+    """Text-to-speech engine for Edge TTS."""
 
     def __init__(self):
         self.voice = os.getenv("SALIERI_TTS_VOICE", "en-US-AriaNeural")
@@ -65,7 +75,7 @@ class TTSEngine:
             return None
 
         try:
-            return await self._edge_tts(text)
+            return await self._edge_tts(spoken_text(text))
         except Exception as e:
             logger.error(f"Edge TTS failed: {e}")
             return None

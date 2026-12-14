@@ -87,8 +87,8 @@ class LLMEngine:
             s.get("ollama_host")
             or os.getenv("OLLAMA_HOST", "http://localhost:11434")
         )
-        self.api_key = s.get("api_key") or os.getenv("OPENAI_API_KEY", "")
-        self.base_url = s.get("base_url") or os.getenv("OPENAI_BASE_URL", "") or None
+        self.api_key = s.get("api_key", os.getenv("OPENAI_API_KEY", ""))
+        self.base_url = s.get("base_url", os.getenv("OPENAI_BASE_URL", "")) or "https://api.openai.com/v1"
 
         default_model = "gpt-4o-mini" if self.provider == "openai" else "llama3.2:3b"
         self.model = s.get("model") or os.getenv("SALIERI_LLM_MODEL", default_model)
@@ -153,7 +153,7 @@ class LLMEngine:
                 return
 
             try:
-                kwargs = {"api_key": self.api_key}
+                kwargs = {"api_key": self.api_key, "timeout": 45.0, "max_retries": 0}
                 if self.base_url:
                     kwargs["base_url"] = self.base_url
                     logger.info(
@@ -302,26 +302,21 @@ class LLMEngine:
             return {"content": msg.content or "", "tool_calls": tool_calls}
 
         elif self.provider == "ollama" and self._client:
-            try:
-                response = await self._client.chat(
-                    model=self.model,
-                    messages=messages,
-                    tools=tools,
-                )
-                msg = response.get("message", {})
-                tool_calls = []
-                for tc in msg.get("tool_calls", []):
-                    fn = tc.get("function", {})
-                    tool_calls.append({
-                        "id": tc.get("id", ""),
-                        "name": fn.get("name", ""),
-                        "arguments": fn.get("arguments", {}),
-                    })
-                return {"content": msg.get("content", ""), "tool_calls": tool_calls}
-            except Exception:
-                # Ollama model may not support tools — fall back to plain chat
-                text = await self.chat(messages)
-                return {"content": text, "tool_calls": []}
+            response = await self._client.chat(
+                model=self.model,
+                messages=messages,
+                tools=tools,
+            )
+            msg = response.get("message", {})
+            tool_calls = []
+            for tc in msg.get("tool_calls") or []:
+                fn = tc.get("function", {})
+                tool_calls.append({
+                    "id": tc.get("id", ""),
+                    "name": fn.get("name", ""),
+                    "arguments": fn.get("arguments", {}),
+                })
+            return {"content": msg.get("content", ""), "tool_calls": tool_calls}
 
         else:
             text = await self._http_generate(messages)

@@ -1,0 +1,46 @@
+/* The caption area can scroll without displacing the call controls. */
+.call {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  padding: 16px 20px 20px;
+  background: radial-gradient(ellipse 56% 38% at 50% 25%, #2b4339, transparent);
+}
+.call header, .call-options, .call footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 10px;
+}
+.call header { font-weight: 600; }
+.call time { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.call-stage { margin: 18px 0 8px; width: clamp(100px, 29vh, 180px); aspect-ratio: 1; }
+.call-status { font-size: 18px; font-weight: 600; }
+.call-meter { display: flex; height: 36px; align-items: center; gap: 4px; color: var(--mint); }
+.call-meter i { border-radius: 4px; width: 3px; background: currentColor; transition: height .08s; }
+.call-text {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #111716a8;
+  user-select: text;
+  white-space: pre-wrap;
+}
+.call-text p:first-child, .call-options span, .call-hint { color: var(--muted); }
+.call-text p + p { margin-top: 9px; }
+.call-text strong:first-child { font-size: 12px; margin-right: 4px; color: var(--mint); }
+.call-hint { font-size: 12px; margin: 9px 0; text-align: center; max-height: 54px; overflow: auto; }
+.call-options { font-size: 13px; margin-bottom: 13px; }
+.call-options label { display: flex; align-items: center; gap: 8px; }
+.call footer button { height: 46px; border-radius: 24px; width: 46px; }
+.call .call-talk { flex: 1; gap: 6px; color: #14291e; background: var(--mint); font-weight: 600; }
+.call .call-talk:hover { color: #14291e; background: #c3f1d9; }
+.call-hangup { background: #ad424b; transform: rotate(135deg); }
+.call .call-hangup:hover { background: #c64c56; }
+.call-pause { background: var(--line); }

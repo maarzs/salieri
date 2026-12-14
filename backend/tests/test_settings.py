@@ -6,6 +6,7 @@ earlier test importing server.py, and CI must behave identically.
 """
 
 import json
+import os
 
 import pytest
 
@@ -131,6 +132,38 @@ def test_public_without_key(store):
     pub = store.public()
     assert pub["api_key_set"] is False
     assert pub["api_key_hint"] == ""
+
+
+def test_key_roundtrip_and_removal(store, monkeypatch):
+    key = "sample-key-for-tests"
+    public = store.update({"api_key": key})
+    assert key not in json.dumps(public)
+    assert public["api_key_hint"] == "...ests"
+    if os.name == "nt":
+        raw = store.path.read_text(encoding="utf-8")
+        assert key not in raw
+        assert json.loads(raw)["api_key_dpapi"]
+
+    saved = SettingsStore(store.path)
+    assert saved.get("api_key") == key
+    monkeypatch.setenv("OPENAI_API_KEY", "environment-key")
+    saved.update({"api_key": None})
+    assert not SettingsStore(store.path).public()["api_key_set"]
+
+
+def test_endpoint_change_requires_fresh_key(store):
+    original = "https://first.example/v1"
+    second = "https://second.example/v1"
+    store.update({"base_url": original, "api_key": "first-key"})
+    assert store.preview({"base_url": original + "/", "api_key": ""}).get("api_key") == "first-key"
+    assert not store.preview({"base_url": second}).public()["api_key_set"]
+    assert store.get("base_url") == original
+    assert store.get("api_key") == "first-key"
+
+    store.update({"base_url": second, "api_key": ""})
+    assert not SettingsStore(store.path).public()["api_key_set"]
+    store.update({"base_url": original, "api_key": "replacement"})
+    assert SettingsStore(store.path).get("api_key") == "replacement"
 
 
 # ---------------------------------------------------------------------------

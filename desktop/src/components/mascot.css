@@ -1,0 +1,85 @@
+.mascot {
+  position: relative;
+  flex: none;
+  align-self: center;
+  width: 166px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  --lift-distance: -1.7%;
+  --breath: 4.1s;
+  transform-origin: center 95%;
+  animation: mascot-breathe var(--breath) ease-in-out infinite;
+  transition: translate .38s ease, scale .38s ease;
+}
+.mascot[data-character="male"] { --lift-distance: -.9%; --breath: 5.2s; }
+.mascot--small { width: 74px; margin: 4px 0; }
+.mascot--call { width: 100%; height: auto; pointer-events: none; }
+.mascot[role="button"] { cursor: grab; touch-action: none; }
+.mascot[role="button"]:active { cursor: grabbing; }
+.mascot:is(:hover, :active) { animation-play-state: paused; }
+.mascot__image, .mascot__face {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.mascot__image { filter: drop-shadow(0 4px 5px #0004); transition: filter .25s; }
+.mascot__face { position: absolute; inset: 0; pointer-events: none; }
+
+/* Axis-aligned poses keep the sprite and its alpha hit mask registered. */
+.mascot[data-mood="happy"] { animation: mascot-hop .66s ease-out; }
+.mascot[data-mood="surprised"] { animation: mascot-startle .58s ease-out; }
+.mascot:is([data-mood="sad"], [data-mood="sleepy"]) { scale: 1 .97; --breath: 6.2s; }
+.mascot:is([data-mood="sad"], [data-mood="sleepy"]) img {
+  filter: saturate(.7) brightness(.94) drop-shadow(0 4px 6px #0004);
+}
+.mascot[data-mood="concerned"] { translate: -1.5% 0; }
+.mascot:is([data-mood="thinking"], [data-state="thinking"], [data-state="working"]) {
+  animation: mascot-ponder 2.8s ease-in-out infinite;
+}
+.mascot[data-state="listening"] { scale: 1.04; animation: none; }
+.mascot[data-state="speaking"] { animation: mascot-breathe 1.5s ease-in-out infinite; }
+.mascot:is([data-state="speaking"], [data-state="listening"], [data-state="thinking"], :focus-visible) img {
+  filter: drop-shadow(0 0 6px #9ce3bfaa) drop-shadow(0 2px 3px #0004);
+}
+.mascot:focus-visible { outline: none; }
+
+/* Two single blinks and a double blink at irregular intervals. */
+.mascot__blink { opacity: 0; animation: mascot-blink 13s linear infinite; }
+.mascot[data-character="male"] .mascot__blink { animation-duration: 15s; animation-delay: -4s; }
+.mascot__talk { animation: mascot-talk .44s ease-in-out infinite; }
+.mascot__listen { animation: mascot-listen 1.35s ease-in-out infinite; filter: drop-shadow(0 1px 3px #193f36); }
+.mascot__spark { animation: mascot-spark 1.6s ease-out both; transform-box: fill-box; transform-origin: center; }
+@keyframes mascot-breathe {
+  50% { transform: translateY(var(--lift-distance)) scaleY(1.005); }
+}
+@keyframes mascot-hop {
+  15% { transform: scale(1.03, .96); }
+  43% { transform: translateY(-5%) scale(.99, 1.02); }
+  76% { transform: scale(1.012, .985); }
+}
+@keyframes mascot-startle {
+  28% { transform: translateY(-6%) scale(1.035); }
+  67% { transform: scaleY(.97); }
+}
+@keyframes mascot-ponder {
+  45%, 60% { transform: translate(2%, -1%); }
+}
+@keyframes mascot-blink {
+  0%, 18%, 19.4%, 50%, 51.4%, 52.3%, 53.7%, 86%, 87.4%, 100% { opacity: 0; }
+  18.4%, 19%, 50.4%, 51%, 52.7%, 53.3%, 86.4%, 87% { opacity: 1; }
+}
+@keyframes mascot-talk {
+  0%, 51%, 100% { transform: scaleY(.15); }
+  26% { transform: scaleY(.95); }
+  76% { transform: scaleY(.66); }
+}
+@keyframes mascot-listen { 50% { opacity: .45; } }
+@keyframes mascot-spark {
+  0%, 100% { opacity: 0; transform: scale(.55); }
+  28%, 60% { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mascot, .mascot * { animation: none !important; transition: none !important; }
+  .mascot__mouth, .mascot__talk { transform: scaleY(.53) !important; }
+}

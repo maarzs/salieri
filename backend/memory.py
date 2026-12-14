@@ -9,7 +9,7 @@ import sqlite3
 import json
 import logging
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 logger = logging.getLogger("salieri.memory")
@@ -137,19 +137,20 @@ class MemoryStore:
         render them directly (SQLite's CURRENT_TIMESTAMP is UTC).
         """
         rows = self.conn.execute(
-            "SELECT user_message, salieri_response, emotion, timestamp "
+            "SELECT id, user_message, salieri_response, emotion, timestamp "
             "FROM conversations ORDER BY id DESC LIMIT ? OFFSET ?",
             (limit, offset),
         ).fetchall()
 
         history = []
-        for user_msg, response, emotion, ts in reversed(rows):
+        for row_id, user_msg, response, emotion, ts in reversed(rows):
             try:
                 dt = datetime.strptime(ts, "%Y-%m-%d %H:%M:%S")
-                epoch_ms = int(dt.replace(tzinfo=None).timestamp() * 1000)
+                epoch_ms = int(dt.replace(tzinfo=timezone.utc).timestamp() * 1000)
             except (TypeError, ValueError):
                 epoch_ms = int(datetime.now().timestamp() * 1000)
             history.append({
+                "id": row_id,
                 "user_message": user_msg,
                 "response": response,
                 "emotion": emotion or "neutral",

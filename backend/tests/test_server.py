@@ -234,6 +234,38 @@ async def test_list_models(chat_backend):
     assert frames == [{"type": "models", "models": ["fake-model-1", "fake-model-2"]}]
 
 
+async def test_preview_uses_unsaved_credentials_without_saving(chat_backend, monkeypatch):
+    from conftest import FakeLLM
+
+    active = chat_backend.llm
+    form = {
+        "provider": "openai",
+        "base_url": "https://draft.example/v1",
+        "model": "draft-model",
+        "api_key": "draft-key",
+    }
+    clients = []
+
+    def make_client(settings):
+        clients.append(settings)
+        return FakeLLM()
+
+    monkeypatch.setattr("server.LLMEngine", make_client)
+    ws = _ws()
+    for kind in ("list_models", "test_connection"):
+        await chat_backend.handle_message(ws, {"type": kind, "settings": form})
+
+    assert ws.frames("models")[0]["models"] == ["fake-model-1", "fake-model-2"]
+    assert ws.frames("test_result")[0]["ok"] is True
+    assert len(clients) == 2
+    for settings in clients:
+        assert {key: settings[key] for key in form} == form
+    assert form["api_key"] not in json.dumps(ws.sent)
+    assert chat_backend.llm is active
+    assert not chat_backend.settings.path.exists()
+    assert not chat_backend.settings.public()["api_key_set"]
+
+
 async def test_test_connection_success_and_failure(chat_backend):
     from conftest import FakeLLM
 
@@ -325,3 +357,15 @@ async def test_handler_invalid_json_reports_error(server_globals):
     errors = ws.frames("error")
     assert len(errors) == 1
     assert errors[0]["message"] == "Invalid JSON"
+
+
+async def test_reminder_confirmation_preserves_names_and_relative_time(chat_backend):
+    from conftest import FakeLLM, FakeTTS
+
+    chat_backend.llm = FakeLLM()
+    chat_backend.tts = FakeTTS()
+    ws = _ws()
+    await chat_backend.handle_chat(ws, "Remind me in 1 minute to check the Juniper sketch")
+    assert ws.frames("chat_response")[0]["content"] == "I'll remind you in 1 minute to check the Juniper sketch."
+    assert chat_backend.reminders.list_reminders()[0]["message"] == "check the Juniper sketch"
+    assert chat_backend.llm.messages_seen is None

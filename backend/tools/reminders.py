@@ -185,7 +185,7 @@ def parse_reminder_intent(text: str) -> Optional[dict]:
     - 'remind me every weekday at HH:MM to <message>'
     - 'remind me every week at HH:MM to <message>'
     """
-    text_lower = text.lower()
+    text = text.strip()
 
     recurring_map = {
         "every day": "daily",
@@ -195,9 +195,10 @@ def parse_reminder_intent(text: str) -> Optional[dict]:
 
     recurring = None
     for pattern, value in recurring_map.items():
-        if pattern in text_lower:
+        prefix = re.match(rf"^(remind me\s+){pattern}\s+", text, re.I)
+        if prefix:
             recurring = value
-            text_lower = text_lower.replace(pattern, "").strip()
+            text = prefix.group(1) + text[prefix.end():]
             break
 
     pattern_defs = [
@@ -207,7 +208,7 @@ def parse_reminder_intent(text: str) -> Optional[dict]:
     ]
 
     for pattern, _ in pattern_defs:
-        match = re.match(pattern, text_lower, re.I)
+        match = re.match(pattern, text, re.I)
         if match:
             time_str = match.group(1).strip()
             message = match.group(2).strip()

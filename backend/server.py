@@ -48,6 +48,16 @@ try:
 except ImportError:
     pass  # python-dotenv not installed, use system env vars
 
+BACKEND_DIR = Path(__file__).parent
+# Runtime-installed modules (Settings -> Modules) are pip-installed with
+# --target into a folder next to the backend source (NOT the embedded
+# site-packages), so the app stays self-contained. Prepending it to sys.path
+# lets the backend import them. Must happen before llm/memory/tts/stt imports.
+MODULES_DIR = BACKEND_DIR / "py_modules"
+import sys as _sys
+if str(MODULES_DIR) not in _sys.path:
+    _sys.path.insert(0, str(MODULES_DIR))
+
 import websockets
 from websockets.asyncio.server import serve
 
@@ -67,8 +77,6 @@ from tools.reminder_tools import SetReminderTool, ListRemindersTool, CancelRemin
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("salieri-backend")
-
-BACKEND_DIR = Path(__file__).parent
 
 
 def _data_dir() -> Path:
@@ -92,24 +100,23 @@ def _data_dir() -> Path:
         d.mkdir(parents=True, exist_ok=True)
         (d / "memory").mkdir(parents=True, exist_ok=True)
         return d
+    (BACKEND_DIR / "memory").mkdir(exist_ok=True)
     return BACKEND_DIR
 
 
 DATA_DIR = _data_dir()
 
-# Runtime-installed modules (Settings -> Modules) are pip-installed with
-# --target into a folder next to the backend source (NOT the embedded
-# site-packages), so the app stays self-contained. Prepending it to sys.path
-# lets the backend import them. Must happen before llm/memory/tts/stt imports.
-MODULES_DIR = BACKEND_DIR / "py_modules"
-MODULES_DIR.mkdir(parents=True, exist_ok=True)
-import sys as _sys
-if str(MODULES_DIR) not in _sys.path:
-    _sys.path.insert(0, str(MODULES_DIR))
-
 # Shared across connections: a new SalieriBackend is constructed per WebSocket
 # client, so the settings store must live at module scope to stay consistent.
-SETTINGS = SettingsStore(DATA_DIR / "settings.json")
+SETTINGS = SettingsStore(DATA_DIR / ("settings.local.json" if DATA_DIR == BACKEND_DIR else "settings.json"))
+
+
+def _safe_error(error, client):
+    text = str(error) or "Request timed out. Check the endpoint and try again."
+    key = getattr(client, "api_key", "")
+    if key:
+        text = text.replace(key, "[redacted]")
+    return text[:300]
 
 
 class SalieriBackend:
@@ -133,6 +140,9 @@ class SalieriBackend:
         self.proactive = ProactiveEngine()
         self.websocket = None
         self._scheduler_task = None
+        self._voice_task: Optional[asyncio.Task] = None
+        self._voice_id = None
+        self._stop_recording = asyncio.Event()
         self.protocol_version = 0
         self.heartbeat_interval = 30
         # Apply the persisted voice/personality settings from the last session
@@ -149,11 +159,9 @@ class SalieriBackend:
         eff = self.settings.effective()
         self.personality.apply_settings(eff)
 
-        # Character variant owns the default voice/rate — the persona
-        # determines how it sounds. TTS override from the Settings panel
-        # is only applied here when the character is NOT being switched
-        # (handled in the update_settings handler).
-        self.tts.set_voice(self.personality.default_voice, self.personality.default_rate)
+        self.tts.set_enabled(eff["tts_enabled"])
+        self.tts.set_voice(eff["tts_voice"] or self.personality.default_voice,
+                           eff["tts_rate"] or self.personality.default_rate)
 
         # Configure proactive behavior from settings.
         self.proactive.configure(
@@ -181,10 +189,16 @@ class SalieriBackend:
             await self.handle_chat(websocket, data.get("content", ""))
 
         elif msg_type == "stt_start":
-            await self.handle_stt_start(websocket)
+            await self.handle_stt_start(websocket, data.get("voice_turn"),
+                                        data.get("hands_free") is True and self.active_voice_call)
 
         elif msg_type == "stt_stop":
-            await self.handle_stt_stop(websocket)
+            if self._voice_task and self._voice_id == data.get("voice_turn"):
+                self._stop_recording.set()
+
+        elif msg_type == "stt_cancel":
+            if self._voice_id == data.get("voice_turn"):
+                await self.cancel_voice()
 
         elif msg_type == "voice_call_start":
             self.active_voice_call = True
@@ -192,6 +206,7 @@ class SalieriBackend:
 
         elif msg_type == "voice_call_end":
             self.active_voice_call = False
+            await self.cancel_voice()
             await self.send_json(websocket, {"type": "status", "status": "idle"})
 
         elif msg_type == "get_settings":
@@ -219,10 +234,10 @@ class SalieriBackend:
             await self.handle_update_settings(websocket, data.get("settings", {}))
 
         elif msg_type == "list_models":
-            await self.handle_list_models(websocket)
+            await self.handle_list_models(websocket, data.get("settings"))
 
         elif msg_type == "test_connection":
-            await self.handle_test_connection(websocket)
+            await self.handle_test_connection(websocket, data.get("settings"))
 
         elif msg_type == "handshake":
             version = data.get("protocol_version", 0)
@@ -233,7 +248,7 @@ class SalieriBackend:
                 "type": "handshake_ack",
                 "protocol_version": self.protocol_version,
                 "heartbeat_interval": self.heartbeat_interval,
-                "server_version": "0.3.1",
+                "server_version": "1.1.0",
             }
             msg_id = data.get("id")
             if msg_id is not None:
@@ -283,6 +298,13 @@ class SalieriBackend:
                 content, memories, recent_context, user_profile=profile
             )
 
+            if self.active_voice_call:
+                messages.insert(1, {
+                    "role": "system",
+                    "content": "This is a spoken conversation. Reply naturally in one or two short "
+                               "sentences unless asked for detail. Avoid Markdown, lists and stage directions.",
+                })
+
             # Inject compressed long-term context
             if summarized_context:
                 system_idx = next(
@@ -298,8 +320,11 @@ class SalieriBackend:
             tool_schemas = self.tool_registry.schemas()
             response_text = ""
             used_tools = False
+            tool_outputs = []
+            reminder_intent = parse_reminder_intent(content)
 
-            for _round in range(3):
+
+            for _round in range(0 if reminder_intent else 3):
                 try:
                     result = await self.llm.chat_with_tools(messages, tool_schemas)
                 except Exception:
@@ -314,12 +339,14 @@ class SalieriBackend:
                 # Execute each tool call
                 used_tools = True
                 messages.append({"role": "assistant", "content": result.get("content", ""), "tool_calls": [
-                    {"id": tc["id"], "type": "function", "function": {"name": tc["name"], "arguments": str(tc["arguments"])}}
+                    {"id": tc["id"], "type": "function", "function": {"name": tc["name"], "arguments": json.dumps(tc["arguments"]) if self.llm.provider == "openai" else tc["arguments"]}}
                     for tc in result["tool_calls"]
                 ]})
 
+                await self.state_manager.transition(AgentState.WORKING)
                 for tc in result["tool_calls"]:
                     tool_result = await self.tool_registry.execute(tc["name"], tc["arguments"])
+                    tool_outputs.append(tool_result.output)
                     messages.append({
                         "role": "tool",
                         "tool_call_id": tc["id"],
@@ -332,10 +359,13 @@ class SalieriBackend:
                             "type": "reminder_set",
                             **tool_result.data,
                         })
+                await self.state_manager.transition(AgentState.THINKING)
                 # Loop to let the LLM generate a natural response incorporating tool results
 
             # If tool calling produced a response, send it directly.
             # Otherwise fall back to streaming (model may not support tools).
+            if tool_outputs and not response_text:
+                response_text = "\n".join(tool_outputs)
             if used_tools and response_text:
                 await self.send_json(websocket, {
                     "type": "chat_stream",
@@ -345,7 +375,6 @@ class SalieriBackend:
                 await self.send_json(websocket, {"type": "stream_end"})
             elif not used_tools:
                 # Regex fallback for reminder detection (models without tool support)
-                reminder_intent = parse_reminder_intent(content)
                 if reminder_intent:
                     fire_at = parse_time(reminder_intent["fire_at"])
                     reminder_id = self.reminders.add_reminder(
@@ -358,7 +387,11 @@ class SalieriBackend:
                         "fire_at": fire_at,
                         "recurring": reminder_intent.get("recurring"),
                     })
-                    response_text = f"I've set a reminder: '{reminder_intent['message']}' at {reminder_intent['fire_at']}."
+                    when = reminder_intent["fire_at"]
+                    repeat = {"daily": "every day", "weekdays": "every weekday", "weekly": "every week"}
+                    if reminder_intent.get("recurring") in repeat:
+                        when = f"{repeat[reminder_intent['recurring']]} {when}"
+                    response_text = f"I'll remind you {when} to {reminder_intent['message']}."
                     await self.send_json(websocket, {
                         "type": "chat_stream",
                         "content": response_text,
@@ -376,6 +409,9 @@ class SalieriBackend:
                         })
                     await self.send_json(websocket, {"type": "stream_end"})
 
+            if not response_text.strip():
+                raise ValueError("The model returned no text. Check the model ID in Settings.")
+
             # Detect emotion from response
             emotion = self.personality.detect_emotion(response_text)
 
@@ -389,12 +425,13 @@ class SalieriBackend:
             await self.state_manager.transition(AgentState.IDLE)
 
             # Store conversation in memory
-            self.memory.store_conversation(content, response_text)
+            self.memory.store_conversation(content, response_text, emotion=emotion)
 
             # Generate TTS audio. Non-critical: a hung edge-tts call (flaky
             # network) must never block the chat loop, so it's bounded by a
             # timeout. `tts_done` is ALWAYS sent — success, failure, or TTS
             # disabled — so clients have a deterministic end-of-turn marker.
+            audio_base64 = None
             try:
                 audio_base64 = await asyncio.wait_for(
                     self.tts.generate(response_text), timeout=30
@@ -409,13 +446,17 @@ class SalieriBackend:
             except Exception as tts_err:
                 logger.warning(f"TTS failed (non-critical): {tts_err}")
             finally:
-                await self.send_json(websocket, {"type": "tts_done"})
+                done = {"type": "tts_done"}
+                if self.active_voice_call and self.tts.enabled and not audio_base64:
+                    done["audio_unavailable"] = True
+                await self.send_json(websocket, done)
 
         except Exception as e:
-            logger.error(f"Chat error: {e}")
+            await self.state_manager.transition(AgentState.IDLE)
+            logger.error("Chat error: %s", type(e).__name__)
             await self.send_json(websocket, {
                 "type": "error",
-                "message": f"Failed to generate response: {str(e)}"
+                "message": f"Failed to generate response: {_safe_error(e, self.llm)}"
             })
 
     async def handle_load_history(self, websocket, limit: int = 100, offset: int = 0):
@@ -539,28 +580,23 @@ class SalieriBackend:
         """
         previous = self.llm
         try:
+            patch = dict(patch)
+            switch_voice = patch.get("mascot_character") and (
+                patch["mascot_character"] != self.settings.get("mascot_character")
+                or "tts_voice" not in patch
+            )
+            if switch_voice:
+                persona = PersonalityEngine()
+                persona.apply_settings(self.settings.preview(patch).effective())
+                patch.setdefault("tts_voice", persona.default_voice)
+                patch.setdefault("tts_rate", persona.default_rate)
+            candidate = self.settings.preview(patch)
+            client = LLMEngine(candidate.effective())
             public = self.settings.update(patch)
-            self.llm = LLMEngine(self.settings.effective())
-            # Respect the user's toggle, but never enable TTS when the
-            # edge-tts package is missing.
-            self.tts.set_enabled(self.settings.effective()["tts_enabled"])
-            # Apply personality (character switch, style notes, etc.).
-            self.personality.apply_settings(self.settings.effective())
-            # Voice: switching character owns the voice — the persona's
-            # default wins. A manual tts_voice change (no character switch in
-            # this patch) is honored as an explicit user override.
-            if "mascot_character" in patch and patch.get("mascot_character"):
-                self.tts.set_voice(
-                    self.personality.default_voice,
-                    self.personality.default_rate,
-                )
-            elif patch.get("tts_voice"):
-                self.tts.set_voice(patch["tts_voice"], patch.get("tts_rate") or "")
-            else:
-                self.tts.set_voice(
-                    self.personality.default_voice,
-                    self.personality.default_rate,
-                )
+            self.llm = client
+            self._apply_user_settings()
+            if switch_voice:
+                self.tts.set_voice(self.personality.default_voice, self.personality.default_rate)
             await self.send_json(websocket, {
                 "type": "settings",
                 "settings": public,
@@ -578,65 +614,121 @@ class SalieriBackend:
                 "message": f"Failed to apply settings: {str(e)}",
             })
 
-    async def handle_list_models(self, websocket):
-        """Send the model list from the currently configured endpoint."""
-        models = await self.llm.list_models()
-        await self.send_json(websocket, {"type": "models", "models": models})
+    def _preview_client(self, patch):
+        if patch is None:
+            return self.llm
+        return LLMEngine(self.settings.preview(patch).effective())
 
-    async def handle_test_connection(self, websocket):
-        """Round-trip a tiny prompt so the user can validate their config."""
+    async def handle_list_models(self, websocket, patch=None):
+        """Browse the unsaved endpoint without replacing the live client."""
+        client = None
         try:
-            reply = await self.llm.chat(
+            client = self._preview_client(patch)
+            models = await asyncio.wait_for(client.list_models(), timeout=15)
+            await self.send_json(websocket, {"type": "models", "models": models})
+        except Exception as e:
+            await self.send_json(websocket, {"type": "models", "models": [], "message": _safe_error(e, client)})
+
+    async def handle_test_connection(self, websocket, patch=None):
+        client = None
+        try:
+            client = self._preview_client(patch)
+            reply = await asyncio.wait_for(client.chat(
                 [{"role": "user", "content": "Reply with the single word: OK"}]
-            )
+            ), timeout=25)
+            if not reply.strip():
+                raise ValueError("No text returned by this model.")
             await self.send_json(websocket, {
-                "type": "test_result",
-                "ok": True,
-                "message": f"{self.llm.provider}/{self.llm.model} replied: "
-                           f"{reply.strip()[:60]}",
+                "type": "test_result", "ok": True,
+                "message": f"{client.provider}/{client.model} replied: {reply.strip()[:60]}",
             })
         except Exception as e:
             await self.send_json(websocket, {
-                "type": "test_result",
-                "ok": False,
-                "message": str(e)[:300],
+                "type": "test_result", "ok": False, "message": _safe_error(e, client),
             })
 
-    async def handle_stt_start(self, websocket):
-        """Start listening for speech."""
+    @property
+    def voice_busy(self):
+        return self._voice_task is not None and not self._voice_task.done()
+
+    async def handle_stt_start(self, websocket, turn=None, hands_free=False):
+        if self.voice_busy:
+            return
+        self._stop_recording.clear()
+        self._voice_id = turn
         try:
-            self.stt.start_listening()
-            await self.state_manager.transition(AgentState.LISTENING)
-            await self.send_json(websocket, {"type": "status", "status": "listening"})
-        except Exception as e:
-            logger.error(f"STT start error: {e}")
+            await asyncio.to_thread(self.stt.start_listening)
+        except Exception as exc:
+            await asyncio.to_thread(self.stt.cleanup)
             await self.send_json(websocket, {
-                "type": "error",
-                "message": f"Failed to start microphone: {str(e)}"
+                "type": "error", "voice_turn": turn,
+                "message": f"Failed to start microphone: {exc}",
             })
+            return
+        await self.state_manager.transition(AgentState.LISTENING)
+        await self.send_json(websocket, {
+            "type": "status", "status": "listening", "voice_turn": turn,
+        })
+        # Keep the websocket reader available for hangup, cancel and heartbeat.
+        self._voice_task = asyncio.create_task(self._voice_turn(websocket, hands_free))
 
-    async def handle_stt_stop(self, websocket):
-        """Stop listening and transcribe."""
+    async def _capture(self, websocket, hands_free):
+        endpoint = asyncio.create_task(self.stt.wait_for_utterance(hands_free=hands_free))
+        stop = asyncio.create_task(self._stop_recording.wait())
         try:
+            while True:
+                done, _ = await asyncio.wait(
+                    (endpoint, stop), timeout=0.1, return_when=asyncio.FIRST_COMPLETED
+                )
+                if endpoint in done:
+                    return endpoint.result()
+                if stop in done:
+                    return "manual"
+                if self._voice_id:
+                    await self.send_json(websocket, {
+                        "type": "mic_level", "level": round(self.stt.level, 3),
+                    })
+        finally:
+            endpoint.cancel()
+            stop.cancel()
+            await asyncio.gather(endpoint, stop, return_exceptions=True)
+
+    async def _voice_turn(self, websocket, hands_free):
+        try:
+            reason = await self._capture(websocket, hands_free)
+            if reason in ("timeout", "cancelled"):
+                await asyncio.to_thread(self.stt.cleanup)
+                if reason == "timeout":
+                    await self.send_json(websocket, {"type": "voice_paused", "message": "No speech detected. Microphone paused."})
+                return
+            await self.state_manager.transition(AgentState.WORKING)
+            await self.send_json(websocket, {"type": "status", "status": "transcribing"})
             text = await self.stt.stop_and_transcribe()
-            if text:
-                await self.send_json(websocket, {
-                    "type": "stt_result",
-                    "content": text,
-                })
-                # Auto-send the transcribed text as a chat message
-                await self.state_manager.transition(AgentState.IDLE)
-                await self.handle_chat(websocket, text)
-        except Exception as e:
-            logger.error(f"STT stop error: {e}")
-            await self.send_json(websocket, {
-                "type": "error",
-                "message": f"Speech recognition failed: {str(e)}"
-            })
+            if not text or not text.strip():
+                await self.send_json(websocket, {"type": "voice_paused", "message": "I didn't catch that. Try again."})
+                return
+            await self.send_json(websocket, {"type": "stt_result", "content": text})
+            await self.handle_chat(websocket, text)
+        except Exception as exc:
+            await asyncio.to_thread(self.stt.cleanup)
+            await self.send_json(websocket, {"type": "error", "message": f"Speech recognition failed: {exc}"})
+        finally:
+            await self.state_manager.transition(AgentState.IDLE)
+
+    async def cancel_voice(self):
+        if self.voice_busy:
+            self._voice_task.cancel()
+            await asyncio.gather(self._voice_task, return_exceptions=True)
+        self._voice_task = None
+        self._voice_id = None
+        await asyncio.to_thread(self.stt.cleanup)
+        await self.state_manager.transition(AgentState.IDLE)
 
     async def send_json(self, websocket, data: dict):
         """Send JSON to the frontend."""
         try:
+            if self._voice_id and asyncio.current_task() is self._voice_task:
+                data = {**data, "voice_turn": self._voice_id}
             await websocket.send(json.dumps(data))
         except websockets.exceptions.ConnectionClosed:
             pass
@@ -655,6 +747,8 @@ async def _fire_reminder(backend: "SalieriBackend", reminder: dict):
             "type": "reminder_fired",
             "reminder": reminder_obj,
         })
+        if backend.voice_busy or backend.active_voice_call:
+            return
         try:
             audio_base64 = await asyncio.wait_for(
                 backend.tts.generate(reminder["message"]), timeout=30
@@ -675,11 +769,11 @@ async def handler(websocket):
     backend = SalieriBackend()
     backend.websocket = websocket
     logger.info("Client connected")
-    await backend.events.emit(Event(type="system.connected", source="websocket"))
 
     # Start proactive behavior — sends greeting, monitors idle, etc.
     async def proactive_send(prompt: str):
-        await backend.handle_chat(websocket, prompt)
+        if not backend.voice_busy and not backend.active_voice_call:
+            await backend.handle_chat(websocket, prompt)
 
     backend.proactive.start(backend.events, proactive_send)
 
@@ -702,6 +796,8 @@ async def handler(websocket):
             try:
                 data = json.loads(message)
                 await backend.handle_message(websocket, data)
+                if data.get("type") == "load_history" and not data.get("offset"):
+                    await backend.events.emit(Event(type="system.connected", source="websocket"))
             except json.JSONDecodeError:
                 await backend.send_json(websocket, {
                     "type": "error",
@@ -717,7 +813,9 @@ async def handler(websocket):
             except asyncio.CancelledError:
                 pass
         backend.proactive.stop()
-        backend.stt.cleanup()
+        await backend.cancel_voice()
+        backend.memory.close()
+        backend.reminders.close()
 
 
 async def main():
@@ -728,7 +826,9 @@ async def main():
 
     port = args.port
     logger.info(f"Salieri AI backend starting on ws://localhost:{port}")
-    async with serve(handler, "localhost", port):
+    origins = [None, "http://tauri.localhost", "https://tauri.localhost", "tauri://localhost",
+               "http://localhost:5174", "http://localhost:5173", "file://", "null"]
+    async with serve(handler, "localhost", port, origins=origins):
         await asyncio.Future()  # Run forever
 
 

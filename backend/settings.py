@@ -11,6 +11,9 @@ that is %APPDATA%\\Salieri\\settings.json; in dev it's backend/settings.json.
 """
 
 import json
+import base64
+from copy import copy
+from urllib.parse import urlsplit
 import logging
 import os
 from pathlib import Path
@@ -73,6 +76,27 @@ def _as_bool(value: Any, fallback: bool) -> bool:
     return str(value).strip().lower() in ("1", "true", "yes", "on")
 
 
+def _windows_key(data: bytes, *, decrypt=False) -> bytes:
+    """Protect a saved key for the current Windows user via DPAPI."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Blob(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("data", ctypes.c_void_p)]
+
+    buffer = ctypes.create_string_buffer(data)
+    source = Blob(len(data), ctypes.addressof(buffer))
+    result = Blob()
+    crypt = ctypes.WinDLL("crypt32", use_last_error=True)
+    fn = crypt.CryptUnprotectData if decrypt else crypt.CryptProtectData
+    if not fn(ctypes.byref(source), None, None, None, None, 1, ctypes.byref(result)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return ctypes.string_at(result.data, result.size)
+    finally:
+        ctypes.windll.kernel32.LocalFree(ctypes.c_void_p(result.data))
+
+
 class SettingsStore:
     """Load, merge, and persist user LLM settings."""
 
@@ -89,6 +113,13 @@ class SettingsStore:
                 if not isinstance(self._data, dict):
                     raise ValueError("settings.json is not an object")
                 logger.info(f"Loaded settings from {self.path}")
+                protected = self._data.pop("api_key_dpapi", None)
+                if protected and os.name == "nt":
+                    try:
+                        key = _windows_key(base64.b64decode(protected), decrypt=True)
+                        self._data["api_key"] = key.decode("utf-8")
+                    except (ValueError, OSError):
+                        logger.warning("Saved key unavailable. Re-enter it in Settings.")
             except Exception as e:
                 logger.warning(f"Ignoring unreadable settings.json ({e})")
                 self._data = {}
@@ -98,8 +129,12 @@ class SettingsStore:
         """Write settings atomically so a crash can't leave a truncated file."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".json.tmp")
+        data = dict(self._data)
+        if os.name == "nt" and data.get("api_key"):
+            encrypted = _windows_key(data.pop("api_key").encode("utf-8"))
+            data["api_key_dpapi"] = base64.b64encode(encrypted).decode("ascii")
         tmp.write_text(
-            json.dumps(self._data, indent=2, ensure_ascii=False), encoding="utf-8"
+            json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8"
         )
         os.replace(tmp, self.path)
         logger.info(f"Saved settings to {self.path}")
@@ -109,6 +144,8 @@ class SettingsStore:
         if key in self._data and self._data[key] not in (None, ""):
             return self._data[key]
 
+        if key in ("base_url", "api_key") and key in self._data:
+            return ""
         env_val = os.getenv(_FIELDS.get(key, ""), "")
         if env_val != "":
             if key == "tts_enabled":
@@ -133,26 +170,42 @@ class SettingsStore:
         """
         eff = self.effective()
         key = eff.pop("api_key", "") or ""
+        eff["first_run"] = not self.path.exists() and not key and not os.getenv("SALIERI_LLM_PROVIDER")
         eff["api_key_set"] = bool(key)
-        eff["api_key_hint"] = f"...{key[-4:]}" if len(key) >= 4 else ""
+        eff["api_key_hint"] = f"...{key[-4:]}" if len(key) > 4 else ""
         eff["model_defaults"] = _MODEL_DEFAULTS
         eff["settings_path"] = str(self.path)
         return eff
 
-    def update(self, patch: dict) -> dict:
-        """Apply a partial update from the UI and persist it.
+    def preview(self, patch: dict) -> "SettingsStore":
+        """Resolve an unsaved form without mutating the running configuration."""
+        candidate = copy(self)
+        candidate._data = self._data.copy()
+        candidate._apply(patch)
+        endpoint = candidate.get("base_url").rstrip("/")
+        if endpoint:
+            url = urlsplit(endpoint)
+            if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password:
+                raise ValueError("Enter a valid API base URL, including https://")
+        if endpoint != self.get("base_url").rstrip("/") and not str(patch.get("api_key") or "").strip():
+            # Never transfer a stored key to another service implicitly.
+            candidate._data["api_key"] = ""
+        return candidate
 
-        Unknown keys are dropped. An empty api_key is treated as "leave the
-        existing key alone" so the UI can submit the form without the secret;
-        pass api_key=None explicitly to clear it.
-        """
+    def update(self, patch: dict) -> dict:
+        candidate = self.preview(patch)
+        candidate.save()
+        self._data = candidate._data
+        return self.public()
+
+    def _apply(self, patch: dict) -> None:
         for key, value in patch.items():
             if key not in _FIELDS:
                 continue
 
             if key == "api_key":
                 if value is None:
-                    self._data.pop("api_key", None)
+                    self._data["api_key"] = ""
                 elif str(value).strip() != "":
                     self._data["api_key"] = str(value).strip()
                 continue
@@ -169,6 +222,3 @@ class SettingsStore:
                 continue
 
             self._data[key] = str(value).strip()
-
-        self.save()
-        return self.public()

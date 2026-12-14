@@ -30,3 +30,6 @@ release/
 # PyInstaller build artifacts
 backend/build/
 backend/*.spec
+
+backend/settings.local.json*
+backend/memory/*.db-*

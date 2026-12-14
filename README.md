@@ -1,5 +1,11 @@
 # Salieri AI
 
+**Windows desktop 1.1.0** is in [desktop](desktop/README.md). The Tauri app includes an embedded Python runtime and supports your own OpenAI-compatible endpoint or local Ollama. See the [setup and build guide](desktop/README.md) for first launch, data storage and verification.
+
+## Legacy Electron app (0.3.x)
+
+The sections below describe the earlier Electron implementation, which remains available for compatibility.
+
 [![CI](https://github.com/maarzs/salieri/actions/workflows/ci.yml/badge.svg)](https://github.com/maarzs/salieri/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/maarzs/salieri?label=release&style=flat-square)](https://github.com/maarzs/salieri/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/maarzs/salieri/total?style=flat-square)](https://github.com/maarzs/salieri/releases)
