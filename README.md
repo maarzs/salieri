@@ -11,8 +11,8 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/maarzs/salieri/releases/download/v1.1.0/Salieri-AI-1.1.0-windows-x64.zip">Download for Windows x64</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/maarzs/salieri/releases/tag/v1.1.0">Release notes &amp; checksum</a>
+  <strong><a href="https://github.com/maarzs/salieri/releases/download/v0.4.0/Salieri-AI-0.4.0-windows-x64.zip">Download for Windows x64</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/maarzs/salieri/releases/tag/v0.4.0">Release notes &amp; checksum</a>
   &nbsp; · &nbsp; <a href="desktop/README.md">Setup guide</a>
 </p>
 
@@ -37,7 +37,7 @@ The two characters have different voices and personalities. One is sharp-tongued
 
 ## Get started
 
-The [portable ZIP](https://github.com/maarzs/salieri/releases/download/v1.1.0/Salieri-AI-1.1.0-windows-x64.zip) includes the app, Python runtime and voice dependencies. You need Windows 10 or 11 x64 with WebView2 and a chat model. The Windows build is unsigned.
+The [portable ZIP](https://github.com/maarzs/salieri/releases/download/v0.4.0/Salieri-AI-0.4.0-windows-x64.zip) includes the app, Python runtime and voice dependencies. You need Windows 10 or 11 x64 with WebView2 and a chat model. The Windows build is unsigned.
 
 1. **Extract the entire ZIP** and run `Salieri AI.exe`. Keep the `backend` folder beside it. If you’re upgrading, quit the previous version from the tray first.
 2. **Choose a provider** in Settings. Bring your own API key or run an installed model on your PC.

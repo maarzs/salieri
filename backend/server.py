@@ -248,7 +248,7 @@ class SalieriBackend:
                 "type": "handshake_ack",
                 "protocol_version": self.protocol_version,
                 "heartbeat_interval": self.heartbeat_interval,
-                "server_version": "1.1.0",
+                "server_version": "0.4.0",
             }
             msg_id = data.get("id")
             if msg_id is not None:
