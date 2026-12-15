@@ -1,27 +1,45 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { enableShortcuts } from './components/DesktopSettings';
+import { Organizer, type Board } from './components/Organizer';
 import { Mascot } from './components/Mascot';
 import { SpeechBubble } from './components/SpeechBubble';
 import { useCompanionWindow } from './hooks/useCompanionWindow';
 import { ChatArea } from './components/ChatArea';
 import { InputArea } from './components/InputArea';
 import { VoiceCall } from './components/VoiceCall';
+import { Timers, type Timer } from './components/Timers';
+import { FocusControl } from './components/FocusControl';
+import { beginFocus, remaining, type Focus } from './utils/focus';
 import { TitleBar } from './components/TitleBar';
 import { SettingsPanel } from './components/SettingsPanel';
 import { useBackend } from './hooks/useBackend';
 import { Message, AppStatus, Settings, SettingsPatch, WSMessage, HistoryEntry } from './types';
 import { listen } from '@tauri-apps/api/event';
+import { usePresence, usePushToTalk } from './hooks/usePresence';
+import type { MemoryData, MemorySend } from './components/MemoryPanel';
+import type { Usage } from './types';
 import { VoiceSession } from './utils/voiceSession';
 import { prepareAudio } from './utils/audio';
 import { showNotification, requestNotificationPermission } from './utils/notifications';
 import './styles/global.css';
 
 export const App: React.FC = () => {
+  const [board, setBoard] = useState<Board>();
+  const [clock, setClock] = useState(Date.now);
+  const [chatId,setChatId] = useState(0);
+  const [reading,setReading] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [status, setStatus] = useState<AppStatus>('connecting');
   const [emotion, setEmotion] = useState<string>('neutral');
   const [showSettings, setShowSettings] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [inputs, setInputs] = useState<string[]>();
+  const now = new Date(clock);
+  const hm = now.toTimeString().slice(0,5);
+  const start = settings?.quiet_start, end = settings?.quiet_end;
+  const sleep = (settings?.sleep_until || 0)*1000 > clock;
+  const quiet = sleep || !!(start && end && (start < end ? start <= hm && hm < end : start !== end && (start <= hm || hm < end)));
   const [models, setModels] = useState<string[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
@@ -35,19 +53,36 @@ export const App: React.FC = () => {
   const [bubbleVisible, setBubbleVisible] = useState(false);
   const [selectedCharacter, setSelectedCharacter] = useState<'male' | 'female'>('female');
   const [draft, setDraft] = useState('');
+  const [memory, setMemory] = useState<MemoryData>({ facts: [] });
+  const [memoryLine, setMemoryLine] = useState('');
+  const pendingNote = useRef(false);
+  useEffect(() => {
+    if (!memoryLine) return;
+    const timer = setTimeout(() => setMemoryLine(''), 3500);
+    return () => clearTimeout(timer);
+  }, [memoryLine]);
+  const [usage, setUsage] = useState<Usage>();
+  const [preview, setPreview] = useState<Settings['theme']>();
+  const [timers, setTimers] = useState<Timer[]>([]);
+  const [focus, setFocus] = useState<Focus | null>(null);
+  const concentrating = !!focus && focus.phase === 'focus' && !focus.paused;
+  const [mood, setMood] = useState('neutral');
+  const [pokeLine, setPokeLine] = useState('');
   const streamKey = useRef<string | null>(null);
   const scrollHeight = useRef(0);
 
-  const { connectionState, send, onMessage } = useBackend();
-  const isConnected = connectionState === 'connected';
+  const { connectionState, serverVersion, lastPong, send, onMessage } = useBackend();
+  const mismatch = connectionState === 'connected' && !!serverVersion && !serverVersion.startsWith('0.5.');
+  const cancelTimer = (id:number) => send({type:'cancel_reminder', query:String(id)});
+  const isConnected = connectionState === 'connected' && !mismatch;
   const session = useMemo(() => new VoiceSession(send), [send]);
   const voice = useSyncExternalStore(session.subscribe, session.snapshot);
   const isVoiceCall = voice.call;
   const isSpeaking = voice.phase === 'speaking';
   const isRecording = voice.phase === 'listening';
   const voiceBusy = !['ready', 'paused', 'speaking'].includes(voice.phase);
-  const avatarStatus = isRecording ? 'listening' : voice.phase === 'transcribing' ? 'working' : status;
-  const inputDisabled = status === 'thinking' || status === 'working' || voiceBusy || !isConnected;
+
+  const inputDisabled = reading || isSaving || status === 'thinking' || status === 'working' || voiceBusy || !isConnected;
   const speechLevel = voice.speechLevel;
   useEffect(() => {
     const suspend = () => { if (document.hidden) session.suspend(); };
@@ -73,6 +108,95 @@ export const App: React.FC = () => {
   }, []);
 
   const dismissBubble = useCallback(() => setBubbleVisible(false), []);
+  useEffect(()=>{
+    const tick = setInterval(()=>setClock(Date.now()),10000);
+    enableShortcuts().catch(e=>setMemoryLine(String(e)));
+    return ()=>clearInterval(tick);
+  },[]);
+  const { rest, desktop } = usePresence(settings, send,
+    isVoiceCall || voiceBusy || isSpeaking || status === 'thinking' || showSettings || !!draft || (bubbleVisible && !isExpanded) || concentrating || quiet, showBubble);
+  const quietRef = useRef(false);
+  quietRef.current = quiet || desktop.quiet || concentrating;
+  const lastIdle = useRef(0);
+  useEffect(()=>{
+    if (lastIdle.current >= 300 && desktop.idle < 5 && !quietRef.current && !isVoiceCall && settings?.proactivity_level !== 'off') {
+      setEmotion('happy');
+      setPokeLine('Welcome back. Ready to pick up where we left off?');
+    }
+    lastIdle.current = desktop.idle;
+  },[desktop.idle,isVoiceCall,settings?.proactivity_level]);
+  useEffect(() => {
+    if (isConnected) send({type:'focus_mode', active:concentrating});
+  }, [isConnected, send, concentrating]);
+  useEffect(() => {
+    if (!focus || focus.paused) return;
+    const timer = setTimeout(() => {
+      const done = focus.phase === 'break';
+      setFocus(done ? null : beginFocus(5, Date.now(), 'break'));
+      if (quietRef.current || isVoiceCall) return;
+      const line = done ? 'Break’s over. Ready for another round?' : 'Good work. Take five minutes to stretch.';
+      setEmotion('happy');
+      setPokeLine(line);
+      if (!isExpanded && !showSettings && !isSpeaking) showBubble(line);
+    }, remaining(focus, Date.now()));
+    return () => clearTimeout(timer);
+  }, [focus, desktop.quiet, isVoiceCall, isExpanded, showSettings, isSpeaking, showBubble]);
+  const avatarStatus = isRecording ? 'listening' : voice.phase === 'transcribing' ? 'working'
+    : (sleep || rest) && status === 'idle' ? 'sleeping'
+    : status === 'idle' && (concentrating || (desktop.category && !desktop.quiet && now.getSeconds() < 12)) ? 'reading'
+    : desktop.playing && !desktop.quiet && status === 'idle' ? 'music' : status;
+  usePushToTalk(session, !inputDisabled && !showSettings && !isVoiceCall);
+  const canTalk = useRef(false);
+  canTalk.current = !inputDisabled && !showSettings && !isVoiceCall;
+  useEffect(()=>{
+    let held = false;
+    const subscription = listen<boolean>('global-talk', ({payload})=>{
+      if (!payload) {
+        if (held) session.finish();
+        held = false;
+      } else if (!held && canTalk.current && !document.querySelector('dialog[open]')) {
+        held = true;
+        session.start(false);
+      }
+    });
+    return ()=>{subscription.then(unlisten=>unlisten());};
+  },[session]);
+  const sendMemory: MemorySend = (type, id_memory, content) => {
+    setMemory(prev => ({ facts: prev.facts, busy: true }));
+    send({ type, id_memory, content });
+  };
+  const theme = (showSettings && preview) || settings?.theme || 'forest';
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme === 'character'
+      ? selectedCharacter === 'male' ? 'twilight' : 'rose' : theme;
+  }, [theme, selectedCharacter]);
+  useEffect(() => {
+    if (mood === 'neutral') return;
+    const timer = setTimeout(() => setMood('neutral'), 4*3600000);
+    return () => clearTimeout(timer);
+  }, [mood]);
+  const reactToPoke = (streak: number) => {
+    if (voiceBusy || isSpeaking || status === 'thinking') return;
+    const lines = selectedCharacter === 'male' ? ['Present.', 'Input received.', 'That was quite enough.']
+      : ['Hm?', 'Yes, I’m right here.', 'Poke me again and it’s your turn to answer questions.'];
+    const line = lines[Math.min(2, Math.max(streak-1, 0))];
+    setPokeLine(line);
+    setEmotion(streak > 2 ? 'concerned' : streak > 1 ? 'surprised' : 'happy');
+    if (!isExpanded) showBubble(line);
+  };
+  useEffect(() => {
+    if (!pokeLine) return;
+    const timer = setTimeout(() => setPokeLine(''), 4000);
+    return () => clearTimeout(timer);
+  }, [pokeLine]);
+  useEffect(() => {
+    if (!isVoiceCall && voice.notice && voice.notice !== 'Microphone off' && !isExpanded) showBubble(voice.notice);
+  }, [voice.notice, isVoiceCall, isExpanded, showBubble]);
+  const faceEmotion = emotion === 'neutral' && avatarStatus === 'idle' && !sleep ? mood : emotion;
+  const companionLabel = memoryLine || pokeLine || (voice.notice && voice.notice !== 'Microphone off' ? voice.notice : '')
+    || (isSpeaking ? 'Speaking' : isRecording ? 'Listening' : quiet ? 'Do not disturb' : concentrating ? 'Focusing together' : rest ? 'Resting' : status === 'thinking' ? 'Thinking'
+      : !isConnected ? 'Reconnecting…' : desktop.quiet ? 'Quiet mode' : desktop.playing ? 'Listening along'
+      : 'Hold Ctrl + Space to talk');
 
   // Global error handlers for unhandled promise rejections
   useEffect(() => {
@@ -88,16 +212,67 @@ export const App: React.FC = () => {
     onMessage((data: Record<string, unknown>) => {
       const msg = data as unknown as WSMessage;
       if (!session.receive(msg)) return;
+      if (msg.usage) setUsage(msg.usage);
+      if (msg.mood) setMood(msg.mood);
       switch (msg.type) {
+        case 'voice_tools':
+          window.dispatchEvent(new CustomEvent('voice-tools',{detail:data}));
+          break;
+        case 'stt_draft':
+          session.pause();
+          setDraft(prev=>(prev+' '+(msg.content||'')).trim());
+          setIsExpanded(true);
+          window.requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('.composer input[type=text]')?.focus());
+          setMemoryLine('Review your transcript and press Enter to send.');
+          setStatus('idle');
+          break;
+        case 'chat_library':
+          if (!data.error && (data.action === 'switch' || data.action === 'create')) {
+            setChatId(Number(data.active));
+            setDraft('');
+            setBubbleVisible(false);
+          }
+          window.dispatchEvent(new CustomEvent('chat-library',{detail:data}));
+          break;
+        case 'organizer':
+          setBoard(data.board as Board);
+          send({type:'list_reminders'});
+          if (data.error) setMemoryLine(String(data.error));
+          if (data.completed) {
+            setEmotion('happy');
+            setPokeLine('Done! ' + data.completed);
+          }
+          break;
+        case 'generation_stopped':
+          streamKey.current=null;
+          setReading(false);
+          setStatus('idle');
+          setMemoryLine('Stopped');
+          break;
+        case 'tts_done':
+          setReading(false);
+          if (msg.audio_unavailable && !msg.voice_turn) setMemoryLine('Voice unavailable. Test it in Settings.');
+
+          break;
+        case 'memories':
+          if (pendingNote.current) { setMemoryLine('Saved in Memory'); pendingNote.current = false; }
+          setMemory({facts: msg.memories ?? []});
+          break;
+        case 'memory_draft':
+          setMemory(prev => ({facts: prev.facts, draft: msg.content}));
+          break;
+        case 'memory_error':
+          if (pendingNote.current) { setMemoryLine(msg.message || 'Could not save'); pendingNote.current = false; }
+          setMemory(prev => ({facts: prev.facts, error: msg.message}));
+          break;
         case 'chat_response': {
           const key = streamKey.current;
           streamKey.current = null;
           setHistoryOffset(n => n + 1);
           setMessages((prev) => {
-            const last = prev[prev.length - 1];
             const full = (msg.content ?? '') as string;
-            if (last && last.id === key && full) {
-              return [...prev.slice(0, -1), { ...last, content: full }];
+            if (key && full && prev.some(m=>m.id===key)) {
+              return prev.map(m=>m.id===key ? {...m,content:full,source:msg.source} : m);
             }
             if (!full) return prev;
             return [
@@ -105,7 +280,7 @@ export const App: React.FC = () => {
               {
                 id: Date.now().toString(),
                 role: 'salieri',
-                content: full,
+                content: full, source:msg.source,
                 timestamp: Date.now(),
               },
             ];
@@ -121,13 +296,7 @@ export const App: React.FC = () => {
           const first = !streamKey.current;
           const key = streamKey.current ??= 'reply-' + Date.now();
           setMessages((prev) => {
-            const last = prev[prev.length - 1];
-            if (last && last.role === 'salieri' && last.id === key) {
-              return [
-                ...prev.slice(0, -1),
-                { ...last, content: last.content + (msg.content ?? '') },
-              ];
-            }
+            if (!first) return prev.map(m => m.id === key ? {...m,content:m.content+(msg.content ?? '')} : m);
             return [
               ...prev,
               {
@@ -167,6 +336,7 @@ export const App: React.FC = () => {
           break;
 
         case 'error':
+          setReading(false);
           streamKey.current = null;
           setIsSaving(false);
           setLoadingHistory(false);
@@ -177,6 +347,7 @@ export const App: React.FC = () => {
             {
               id: Date.now().toString(),
               role: 'system',
+              failed: msg.failed,
               content: 'Error: ' + (msg.message ?? 'Unknown error'),
               timestamp: Date.now(),
             },
@@ -189,10 +360,18 @@ export const App: React.FC = () => {
           else if (msg.status) setStatus(msg.status as AppStatus);
           break;
 
+        case 'microphones':
+          setInputs(msg.inputs ?? []);
+          break;
         case 'settings':
         case 'settings_saved': {
           const values = msg.settings as Settings;
+          session.micInput = values.mic_input;
+          setClock(Date.now());
           setSettings(values);
+          setUsage(values.usage);
+          setPreview(undefined);
+          setModels([]);
           setSelectedCharacter(values.mascot_character);
           setIsSaving(false);
           if (msg.saved || msg.type === 'settings_saved') {
@@ -212,6 +391,7 @@ export const App: React.FC = () => {
         }
 
         case 'test_result':
+          send({ type: 'get_usage' });
           setTestResult({
             ok: msg.ok as boolean,
             message: (msg.message ?? '') as string,
@@ -231,7 +411,7 @@ export const App: React.FC = () => {
             loaded.push({
               id: 'h-s-' + entry.id,
               role: 'salieri',
-              content: entry.response,
+              content: entry.response, source:entry.source,
               timestamp: entry.timestamp,
             });
           }
@@ -249,6 +429,8 @@ export const App: React.FC = () => {
         }
 
         case 'history_cleared':
+          setMood('neutral');
+          setEmotion('neutral');
           setMessages([]);
           setHasMoreHistory(false);
           setHistoryOffset(0);
@@ -260,39 +442,57 @@ export const App: React.FC = () => {
           break;
         }
 
+        case 'companion_line':
+          if (!quietRef.current && !document.hidden && msg.content) { setPokeLine(msg.content); showBubble(msg.content); }
+          break;
+        case 'reminders_list':
+          setTimers(((data.reminders as Timer[]) || []).filter(t => t.kind === 'timer'));
+          break;
+        case 'reminder_cancelled':
+          send({type:'list_reminders'});
+          break;
         case 'reminder_set':
+          send({type:'list_reminders'});
           requestNotificationPermission();
           break;
 
         case 'reminder_fired': {
+          send({type:'organizer'});
+          setEmotion('surprised');
+          const isTimer = msg.reminder?.kind === 'timer';
+          if (isTimer) setTimers(prev => prev.filter(t=>t.id!==msg.reminder?.id));
           const reminderMsg = (msg.reminder as any)?.message ?? 'Reminder';
           setMessages((prev) => [
             ...prev,
             {
               id: Date.now().toString(),
               role: 'system',
-              content: '\u23F0 Reminder: ' + reminderMsg,
+              content: (isTimer ? '\u23F0 ' : '\u23F0 Reminder: ') + reminderMsg,
               timestamp: Date.now(),
             },
           ]);
           showBubble(reminderMsg);
-          showNotification('Salieri Reminder', reminderMsg);
+          showNotification(isTimer ? 'Salieri Timer' : 'Salieri Reminder', reminderMsg);
           break;
         }
       }
     });
-  }, [onMessage, showBubble, session]);
+  }, [onMessage, showBubble, session, send]);
 
   useEffect(() => {
     if (isConnected) {
       setStatus('idle');
       send({ type: 'get_settings' });
+      send({ type: 'organizer' });
       send({ type: 'load_history', limit: 50 });
 
     } else {
+      setReading(false);
       setStatus('connecting');
       setIsSaving(false);
       session.reset();
+      setMemory({facts:[]});
+      setTimers([]);
       streamKey.current = null;
     }
   }, [isConnected, send, session]);
@@ -307,11 +507,12 @@ export const App: React.FC = () => {
     scrollHeight.current = 0;
   }, [messages, isExpanded, showSettings, isVoiceCall]);
 
-  const hovering = useCompanionWindow(isExpanded || showSettings || isVoiceCall);
+  const scale = settings?.mascot_size || 184;
+  const hovering = useCompanionWindow(mismatch || isExpanded || showSettings || isVoiceCall, scale);
 
   useEffect(() => {
     const onEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing) return;
+      if (event.key !== 'Escape' || event.isComposing || document.querySelector('dialog[open]')) return;
       if (isVoiceCall) { session.end(); setStatus('idle'); dismissBubble(); return; }
       if (isRecording || voiceBusy || isSpeaking) { session.pause(); setStatus('idle'); return; }
       if (showSettings) setShowSettings(false);
@@ -337,7 +538,7 @@ export const App: React.FC = () => {
     setIsExpanded(value => !value);
   };
 
-  const handleSendMessage = useCallback((text: string) => {
+  const handleSendMessage = useCallback((text: string, image?: string) => {
     session.suspend();
     prepareAudio();
     setMessages((prev) => [
@@ -345,16 +546,25 @@ export const App: React.FC = () => {
       {
         id: Date.now().toString(),
         role: 'user',
-        content: text,
+        image,
+        content: image ? '▧ Image shared\n' + text : text,
         timestamp: Date.now(),
       },
     ]);
     setStatus('thinking');
     setBubbleMessage(null);
     dismissBubble();
-    send({ type: 'chat', content: text });
+    send({ type: 'chat', content: text, image });
   }, [send, dismissBubble, session]);
 
+  const stopReply = () => {
+    session.pause();
+    send({type:'stop_generation'});
+  };
+  const chatSend = (packet:Record<string,unknown>)=>{
+    if (packet.type==='read_aloud') { prepareAudio(); setReading(true); }
+    send(packet);
+  };
   const handleVoiceRecord = () => {
     if (isRecording) session.finish();
     else {
@@ -388,6 +598,7 @@ export const App: React.FC = () => {
 
   const handleOpenSettings = () => {
     session.suspend();
+    setPreview(undefined);
     setShowSettings(true);
     setTestResult(null);
     setModels([]);
@@ -403,12 +614,20 @@ export const App: React.FC = () => {
     send({ type: 'clear_history' });
   }, [send]);
 
+  if (mismatch) return <div className="app-container app-container--expanded error-boundary" data-tauri-drag-region>
+    <h2>Another Salieri is running</h2>
+    <p>Quit the previous version from the Windows tray. This window will reconnect to the 0.5 backend.</p>
+    <button className="settings-btn" style={{flex:'none'}} onClick={()=>window.location.reload()}>Reconnect</button>
+  </div>;
+
   if (showSettings) {
     return (
       <div className="app-container app-container--expanded">
         <TitleBar onSuspend={session.suspend} onBack={() => setShowSettings(false)} />
         <SettingsPanel
-          settings={settings}
+          settings={settings} memory={memory} sendMemory={sendMemory} usage={usage} onTheme={setPreview}
+          inputs={inputs} send={send} connection={isConnected ? 'Local backend connected · '+serverVersion+
+            (lastPong ? ' · Last heartbeat '+new Date(lastPong).toLocaleTimeString() : '') : 'Reconnecting to local backend'}
           models={models}
           testResult={testResult}
           isSaving={isSaving}
@@ -426,8 +645,8 @@ export const App: React.FC = () => {
       <div className="app-container app-container--expanded">
         <VoiceCall
           character={selectedCharacter}
-          emotion={emotion}
-          voice={voice}
+          emotion={faceEmotion}
+          voice={voice} motionMode={settings?.motion}
           session={session}
           onPause={cancelVoice}
           ttsEnabled={!!settings?.tts_enabled}
@@ -441,25 +660,38 @@ export const App: React.FC = () => {
     return (
       <div className="app-container app-container--expanded">
         <TitleBar onSuspend={session.suspend} model={isConnected ? settings?.model : 'Reconnecting...'} onBack={toggleExpand}
-          onOpenSettings={handleOpenSettings} onClearHistory={handleClearHistory} />
+          onOpenSettings={handleOpenSettings} onClearHistory={handleClearHistory}
+          profiles={settings?.profiles} onSwitch={name=>handleSaveSettings({switch_profile:name})}
+          disabled={inputDisabled || isSaving} />
+        <Timers items={timers} cancel={cancelTimer} send={send} />
         <ChatArea
+          send={chatSend} onSend={handleSendMessage} onStop={stopReply} disabled={inputDisabled} speaking={isSpeaking}
+          character={selectedCharacter} onStart={setDraft}
+          onKeep={text=>{pendingNote.current=true;sendMemory('save_memory',undefined,text);}}
           connected={isConnected}
           messages={messages}
           messagesEndRef={messagesEndRef}
-          isThinking={status === 'thinking'}
+          isThinking={status === 'thinking' || reading || (status === 'working' && !voiceBusy)}
           hasMore={hasMoreHistory}
           loadingMore={loadingHistory}
           onLoadMore={loadMoreHistory}
         />
+        <div className="companion-strip">
         <Mascot
           character={selectedCharacter}
-          emotion={emotion}
+          emotion={faceEmotion}
           isSpeaking={isSpeaking}
-          speechLevel={speechLevel} status={avatarStatus}
+          speechLevel={speechLevel} speechShape={voice.speechShape} motionMode={settings?.motion} onPoke={reactToPoke} status={avatarStatus}
           onClick={toggleExpand}
           size="small"
         />
-        <InputArea
+        <div><strong>Salieri</strong><small role="status">{companionLabel}</small></div>
+        {sleep && <button className="settings-link" onClick={()=>handleSendMessage('wake up')}>Wake</button>}
+        <Organizer board={board} send={send}/>
+        <FocusControl value={focus} change={setFocus} />
+        </div>
+        <InputArea key={chatId}
+          imageTarget={settings ? settings.profile_name + ' · ' + settings.model : undefined}
           draft={draft} onDraft={setDraft}
           onSend={handleSendMessage}
           onVoiceRecord={handleVoiceRecord}
@@ -472,20 +704,24 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="app-container app-container--compact">
+    <div className="app-container app-container--compact" style={{'--mascot-size':scale+'px'} as React.CSSProperties}>
+      {!focus && timers.length > 0 && <div className="floating-timer"><Timers items={timers} cancel={cancelTimer} compact/></div>}
+      {focus && <div className="floating-timer"><FocusControl value={focus} change={setFocus}/></div>}
+      {desktop.playing && !concentrating && !rest && !desktop.quiet && !isSpeaking && !isRecording && <span className="music-note" aria-hidden="true">♫</span>}
+      {(status==='thinking'||isSpeaking||reading) && <button className="compact-stop" onClick={stopReply}>Stop</button>}
       <SpeechBubble
         message={bubbleMessage}
         isThinking={status === 'thinking' && !bubbleMessage}
         isVisible={bubbleVisible || status === 'thinking'}
-        pending={status === 'thinking'}
+        pending={status === 'thinking' || isSpeaking}
         onDismiss={dismissBubble}
         onRead={toggleExpand}
       />
       <Mascot
         character={selectedCharacter}
-        emotion={emotion}
+        emotion={faceEmotion}
         isSpeaking={isSpeaking}
-        speechLevel={speechLevel} status={avatarStatus}
+        speechLevel={speechLevel} speechShape={voice.speechShape} motionMode={settings?.motion} onPoke={reactToPoke} status={avatarStatus}
         onClick={toggleExpand}
       />
       <InputArea

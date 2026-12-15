@@ -2,40 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
-// Cache a small alpha mask per loaded sprite. A CSS hit test alone includes
-// the large transparent margins on either side of the character.
-const masks = new WeakMap<HTMLImageElement, ImageData>();
-function hitsCharacter(image: HTMLImageElement, x: number, y: number) {
-  const rect = image.getBoundingClientRect();
-  if (!image.complete || !image.naturalWidth || !rect.width || !rect.height) return false;
-  // object-fit: contain centers the image in its square CSS box.
-  const scale = Math.min(rect.width / image.naturalWidth, rect.height / image.naturalHeight);
-  const width = image.naturalWidth * scale;
-  const height = image.naturalHeight * scale;
-  const u = (x - rect.left - (rect.width - width) / 2) / width;
-  const v = (y - rect.top - (rect.height - height) / 2) / height;
-  if (u < 0 || u >= 1 || v < 0 || v >= 1) return false;
-  let mask = masks.get(image);
-  if (!mask) {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 160;
-    const context = canvas.getContext('2d');
-    if (!context) return true;
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    mask = context.getImageData(0, 0, canvas.width, canvas.height);
-    masks.set(image, mask);
-  }
-  const col = Math.floor(u * mask.width);
-  const row = Math.floor(v * mask.height);
-  return mask.data[4 * (row * mask.width + col) + 3] > 16;
-}
+import { hitsRig } from '../components/mascotRig';
 
-export function useCompanionWindow(expanded: boolean) {
+export function useCompanionWindow(expanded: boolean, sizePx: number) {
   const [hovering, setHovering] = useState(false);
   const pressed = useRef(false);
 
   useEffect(() => {
-    const size = expanded ? { width: 380, height: 600 } : { width: 380, height: 404 };
+    const size = expanded ? { width: 420, height: 680 } : { width: 380, height: 404 + sizePx - 184 };
     invoke('resize_window', { ...size, expanded }).catch(console.error);
     let ignoring = !expanded;
     const passThrough = (ignore: boolean) => invoke('set_clickthrough', { ignore }).catch(console.error);
@@ -64,9 +38,9 @@ export function useCompanionWindow(expanded: boolean) {
     const unlisten = listen<[number, number] | null>('cursor-in-window', ({ payload }) => {
       if (!active) return;
       const target = payload && document.elementFromPoint(...payload);
-      const image = target?.closest('.mascot')?.querySelector('img');
-      const onCharacter = !!(payload && image && hitsCharacter(image, ...payload));
-      const over = onCharacter || !!target?.closest('.compact-input');
+      const mascot = target?.closest('.mascot');
+      const onCharacter = !!(payload && mascot && hitsRig(mascot, ...payload));
+      const over = onCharacter || !!target?.closest('.compact-input, .floating-timer, .compact-stop');
       if (over !== overControls) {
         overControls = over;
         clearTimeout(hideTimer);
@@ -93,6 +67,6 @@ export function useCompanionWindow(expanded: boolean) {
       window.removeEventListener('blur', up);
       unlisten.then(fn => fn());
     };
-  }, [expanded]);
+  }, [expanded, sizePx]);
   return hovering;
 }

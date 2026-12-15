@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { usePartialTranscript } from './VoiceSettings';
 import { Icon } from './Icon';
 import { Mascot } from './Mascot';
 import { ReplyText } from './ReplyText';
@@ -10,6 +11,7 @@ interface VoiceCallProps {
   emotion: string;
   voice: VoiceState;
   session: VoiceSession;
+  motionMode?: 'full'|'calm'|'still';
   ttsEnabled: boolean;
   onPause: () => void;
   onEnd: () => void;
@@ -21,7 +23,7 @@ const labels: Record<VoicePhase, string> = {
   speaking: 'Speaking', waiting: 'Listening next', paused: 'Paused',
 };
 
-export function VoiceCall({ character, emotion, voice, session, ttsEnabled, onPause, onEnd }: VoiceCallProps) {
+export function VoiceCall({ character, emotion, voice, session, motionMode, ttsEnabled, onPause, onEnd }: VoiceCallProps) {
   const [seconds, setSeconds] = useState(0);
   const [automatic, setAutomatic] = useState(false);
   useEffect(() => {
@@ -34,6 +36,7 @@ export function VoiceCall({ character, emotion, voice, session, ttsEnabled, onPa
   useEffect(() => {
     if (hasReply) reply.current?.scrollIntoView({ block: 'start' });
   }, [hasReply]);
+  const partial = usePartialTranscript(phase);
   const idle = phase === 'ready' || phase === 'paused';
   const listening = phase === 'listening';
   const speaking = phase === 'speaking';
@@ -45,7 +48,7 @@ export function VoiceCall({ character, emotion, voice, session, ttsEnabled, onPa
     else if (listening) session.finish();
     else onPause();
   };
-  const hint = notice || (listening
+  const hint = notice || (voice.monitoring ? 'Listening for interruption · Say “Hey”, then wait for Listening' : listening
     ? automatic ? 'Pause briefly to send' : 'Press Send now when finished'
     : phase === 'transcribing' ? 'The first transcription may download Whisper.'
     : automatic ? 'Your mic restarts after each reply.' : 'Your mic stays off between turns.');
@@ -57,8 +60,8 @@ export function VoiceCall({ character, emotion, voice, session, ttsEnabled, onPa
         <time>{String(Math.floor(seconds / 60)).padStart(2, '0')}:{String(seconds % 60).padStart(2, '0')}</time>
       </header>
       <div className="call-stage" data-active={listening || speaking}>
-        <Mascot character={character} emotion={emotion} size="call" status={mode}
-          isSpeaking={speaking} speechLevel={voice.speechLevel} />
+        <Mascot character={character} emotion={emotion} size="call" motionMode={motionMode} status={mode}
+          isSpeaking={speaking} speechLevel={voice.speechLevel} speechShape={voice.speechShape} />
       </div>
       <div className="call-status" role="status">{labels[phase]}</div>
       <div className="call-meter" aria-hidden="true">
@@ -67,16 +70,21 @@ export function VoiceCall({ character, emotion, voice, session, ttsEnabled, onPa
         ))}
       </div>
       <div className="call-text" aria-live="polite" aria-busy={phase === 'thinking'} key={heard}>
-        {heard && <p><strong>You</strong> {heard}</p>}
-        {caption && <p ref={reply}><strong>Salieri</strong> <ReplyText text={caption} /></p>}
-        {!heard && !caption && <p>Speak naturally. Your words and Salieri’s replies will appear here.</p>}
+        {partial && <p><strong>{listening ? 'Hearing' : 'Whisper'}</strong> {partial}</p>}
+        {!partial && heard && <p><strong>You</strong> {heard}</p>}
+        {!partial && caption && <p ref={reply}><strong>Salieri</strong> <ReplyText text={caption} /></p>}
+        {!partial && !heard && !caption && <p>Speak naturally. Your words and Salieri’s replies will appear here.</p>}
       </div>
       <p className="call-hint" role="status">{hint}</p>
       <div className="call-options">
         <label><input type="checkbox" checked={automatic} disabled={!idle}
-          onChange={e => setAutomatic(e.target.checked)} /> Hands-free</label>
+          onChange={e => { setAutomatic(e.target.checked); if (!e.target.checked) session.setBargeIn(false); }} /> Hands-free</label>
         <span>{ttsEnabled ? 'Voice & text' : 'Text replies'}</span>
       </div>
+      {automatic && ttsEnabled && <label className="interruption">
+        <input type="checkbox" checked={voice.bargeIn} onChange={e=>session.setBargeIn(e.target.checked)} />
+        Allow mic during replies to interrupt · Headphones
+      </label>}
       <footer>
         {(!idle && (listening || speaking)) && <button className="call-pause" onClick={onPause}
           aria-label="Pause and discard" title="Pause and discard"><Icon name="stop" /></button>}

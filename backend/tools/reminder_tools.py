@@ -24,7 +24,7 @@ class SetReminderTool(Tool):
             },
             "fire_at": {
                 "type": "string",
-                "description": "When to fire: 'in N minutes/hours/days', 'at HH:MM', 'tomorrow at HH:MM', or ISO datetime",
+                "description": "When to fire: 'in N seconds/minutes/hours/days', 'at HH:MM', 'tomorrow at HH:MM', or ISO datetime",
             },
             "recurring": {
                 "type": "string",

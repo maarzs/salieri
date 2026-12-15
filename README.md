@@ -21,6 +21,10 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-347d64" alt="MIT license"></a>
 </p>
 
+## 0.5 preview
+
+The [0.5 desktop guide](desktop/README.md) covers local timers, the daily planner, searchable conversations, reviewable dictation, Whisper downloads and optional global push-to-talk. See [the companion comparison](docs/COMPANIONS.md) for the design choices. The download above remains the published 0.4.0 build.
+
 ## Meet Salieri
 
 Drag Salieri to the corner of your screen. Hover to type a one-line question, click to open the full conversation, or press **Alt + Shift + S** to hide the character until you need it again.

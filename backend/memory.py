@@ -102,6 +102,17 @@ class MemoryStore:
         """)
 
         
+        self.conn.execute("""
+            CREATE TABLE IF NOT EXISTS chat_threads (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                active INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+        self.conn.execute("INSERT OR IGNORE INTO chat_threads(id, active) VALUES(1, 1)")
+        self.active_thread = self.conn.execute(
+            "SELECT id FROM chat_threads WHERE active = 1"
+        ).fetchone()[0]
+
         # Schema migrations: add columns introduced after the initial release.
         # ALTER TABLE ... ADD COLUMN is safe to call repeatedly in SQLite —
         # it raises an error if the column already exists, which we ignore.
@@ -109,12 +120,17 @@ class MemoryStore:
             "ALTER TABLE memories ADD COLUMN last_accessed DATETIME",
             "ALTER TABLE memories ADD COLUMN access_count INTEGER DEFAULT 0",
             "ALTER TABLE conversations ADD COLUMN summary TEXT",
+            "ALTER TABLE conversations ADD COLUMN thread_id INTEGER NOT NULL DEFAULT 1",
+            "ALTER TABLE conversations ADD COLUMN source TEXT",
         ]:
             try:
                 self.conn.execute(stmt)
             except sqlite3.OperationalError:
                 pass  # column already exists
 
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_thread_history ON conversations(thread_id,id)"
+        )
         # Index for pagination queries on conversations.
         self.conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_conversations_id ON conversations(id)"
@@ -122,11 +138,22 @@ class MemoryStore:
 
         self.conn.commit()
 
-    def store_conversation(self, user_msg: str, response: str, emotion: str = "neutral"):
+    def switch_thread(self, thread_id: int | None = None):
+        """Create or select a chat. Explicitly saved facts remain shared."""
+        with self.conn:
+            if thread_id is None:
+                thread_id = self.conn.execute("INSERT INTO chat_threads DEFAULT VALUES").lastrowid
+            elif not self.conn.execute("SELECT 1 FROM chat_threads WHERE id=?", (thread_id,)).fetchone():
+                raise ValueError("Chat not found.")
+            self.conn.execute("UPDATE chat_threads SET active=(id=?)", (thread_id,))
+        self.active_thread = thread_id
+
+    def store_conversation(self, user_msg: str, response: str, emotion: str = "neutral", source=None):
         """Store a conversation exchange."""
         self.conn.execute(
-            "INSERT INTO conversations (user_message, salieri_response, emotion) VALUES (?, ?, ?)",
-            (user_msg, response, emotion),
+            "INSERT INTO conversations (user_message, salieri_response, emotion, thread_id, source) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (user_msg, response, emotion, self.active_thread, source),
         )
         self.conn.commit()
 
@@ -137,13 +164,13 @@ class MemoryStore:
         render them directly (SQLite's CURRENT_TIMESTAMP is UTC).
         """
         rows = self.conn.execute(
-            "SELECT id, user_message, salieri_response, emotion, timestamp "
-            "FROM conversations ORDER BY id DESC LIMIT ? OFFSET ?",
-            (limit, offset),
+            "SELECT id, user_message, salieri_response, emotion, timestamp, source "
+            "FROM conversations WHERE thread_id=? ORDER BY id DESC LIMIT ? OFFSET ?",
+            (self.active_thread, limit, offset),
         ).fetchall()
 
         history = []
-        for row_id, user_msg, response, emotion, ts in reversed(rows):
+        for row_id, user_msg, response, emotion, ts, source in reversed(rows):
             try:
                 dt = datetime.strptime(ts, "%Y-%m-%d %H:%M:%S")
                 epoch_ms = int(dt.replace(tzinfo=timezone.utc).timestamp() * 1000)
@@ -155,12 +182,13 @@ class MemoryStore:
                 "response": response,
                 "emotion": emotion or "neutral",
                 "timestamp": epoch_ms,
+                **({"source": source} if source else {}),
             })
         return history
 
     def clear_conversations(self) -> int:
-        """Delete all stored conversation exchanges. Returns rows removed."""
-        cur = self.conn.execute("DELETE FROM conversations")
+        """Delete exchanges in the current chat. Returns rows removed."""
+        cur = self.conn.execute("DELETE FROM conversations WHERE thread_id=?", (self.active_thread,))
         self.conn.commit()
         return cur.rowcount or 0
 
@@ -175,6 +203,45 @@ class MemoryStore:
             (content, category, importance, embedding),
         )
         self.conn.commit()
+
+    def facts(self):
+        return [dict(id=row[0], content=row[1], category=row[2]) for row in self.conn.execute(
+            "SELECT id,content,category FROM memories ORDER BY id DESC")]
+
+    def change_fact(self, fact_id, content=None):
+        """Update/remove the profile entry too so old values stop entering prompts."""
+        if content is not None:
+            content = content.strip()
+            if not 1 <= len(content) <= 500:
+                raise ValueError("Enter a memory of 1 to 500 characters.")
+        if fact_id is None:
+            if content is None:
+                raise ValueError("Choose a memory first.")
+            if not self.has_memory(content, "note"):
+                self.store_memory(content, "note", .9)
+            return
+        row = self.conn.execute("SELECT category,content FROM memories WHERE id=?", (fact_id,)).fetchone()
+        if row is None:
+            raise ValueError("This memory has already been removed.")
+        category, old = row
+        with self.conn:
+            for pattern, kind, key in FACT_PATTERNS:
+                if kind != category or not key:
+                    continue
+                match = pattern.search(old)
+                if match:
+                    self.conn.execute("DELETE FROM user_profile WHERE key=? AND value=?",
+                                      (key, match.group(match.lastindex).strip()))
+                match = pattern.search(content or "")
+                if match:
+                    self.conn.execute("INSERT OR REPLACE INTO user_profile VALUES (?,?)",
+                                      (key, match.group(match.lastindex).strip()))
+            if content is None:
+                self.conn.execute("DELETE FROM memories WHERE id=?", (fact_id,))
+            else:
+                embedding = self.embedder.encode(content).tobytes() if self.embedder else None
+                self.conn.execute("UPDATE memories SET content=?,embedding=? WHERE id=?",
+                                  (content, embedding, fact_id))
 
     def has_memory(self, content: str, category: str) -> bool:
         """Case-insensitive exact-match dedup check for stored facts."""
@@ -335,8 +402,8 @@ class MemoryStore:
         """Get recent conversation context for the prompt."""
         rows = self.conn.execute(
             "SELECT user_message, salieri_response FROM conversations "
-            "ORDER BY timestamp DESC LIMIT ?",
-            (count,),
+            "WHERE thread_id=? ORDER BY id DESC LIMIT ?",
+            (self.active_thread, count),
         ).fetchall()
 
         context = []
@@ -379,7 +446,7 @@ class MemoryStore:
 
     def get_conversation_count(self) -> int:
         """Return total number of stored conversations."""
-        row = self.conn.execute("SELECT COUNT(*) FROM conversations").fetchone()
+        row = self.conn.execute("SELECT COUNT(*) FROM conversations WHERE thread_id=?", (self.active_thread,)).fetchone()
         return row[0] if row else 0
 
     def summarize_old_conversations(self, keep_recent: int = 20) -> list[dict]:
@@ -393,12 +460,12 @@ class MemoryStore:
         rows = self.conn.execute(
             "SELECT id, user_message, salieri_response, emotion, timestamp "
             "FROM conversations "
-            "WHERE summary IS NULL "
+            "WHERE thread_id=? AND summary IS NULL "
             "AND id NOT IN ("
-            "  SELECT id FROM conversations ORDER BY id DESC LIMIT ?"
+            "  SELECT id FROM conversations WHERE thread_id=? ORDER BY id DESC LIMIT ?"
             ") "
             "ORDER BY id ASC LIMIT 10",
-            (keep_recent,),
+            (self.active_thread, self.active_thread, keep_recent),
         ).fetchall()
 
         return [
@@ -415,8 +482,8 @@ class MemoryStore:
     def store_summary(self, conversation_id: int, summary: str):
         """Persist a summarized version of an old conversation."""
         self.conn.execute(
-            "UPDATE conversations SET summary = ? WHERE id = ?",
-            (summary, conversation_id),
+            "UPDATE conversations SET summary = ? WHERE id = ? AND thread_id=?",
+            (summary, conversation_id, self.active_thread),
         )
         self.conn.commit()
 
@@ -428,9 +495,9 @@ class MemoryStore:
         """
         rows = self.conn.execute(
             "SELECT summary, timestamp FROM conversations "
-            "WHERE summary IS NOT NULL "
+            "WHERE thread_id=? AND summary IS NOT NULL "
             "ORDER BY id DESC LIMIT ?",
-            (limit,),
+            (self.active_thread, limit),
         ).fetchall()
 
         return [

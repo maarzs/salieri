@@ -1,8 +1,12 @@
-# Salieri AI for Windows
+# Salieri AI for Windows · 0.5 preview
+
+This is a local preview. The public 0.4.0 build remains available on GitHub. Both use the same Windows profile. Quit previous versions from the tray and back up your profile before trying the preview.
+
+If you have a local build, open `release/win-unpacked/Salieri AI.exe` directly. Leave its companion files in place.
 
 ## Start the portable app
 
-1. Extract the entire `Salieri-AI-0.4.0-windows-x64.zip` archive on Windows 10 or 11 x64 with WebView2. Keep the `backend` folder beside `Salieri AI.exe`.
+1. Extract the entire `Salieri-AI-0.5.0-windows-x64.zip` archive on Windows 10 or 11 x64 with WebView2. Keep the `backend` folder beside `Salieri AI.exe`.
 2. Close any earlier Salieri instance. Both versions use local port 9876. Run `Salieri AI.exe` and wait for Settings.
 3. For an OpenAI-compatible API, enter your provider's base URL, key and model ID. A blank base URL selects the OpenAI API. **Load models** requests the endpoint's model list. You can always type the ID yourself. For Ollama, select the local provider, enter the host and choose an installed model.
 4. **Test** sends a short prompt to the entered endpoint and may be billed by your provider. **Save** applies the form. Close Settings and click the mascot to chat.
@@ -14,16 +18,74 @@
 - Alt+Shift+S toggles visibility. Use **Quit** in the tray to stop the app and its backend.
 - Try “Remind me in 10 minutes to take a break.” Leave Salieri running for the reminder to appear.
 
+## Planner and conversations
+
+Open **Planner** beside the character to see today’s tasks, overdue work, reminders and notes. You can check off a task, edit a reminder, snooze a recent alert or search notes. The planner is shared across chats. Notes use the same storage as Memory and may enter model context.
+
+**Chats** searches conversation history and exports the current conversation as a plain text file in Downloads. **New chat** starts a separate conversation with its own history. Saved facts, preferences and the planner remain shared. Clearing history clears only the active conversation. Use **•••** on a message to copy, read aloud, edit and resend, or regenerate an AI reply. Resending keeps the earlier exchange. The selected voice engine processes the text for read-aloud.
+
+**Settings → Desktop** lets you choose global shortcuts, enable sign-in launch and schedule quiet hours. Start with Windows and global push-to-talk are off by default. Quiet hours suppress check-ins and automatic narration. Timers and reminder notifications still appear. Leave Salieri running for alerts.
+
+## Local commands
+
+Type **/help** to see examples. Chat and voice share one command router. Close the first-run Settings view to try local commands without configuring a chat provider.
+
+| Try saying | What happens |
+| --- | --- |
+| Run a 30 second timer | Starts a countdown, separate from Focus. |
+| Start a timer → 30 seconds | Answers the duration question within two minutes. |
+| Timer 2 minutes named Tea → Pause tea timer → Add another five minutes → Resume tea timer | Changes the same timer. |
+| Add task buy milk tomorrow | Schedules a task for the next day. |
+| Take a note → Black tea with milk → Search notes for milk | Saves and finds a note. |
+| Remind me about that tomorrow | Uses the previous message and defaults to 9 am. |
+| Calculate 15% of 350,000 | Calculates 52,500 locally. |
+| Convert 75 Fahrenheit to Celsius | Converts temperatures locally. |
+| Mute yourself / Unmute yourself | Turns automatic speech off or on. |
+| Go to sleep for an hour / Wake up | Pauses or resumes automatic check-ins. |
+| Timer 1m 30s | Starts a second countdown. |
+| How much time is left? | Lists active timers with their IDs and remaining time. |
+| Cancel timer | Stops the only timer, or asks which one if several are running. |
+| Cancel timer #2 | Cancels just that timer. You can also use × on the countdown. |
+| Remind me in 20 seconds to check my tea | Creates a reminder. Relative times and common clock times work locally. |
+| List reminders | Shows the pending schedule. |
+| Remember that I prefer short replies | Saves an editable note. |
+| What time is it? | Uses the computer clock. |
+
+Keep Salieri running for on-time alerts. The local database retains pending timers across restarts. Overdue alerts fire when the backend reconnects. The compact view shows the next timer unless a Focus session occupies the timer controls.
+
+Typed commands that match these patterns use no model or speech service. Voice input still uses Whisper and the selected speech output. Ordinary conversation and more complex reminder requests can use your provider. As with other messages, local actions are included in chat history and can appear in later model context.
+
+## Try the new interactions
+
+- **Character** · Right-click to poke, repeat a few times to see the reaction, or use Shift+Enter with the character focused. Under Settings → Character choose a size, movement style and palette. Match ties the palette to your character. After three quiet minutes Salieri rests.
+- **Focus** · Choose Focus next to Salieri in chat, then pick 15, 25 or 50 minutes. The character looks down to read and automatic check-ins pause. The countdown stays with you in character mode. Pause, resume or end it there. A completed block starts a five-minute break. Quitting ends the timer.
+- **Images** · Paste or attach one JPEG, PNG or WebP up to 15 MB in expanded chat. Check the preview and selected model before sending. The image is resized locally and sent once to your selected vision-capable provider. Only the question, a marker and the reply enter local history. Anything the model describes may be visible in future chat context. Leaving expanded chat discards the unsent image.
+- **Memory** · Hover over a message and use the bookmark to review and save a note. The newest five notes go into future prompts. Settings → Memory lets you search, add, correct or forget facts. Draft from chat sends up to five recent exchanges to the memory model on your saved endpoint, or your chat model if blank. Review the draft before saving. Conversation history is separate. To remove all traces of a fact from local chat context, remove it from Memory and clear the original chat history.
+- **Desktop awareness** · Off by default. When enabled, local Windows checks use an app category, time since input, presentation status and whether media is playing. Salieri can sway to playback, quiet automatic suggestions during presentations and offer a stretch after extended coding or writing on High proactivity. These checks collect no screenshots, window titles or song metadata. They do not go to a chat model. Explicit reminders still fire. Greetings and routine check-ins use local lines.
+- **Continuity** · A recent emotional tone carries over for up to four hours per character. The assistant can pick up on a long absence or late nights. Clearing history resets this state.
+
+## Models and estimated use
+
+Settings → Models groups the endpoint, key, chat model, optional memory model, recent context length and rates into a named connection. Choose New connection, enter a unique name and save. Switch profiles from the chat header. Remove an inactive connection with ×. Profiles share chat, notes and reminders. Switching may send previous context to the new provider.
+
+Usage shows successful requests and estimated token totals per profile and calendar month. The last response time includes generation. Set input and output prices per million tokens in USD to estimate future costs. The optional limit checks estimated input plus a 1,024-token reply allowance before a request. Actual input and output token counts are recorded when reported by the provider. Missing counts are estimated. Estimates use roughly four UTF-8 bytes per token and 1,500 tokens per image. Model pricing, cached inputs, failed requests, reasoning tokens and provider-specific image accounting may differ. Use provider billing controls for a hard spending limit.
+
 ## Character and voice
+
+Hold Ctrl+Space with Salieri focused for one voice message and release to transcribe. Review the draft and press Enter to send. Turn off transcript review for immediate submission. This shortcut works in character mode or chat. With an active call, use the on-screen controls.
+
+Settings → Voice offers English and Indonesian voices with rate and pitch controls. Edge speech sends reply text to Microsoft. Installed voice uses a Windows voice for the chosen language when the WebView can access it. If unavailable, it falls back to text. Voice turns can play sentence by sentence while later words arrive. The character estimates mouth shapes from Edge audio and uses timed motion for installed voices.
 
 Both characters blink, breathe and react to the reply, with distinct expressions for listening, thinking and speaking. Mouth movement follows the volume of the reply when Web Audio is available. The Windows reduced motion setting disables the animated poses and mouth movement.
 
-- For one message, press the microphone in quick reply or chat. Press **Stop and send** to submit or **Cancel voice input** to discard.
+- For one message, press the microphone in quick reply or chat. Press **Stop and transcribe** to finish or **Cancel voice input** to discard.
 - Open **Voice call** in chat. The microphone stays off until you press **Start speaking**. Use **Send now** when done. The meter shows input while listening and playback volume during spoken replies.
 - For multiple turns, check **Hands-free** and press **Start hands-free**. A pause of about 0.9 seconds ends your turn. Recording resumes after playback ends, or after the text reply arrives if voice output is off. After 12 seconds without speech, hands-free mode pauses. Each recording is limited to 60 seconds.
 - **Interrupt** stops the reply and starts your next turn. The square stop button pauses the call. Hiding or minimizing the window pauses capture too. Press Escape or the red phone button to end a call. Ending a call cannot retract a message already sent.
 
-Whisper downloads its small model on first use. Recordings are processed locally in memory. Transcripts go to your configured chat provider and become part of chat history. When voice output is enabled, Microsoft Edge TTS receives the reply text for speech synthesis. Turn it off in Settings for local-only conversations with Ollama after the models are installed.
+- **Interrupt by speaking** · In a hands-free call, opt in to microphone monitoring during replies. Use headphones. The WebView asks for microphone access and checks echo cancellation. Say “Hey” and wait for Listening before your question. The trigger sound is discarded and may clip the first word. Pause or end the call to turn monitoring off. The Interrupt button remains available without monitoring.
+
+In **Settings → Voice**, select a microphone, test its signal, set spoken language and preview a voice. Adjust speech sensitivity, the noise gate and the hands-free pause. Whisper defaults to Small. You can download another model ahead of time and check its disk usage. Each new model needs a connection to download once. Live captions use recent speech and can change during final transcription. Recordings are processed locally in memory. Transcripts go to your configured chat provider and become part of chat history. For local conversations with Ollama, choose an installed voice or turn voice output off after downloading the models.
 
 ## Data and keys
 
@@ -51,7 +113,7 @@ From `desktop`, run the following to type-check, build and verify a portable arc
 
 ~~~powershell
 npm run build
-python -m zipfile -e ../release/Salieri-AI-0.4.0-windows-x64.zip src-tauri/target/verify
+python -m zipfile -e ../release/Salieri-AI-0.5.0-windows-x64.zip src-tauri/target/verify
 ../backend/.venv/Scripts/python.exe scripts/smoke_windows.py src-tauri/target/verify
 ~~~
 

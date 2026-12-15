@@ -170,13 +170,16 @@ async def test_update_settings_persists_and_applies(chat_backend):
     assert "not_a_real_key" not in on_disk
 
     # Applied to the engines immediately, no restart needed. The selected
-    # persona owns the name and default voice; style notes remain minor flavor.
+    # persona owns its name. Explicit voice choices must agree with the saved
+    # profile immediately, including a character change in the same update.
     assert chat_backend.personality.character["name"] == "Salieri"
     assert chat_backend.personality.character["variant"] == "male"
     assert chat_backend.personality.character["style_notes"] == "Extra dramatic."
     assert chat_backend.personality.character["response_length"] == "concise"
-    assert chat_backend.tts.voice == "en-US-GuyNeural"
-    assert chat_backend.tts.rate == "-10%"
+    assert chat_backend.tts.voice == frames[0]["settings"]["tts_voice"] == "en-GB-RyanNeural"
+    assert chat_backend.tts.rate == frames[0]["settings"]["tts_rate"] == "-5%"
+    chat_backend._apply_user_settings()
+    assert chat_backend.tts.voice == "en-GB-RyanNeural"
 
 
 async def test_character_selector_switches_persona_and_voice_immediately(chat_backend):
@@ -369,3 +372,40 @@ async def test_reminder_confirmation_preserves_names_and_relative_time(chat_back
     assert ws.frames("chat_response")[0]["content"] == "I'll remind you in 1 minute to check the Juniper sketch."
     assert chat_backend.reminders.list_reminders()[0]["message"] == "check the Juniper sketch"
     assert chat_backend.llm.messages_seen is None
+
+
+async def test_stop_stream_then_reuse_connection(chat_backend):
+    import asyncio
+    from conftest import FakeLLM, FakeTTS
+    began = asyncio.Event()
+
+    class Slow(FakeLLM):
+        async def chat_stream(self, messages):
+            yield "Partial"
+            began.set()
+            await asyncio.Event().wait()
+
+    ws = _ws()
+    chat_backend.llm = Slow()
+    chat_backend.tts = FakeTTS()
+    await chat_backend.route(ws, {"type":"chat","content":"Write a story"})
+    await asyncio.wait_for(began.wait(), 3)
+    await chat_backend.route(ws, {"type":"stop_generation"})
+    assert ws.frames("generation_stopped")
+    assert not chat_backend.memory.get_history()
+    await chat_backend.route(ws, {"type":"chat","content":"timer 30s"})
+    await asyncio.wait_for(chat_backend.request_task, 3)
+    assert ws.frames("chat_response")[-1]["source"] == "local"
+
+
+async def test_quiet_and_wake_commands(chat_backend):
+    from conftest import FakeTTS
+    chat_backend.tts = FakeTTS()
+    ws = _ws()
+    await chat_backend.handle_chat(ws, "go to sleep for an hour")
+    assert chat_backend.quiet()
+    await chat_backend.handle_chat(ws, "wake up")
+    assert not chat_backend.quiet()
+    await chat_backend.handle_chat(ws, "mute yourself")
+    assert not chat_backend.settings.get("tts_enabled") and not chat_backend.tts.enabled
+    assert not ws.frames("error")

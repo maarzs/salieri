@@ -1,0 +1,23 @@
+.planner-open { flex:none; gap:5px; color:var(--mint); font-size:12px; padding:4px 7px; }
+.planner { margin:auto; background:var(--surface); color:var(--ink); border:1px solid var(--line); padding:16px;
+  border-radius:16px; width:min(94%,500px); height:min(88%,640px); overflow-y:auto; }
+.planner::backdrop { background:rgb(0 0 0 / .48); }
+.planner :is(header,nav,footer,article,.planner-tools) { display:flex; align-items:center; gap:6px; }
+.planner header { justify-content:space-between; font-size:17px; }
+.planner header span, .planner small, .planner p { color:var(--muted); font-size:12px; }
+.planner p { padding:8px 0; }
+.planner nav { margin:12px 0; gap:2px; padding:3px; border-radius:12px; background:var(--lift); }
+.planner nav button { flex:1; padding-inline:3px; }
+.planner button { color:var(--mint); padding:7px; font-size:12px; white-space:nowrap; }
+.planner button[aria-pressed=true] { background:var(--mint); color:var(--on-accent); font-weight:600; }
+.planner :is(textarea,input:not([type=checkbox])) { min-width:0; width:100%; background:var(--lift); padding:8px; border-radius:8px; }
+.planner input[type=checkbox] { flex:none; width:16px; height:16px; cursor:pointer; }
+.planner textarea { resize:vertical; }
+.planner form { display:grid; gap:10px; }
+.planner footer { justify-content:flex-end; }
+.planner .danger, .planner [role=alert] { color:var(--danger); }
+.planner h3 { font-size:13px; font-weight:600; color:var(--mint); margin-top:16px; }
+.planner article { border-bottom:1px solid var(--line); padding:10px 0; }
+.planner article span { flex:1; overflow-wrap:anywhere; min-width:0; white-space:pre-wrap; user-select:text; }
+.planner small { display:block; }
+.planner .done { text-decoration:line-through; color:var(--muted); }

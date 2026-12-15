@@ -1,0 +1,128 @@
+"""Planner and command tests, no provider or network."""
+import asyncio
+from datetime import date, datetime, timedelta
+import time
+import pytest
+
+from tools.local_commands import dispatch
+from tools.organizer import organize, next_task
+from tools.reminders import ReminderStore, reminder_scheduler
+
+
+@pytest.fixture
+def store(tmp_path):
+    database = ReminderStore(tmp_path / "planner.db")
+    yield database
+    database.close()
+
+
+@pytest.fixture
+def ask(store, memory_store):
+    def receive(text):
+        reply = dispatch(text, store, memory_store)
+        assert reply is not None, text
+        memory_store.store_conversation(text, reply.text)
+        return reply
+    return receive
+
+
+def test_followups_and_named_timer(ask, store):
+    assert "How long" in ask("set a timer").text
+    ask("30 seconds")
+    ask("timer 2 minutes named tea")
+    assert "Which timer" in ask("pause that timer").text
+    ask("#2")
+    first, second = store.list_reminders()
+    assert first["paused"] is None and second["paused"] == pytest.approx(120, abs=1)
+    ask("add another five minutes to the tea timer")
+    assert store.list_reminders()[1]["paused"] == pytest.approx(420, abs=1)
+    ask("resume tea timer")
+    assert store.list_reminders()[1]["fire_at"] == pytest.approx(time.time()+420, abs=1)
+    ask("cancel timer tea")
+    ask("add another five minutes")
+    assert store.list_reminders()[0]["fire_at"] == pytest.approx(time.time()+330, abs=1)
+
+
+def test_task_and_note(ask, store):
+    ask("add a task")
+    ask("buy milk")
+    ask("add task buy apples tomorrow")
+    assert next_task(store) == "buy milk"
+    result = ask("show my tasks for today").text
+    assert "milk" in result and "apples" not in result
+    assert ask("complete task #1").event["completed"] == "buy milk"
+    assert not next_task(store)
+    ask("take a note")
+    ask("train to Rome")
+    assert "Rome" in ask("search notes for train").text
+    assert "Rome" in ask("what was I doing earlier?").text
+
+
+def test_contextual_reminders(ask, store):
+    ask("take a note: call Kai")
+    ask("remind me about that tomorrow")
+    row, = store.list_reminders()
+    assert row["message"] == "call Kai"
+    assert datetime.fromtimestamp(row["fire_at"]).date() == date.today()+timedelta(days=1)
+    ask("snooze reminder #1 for 10 minutes")
+    assert store.list_reminders()[0]["fire_at"] == row["fire_at"]+600
+    ask("edit reminder 1 to call Kim")
+    assert store.list_reminders()[0]["message"] == "call Kim"
+    ask("remind me to get groceries")
+    ask("in 10 minutes")
+    assert store.list_reminders()[0]["message"] == "get groceries"
+
+
+def test_device_intents(ask):
+    assert ask("mute yourself").event == {"type":"voice_toggle", "enabled":False}
+    assert ask("go to sleep for an hour").event == {"type":"sleep_toggle", "seconds":3600}
+    assert ask("wake up").event["seconds"] == 0
+
+
+@pytest.mark.parametrize("text,answer", [
+    ("calculate 15% of 350,000", "52,500"),
+    ("calculate (24+3) / 9", "3"),
+    ("convert 75 Fahrenheit to Celsius", "23.888"),
+    ("convert 3 feet to meters", "0.9144"),
+    ("1 / 0", "undefined"),
+])
+def test_arithmetic(ask, text, answer):
+    assert answer in ask(text).text
+
+
+async def test_paused_and_fired_alerts(store, memory_store):
+    timer = store.add_reminder("timer", time.time()+30, kind="timer")
+    organize({"action":"pause","id":timer}, store, memory_store)
+    store.conn.execute("UPDATE reminders SET fire_at=0 WHERE id=?", (timer,))
+    store.add_reminder("tea", time.time()-1)
+    fired = asyncio.Queue()
+    job = asyncio.create_task(reminder_scheduler(store, fired.put))
+    try:
+        assert (await asyncio.wait_for(fired.get(),2))["message"] == "tea"
+        assert not store.get_due_reminders()
+        board = organize({},store,memory_store)["board"]
+        alert, = board["alerts"]
+        snoozed = organize({"action":"snooze_alert","id":alert["id"]},store,memory_store)["board"]
+        assert not snoozed["alerts"]
+        assert snoozed["reminders"][0]["fire_at"] == pytest.approx(time.time()+600,abs=1)
+        assert snoozed["reminders"][1]["paused"] is not None
+    finally:
+        job.cancel()
+        await asyncio.gather(job, return_exceptions=True)
+
+
+def test_validation(ask, store, memory_store):
+    ask("add task do homework")
+    result = organize({"action":"edit_task", "id":1, "title":"", "day":"invalid"},store,memory_store)
+    assert result["error"] and result["board"]["tasks"][0]["title"] == "do homework"
+    ask("start timer")
+    store.pending = time.monotonic()-1,"timer"
+    assert dispatch("30 seconds", store, memory_store) is None
+    assert dispatch("Explain how a timer works",store,memory_store) is None
+
+
+def test_protocol_envelope(store, memory_store):
+    added = organize(dict(id="msg-1", action="add_task", title="tea"), store, memory_store)
+    task, = added["board"]["tasks"]
+    packet = dict(id="msg-2", item_id=task["id"], action="toggle_task")
+    assert organize(packet, store, memory_store)["completed"] == "tea"

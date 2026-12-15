@@ -62,6 +62,9 @@ TOOLS = [
 ]
 
 
+from usage import measured, measured_stream, record_usage
+
+
 class LLMUnavailableError(RuntimeError):
     """
     Raised when the LLM engine has no usable client.
@@ -189,6 +192,7 @@ class LLMEngine:
         if self.init_error:
             raise LLMUnavailableError(self.init_error)
 
+    @measured
     async def chat(self, messages: list[dict]) -> str:
         """Generate a complete response from a message array (non-streaming)."""
         self._guard_ready()
@@ -198,6 +202,7 @@ class LLMEngine:
                 model=self.model,
                 messages=messages,
             )
+            record_usage(response)
             return response["message"]["content"]
 
         elif self.provider == "openai" and self._client:
@@ -207,11 +212,13 @@ class LLMEngine:
                 temperature=0.8,
                 max_tokens=1024,
             )
+            record_usage(response)
             return response.choices[0].message.content or ""
 
         else:
             return await self._http_generate(messages)
 
+    @measured_stream
     async def chat_stream(self, messages: list[dict]) -> AsyncIterator[str]:
         """Generate a response with streaming chunks from a message array."""
         self._guard_ready()
@@ -223,19 +230,25 @@ class LLMEngine:
                 stream=True,
             )
             async for chunk in stream:
+                record_usage(chunk)
                 content = chunk.get("message", {}).get("content", "")
                 if content:
                     yield content
 
         elif self.provider == "openai" and self._client:
-            stream = await self._client.chat.completions.create(
-                model=self.model,
-                messages=messages,
-                temperature=0.8,
-                max_tokens=1024,
-                stream=True,
-            )
+            create = self._client.chat.completions.create
+            options = dict(model=self.model, messages=messages, temperature=0.8, max_tokens=1024, stream=True)
+            try:
+                stream = await create(**options, stream_options={"include_usage": True})
+            except Exception as exc:
+                # Retry only an explicit rejection of this optional parameter.
+                if ("stream_options" not in str(exc) and "include_usage" not in str(exc)) or (
+                    getattr(exc, "status_code", None) not in (400, 422) and not isinstance(exc, TypeError)
+                ):
+                    raise
+                stream = await create(**options)
             async for chunk in stream:
+                record_usage(chunk)
                 if not chunk.choices:
                     # Some OpenAI-compatible providers emit a final usage-only
                     # chunk with an empty choices array — skip it.
@@ -260,8 +273,10 @@ class LLMEngine:
         async with aiohttp.ClientSession() as session:
             async with session.post(url, json=payload) as resp:
                 data = await resp.json()
+                record_usage(data)
                 return data.get("message", {}).get("content", "")
 
+    @measured
     async def chat_with_tools(self, messages: list[dict], tools: list[dict]) -> dict:
         """Chat with function-calling support.  Returns a dict with:
             - content: str (text response, may be empty if tool call)
@@ -285,6 +300,7 @@ class LLMEngine:
                 temperature=0.8,
                 max_tokens=1024,
             )
+            record_usage(response)
             msg = response.choices[0].message
             tool_calls = []
             if msg.tool_calls:
@@ -307,6 +323,7 @@ class LLMEngine:
                 messages=messages,
                 tools=tools,
             )
+            record_usage(response)
             msg = response.get("message", {})
             tool_calls = []
             for tc in msg.get("tool_calls") or []:

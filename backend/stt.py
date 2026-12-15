@@ -30,10 +30,38 @@ MAX_SECONDS = 60
 WAIT_SECONDS = 12
 
 
+def _inputs(audio):
+    # DirectSound exposes full endpoint names and converts to 16 kHz.
+    # Windows also lists the same devices under MME and WASAPI.
+    devices = {}
+    for index in range(audio.get_device_count()):
+        info = audio.get_device_info_by_index(index)
+        if not info["maxInputChannels"]:
+            continue
+        host = audio.get_host_api_info_by_index(info["hostApi"])["name"]
+        name = info["name"].strip()
+        if name in ("Primary Sound Capture Driver", "Microsoft Sound Mapper - Input"):
+            continue
+        devices.setdefault(host, []).append((name, index))
+    return devices.get("Windows DirectSound") or devices.get("MME") or next(iter(devices.values()), [])
+
+
+def list_microphones():
+    if not HAS_PYAUDIO:
+        return []
+    audio = pyaudio.PyAudio()
+    try:
+        return sorted({name for name, _ in _inputs(audio)})
+    finally:
+        audio.terminate()
+
+
 class _Activity:
     """Detect sustained speech and pauses from the energy of each PCM block."""
 
-    def __init__(self):
+    def __init__(self, sensitivity=50, silence=900):
+        self.threshold = 2 ** ((50 - sensitivity) / 30)
+        self.pause = RATE * silence // 1000
         self.level = 0.0
         self.noise = 70.0
         self.voiced = self.quiet = self.total = 0
@@ -47,7 +75,7 @@ class _Activity:
         rms = math.sqrt(sum(s * s for s in samples) / count)
         self.level = max(self.level * .84, min(1.0, rms / 4500))
         self.total += count
-        if rms > max(180, self.noise * (1.8 if self.heard_voice else 2.8)):
+        if rms > max(180 * self.threshold, self.noise * max(1.2, self.threshold * (1.8 if self.heard_voice else 2.8))):
             self.voiced += count
             self.quiet = 0
             if self.voiced >= RATE * .12:
@@ -59,7 +87,7 @@ class _Activity:
                 self.voiced = 0
         if self.total >= RATE * MAX_SECONDS:
             return "limit"
-        if self.heard_voice and self.quiet >= RATE * .9:
+        if self.heard_voice and self.quiet >= self.pause:
             return "speech"
         if not self.heard_voice and self.total >= RATE * WAIT_SECONDS:
             return "timeout"
@@ -69,8 +97,10 @@ class _Activity:
 class _Capture:
     """One reader owns its stream until it closes, even during cancellation."""
 
-    def __init__(self):
-        self.activity = _Activity()
+    def __init__(self, sensitivity=50, silence=900, denoise=True):
+        self.activity = _Activity(sensitivity, silence)
+        self.suppress = denoise
+        self.gain = 1.0
         self.frames = bytearray()
         self.stop = threading.Event()
         self.done = threading.Event()
@@ -86,6 +116,16 @@ class _Capture:
                 data = stream.read(BLOCK, exception_on_overflow=False)
                 self.last_read = time.monotonic()
                 reason = self.activity.feed(data)
+                if self.suppress:
+                    # Soft gate between words. Never attenuate a speech onset,
+                    # and let the first 120 ms of each pause decay naturally.
+                    active = self.activity.quiet < RATE * .12
+                    self.gain = 1.0 if active else max(.12, self.gain * .72)
+                    if self.gain < 1:
+                        samples = memoryview(bytearray(data)).cast("h")
+                        for i, value in enumerate(samples):
+                            samples[i] = int(value * self.gain)
+                        data = samples.cast("B")
                 self.frames.extend(data)
                 if reason == "limit" or (reason and self.hands_free):
                     self.reason = reason
@@ -109,11 +149,32 @@ class _Capture:
 class STTEngine:
     def __init__(self):
         self.model_size = os.getenv("SALIERI_STT_MODEL", "small")
+        self.language = "auto"
+        self.mic_input = ""
         self.model = None
+        self._loaded_size = self.model_size
         self._capture = None
         self._lock = threading.Lock()
         self._inference = threading.Lock()
         self._generation = 0
+        self.configure({})
+        self.model_status = ""
+
+    def configure(self, settings):
+        self.sensitivity = max(0, min(100, int(settings.get("stt_sensitivity", 50))))
+        self.silence = max(400, min(2500, int(settings.get("stt_silence", 900))))
+        self.denoise = settings.get("stt_denoise", True)
+
+    async def partial(self):
+        capture = self._capture
+        if not capture or not capture.activity.heard_voice or self._inference.locked():
+            return None
+        # Bound speculative work for long utterances. Only final decoding may
+        # download a model. Partial text never enters chat or persisted memory.
+        copy = capture.frames[-RATE * 2 * 10:]
+        text = await asyncio.to_thread(self._transcribe, copy, True)
+        if text and capture is self._capture and self.recording:
+            return ("… " if len(capture.frames) > len(copy) else "") + text
 
     @property
     def recording(self):
@@ -134,12 +195,18 @@ class STTEngine:
         with self._lock:
             if self.recording:
                 return
-            capture = _Capture()
+            capture = _Capture(self.sensitivity, self.silence, self.denoise)
             audio = stream = None
             try:
                 audio = pyaudio.PyAudio()
+                index = None
+                if self.mic_input:
+                    matches = [i for name, i in _inputs(audio) if name == self.mic_input]
+                    if len(matches) != 1:
+                        raise OSError("Input missing or ambiguous")
+                    index = matches[0]
                 stream = audio.open(format=pyaudio.paInt16, channels=1, rate=RATE,
-                                    input=True, frames_per_buffer=BLOCK)
+                                    input=True, input_device_index=index, frames_per_buffer=BLOCK)
                 threading.Thread(target=capture.read, args=(audio, stream), daemon=True).start()
             except Exception as exc:
                 if stream is not None:
@@ -148,6 +215,8 @@ class STTEngine:
                 if audio is not None:
                     with contextlib.suppress(Exception):
                         audio.terminate()
+                if self.mic_input:
+                    raise RuntimeError("Cannot open selected microphone. Reconnect it or select another input in Settings > Voice.") from exc
                 raise RuntimeError("Cannot open microphone. Check the default input device and microphone access.") from exc
             self._generation += 1
             self._capture = capture
@@ -195,7 +264,7 @@ class STTEngine:
         result = await asyncio.to_thread(self._transcribe, capture.frames)
         return result if generation == self._generation else None
 
-    def _transcribe(self, frames):
+    def _transcribe(self, frames, partial=False):
         # The generator performs inference during iteration. Keep that work and
         # model initialization on the worker. No recording is written to disk.
         with self._inference, io.BytesIO() as recording:
@@ -205,15 +274,30 @@ class STTEngine:
                 wav.setframerate(RATE)
                 wav.writeframes(frames)
             recording.seek(0)
+            size, language = self.model_size, self.language
+            if self._loaded_size != size:
+                self.model = None
             if self.model is None:
                 try:
-                    self._load_model()
+                    if partial:
+                        self._load_model(size, local_only=True)
+                    else:
+                        self.model_status = f"Loading Whisper {size}…"
+                        self._load_model(size)
+                    self._loaded_size = size
                 except Exception as exc:
+                    if partial:
+                        return None
                     raise RuntimeError("Could not load Whisper. Check your connection for the first model download.") from exc
-            segments, _ = self.model.transcribe(recording, beam_size=3, vad_filter=True)
+                finally:
+                    self.model_status = ""
+            segments, _ = self.model.transcribe(
+                recording, language=None if language == "auto" else language,
+                beam_size=1 if partial else 5, vad_filter=True, condition_on_previous_text=False,
+            )
             return " ".join(segment.text.strip() for segment in segments).strip() or None
 
-    def _load_model(self):
+    def _load_model(self, size, local_only=False):
         device, precision = "cpu", "int8"
         try:
             import torch
@@ -221,5 +305,15 @@ class STTEngine:
                 device, precision = "cuda", "float16"
         except (ImportError, OSError):
             pass
-        self.model = WhisperModel(self.model_size, device=device, compute_type=precision)
-        logger.info("STT: Whisper loaded (%s, %s)", self.model_size, device)
+        from voice_models import MODELS, ensure_model, installed
+        if size in MODELS:
+            if local_only and not installed(size):
+                raise FileNotFoundError(size)
+            if not local_only:
+                if not installed(size):
+                    self.model_status = f"Downloading Whisper {size}…"
+                    ensure_model(size)
+                self.model_status = f"Loading Whisper {size}…"
+            local_only = True
+        self.model = WhisperModel(size, device=device, compute_type=precision, local_files_only=local_only)
+        logger.info("STT: Whisper loaded (%s, %s)", size, device)

@@ -1,6 +1,11 @@
 import React from 'react';
 
 const paths = {
+  bookmark: 'M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z',
+  timer: 'M9 2h6M12 6a8 8 0 1 1-8 8 8 8 0 0 1 8-8zm0 8 3-4m2-3 2-2',
+  pause: 'M8 5v14m8-14v14',
+  play: 'M7 4l12 8-12 8z',
+  photo: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 16l5-5 4 4 3-3 6 6M15 8h.1',
   mic: 'M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z M5 11v1a7 7 0 0 0 14 0v-1 M12 19v3',
   stop: 'M6 6h12v12H6z',
   send: 'M12 20V4m-7 7 7-7 7 7',

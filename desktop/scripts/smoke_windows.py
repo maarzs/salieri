@@ -17,6 +17,17 @@ async def mock_api(request):
         return web.json_response({"object": "list", "data": [{"id": "local-test", "object": "model"}]})
     payload = await request.json()
     assert payload["model"] == "local-test"
+    if payload.get("stream"):
+        user = payload["messages"][-1]["content"]
+        if isinstance(user, list):
+            assert user[0]["text"] == "Describe" and user[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+        else:
+            assert user == "Hello"
+        chunk = {"id":"s", "object":"chat.completion.chunk", "created":1,"model":"local-test",
+                 "choices":[{"index":0,"delta":{"content":"Picture" if isinstance(user, list) else "OK"},"finish_reason":"stop"}]}
+        usage = {"choices": [], "usage": {"prompt_tokens": 37, "completion_tokens": 2, "total_tokens": 39}}
+        return web.Response(content_type="text/event-stream",
+                            text="data: " + json.dumps(chunk) + "\n\ndata: " + json.dumps(usage) + "\n\ndata: [DONE]\n\n")
     return web.json_response({
         "id": "response", "object": "chat.completion", "created": 1, "model": "local-test",
         "choices": [{"index": 0, "message": {"role": "assistant", "content": "OK"}, "finish_reason": "stop"}],
@@ -63,24 +74,70 @@ print("PASS: packaged voice imports and silence detection")
                 if frame["type"] == expected:
                     return frame
 
-        assert (await exchange("handshake", "handshake_ack", protocol_version=1))["protocol_version"] == 1
+        handshake = await exchange("handshake", "handshake_ack", protocol_version=1)
+        assert handshake["protocol_version"] == 1
+        manifest = json.loads((Path(__file__).resolve().parents[1] / "package.json").read_text())
+        assert handshake["server_version"] == manifest["version"]
         assert (await exchange("get_settings", "settings"))["settings"]["first_run"]
-        patch = dict(provider="openai", model="local-test", api_key="test-only-1234", base_url=base_url, tts_enabled=False)
+        inputs = (await exchange("list_microphones", "microphones"))["inputs"]
+        assert isinstance(inputs, list)
+        voice = dict(mic_input=inputs[0] if inputs else "", stt_model="large-v3-turbo", stt_language="id")
+        patch = dict(provider="openai", model="local-test", api_key="test-only-1234", base_url=base_url, tts_enabled=False, **voice)
         assert (await exchange("list_models", "models", settings=patch))["models"] == ["local-test"]
         assert (await exchange("test_connection", "test_result", settings=patch))["ok"]
         assert not (await exchange("get_settings", "settings"))["settings"]["api_key_set"]
         saved = await exchange("update_settings", "settings", settings=patch)
+        assert voice.items() <= saved["settings"].items()
         assert saved["saved"] and saved["settings"]["api_key_set"]
         config = (Path(profile) / "Salieri/settings.json").read_text()
         assert "test-only-1234" not in config and "api_key_dpapi" in config
         assert (await exchange("chat", "chat_response", content="Hello"))["content"] == "OK"
         assert (await exchange("load_history", "history"))["history"][0]["user_message"] == "Hello"
+        await exchange("update_settings", "settings", settings=dict(profile_name="Device", provider="ollama",
+                       api_key=None, base_url="", model="local", tts_engine="local", theme="paper"))
+        config = (Path(profile) / "Salieri/settings.json").read_text()
+        assert "test-only-1234" not in config and "api_key_dpapi" in config
+        restored = (await exchange("update_settings", "settings", settings={"switch_profile":"Default"}))["settings"]
+        assert restored["api_key_set"] and restored["theme"] == "paper" and restored["model"] == "local-test"
+        assert restored["usage"]["requests"] == 2
+        assert restored["usage"]["reported"] == 1, restored["usage"]
+        inventory = await exchange("voice_tools","voice_tools",action="inventory")
+        assert "small" in inventory["models"]
+        read = await exchange("read_aloud", "tts_audio", content="Local preview")
+        assert "Local preview" in read["local_speech"]["text"]
+        added = await exchange("save_memory","memories",content="Keep this note")
+        fact_id = added["memories"][0]["id"]
+        assert (await exchange("save_memory","memories",id_memory=fact_id,content="Revised note"))["memories"][0]["content"] == "Revised note"
+        assert (await exchange("delete_memory","memories",id_memory=fact_id))["memories"] == []
+        assert (await exchange("suggest_memory","memory_draft"))["content"] == "OK"
+        image = "data:image/jpeg;base64,/9j/2Q=="
+        assert (await exchange("chat","chat_response",content="Describe",image=image))["content"] == "Picture"
+        assert image not in json.dumps(await exchange("load_history","history"))
+        before = (await exchange("get_usage","usage"))["usage"]["requests"]
+        timer = await exchange("chat","reminder_set",content="run a 1 second timer")
+        assert timer["kind"] == "timer"
+        fired = await asyncio.wait_for(exchange("ping","reminder_fired"), timeout=4)
+        assert fired["reminder"]["id"] == timer["id"]
+        assert before == (await exchange("get_usage","usage"))["usage"]["requests"]
         await exchange("chat", "reminder_set", content="Remind me in 10 minutes to stretch")
         assert len((await exchange("list_reminders", "reminders_list"))["reminders"]) == 1
+        plan = await exchange("organizer", "organizer", action="add_task", title="Check tea", id="msg-9")
+        task, = plan["board"]["tasks"]
+        assert (await exchange("organizer", "organizer", action="toggle_task", item_id=task["id"]))["completed"] == "Check tea"
+        assert (await exchange("chat", "chat_response", content="start a timer"))["source"] == "local"
+        await exchange("chat","chat_response",content="30 seconds")
+        await exchange("chat","chat_response",content="pause that timer")
+        assert any(r["kind"]=="timer" and r["paused"] for r in (await exchange("list_reminders","reminders_list"))["reminders"])
+        created = await exchange("chat_library","chat_library",action="create")
+        assert created["active"] != 1
+        assert not (await exchange("load_history","history"))["history"]
+        assert (await exchange("chat_library","chat_library",action="search",query="Hello"))["matches"]
+        assert before == (await exchange("get_usage","usage"))["usage"]["requests"]
+        print("PASS: provider token counts, voice inventory, local narration, planner, timer follow-up and chat isolation")
         assert (await exchange("voice_call_start", "status"))["status"] == "connected"
         assert (await exchange("voice_call_end", "status"))["status"] == "idle"
         await ws.close()
-        print("PASS: handshake, first run, preview, key storage, chat, history, reminders")
+        print("PASS: handshake, first run, preview, key storage, profiles, usage, memory editing, images, chat, history, reminders")
     finally:
         proc.terminate()
         proc.wait(timeout=10)

@@ -4,13 +4,16 @@ import { Icon } from './Icon';
 
 interface TitleBarProps {
   model?: string;
+  profiles?: { name: string; model: string }[];
+  disabled?: boolean;
+  onSwitch?: (name:string)=>void;
   onSuspend: () => void;
   onBack: () => void;
   onOpenSettings?: () => void;
   onClearHistory?: () => void;
 }
 
-export function TitleBar({ model, onSuspend, onBack, onOpenSettings, onClearHistory }: TitleBarProps) {
+export function TitleBar({ profiles, disabled, onSwitch, model, onSuspend, onBack, onOpenSettings, onClearHistory }: TitleBarProps) {
   const backLabel = onOpenSettings ? 'Back to character' : 'Close settings';
   return (
     <header className="title-bar" data-tauri-drag-region>
@@ -19,10 +22,13 @@ export function TitleBar({ model, onSuspend, onBack, onOpenSettings, onClearHist
       </button>
       <div className="title-bar__label" data-tauri-drag-region>
         {onOpenSettings ? 'Salieri' : 'Settings'}
-        {model && <small data-tauri-drag-region title={model}>{model}</small>}
+        {profiles && profiles.length > 1 ? <select className="quick-model" aria-label="Switch profile" value={profiles[0].name}
+          disabled={disabled} onChange={e=>onSwitch?.(e.target.value)}>
+          {profiles.map(p=><option key={p.name} value={p.name}>{p.name} · {p.model}</option>)}
+        </select> : model && <small data-tauri-drag-region title={model}>{model}</small>}
       </div>
       {onClearHistory && <button className="title-bar__btn" aria-label="Clear chat" title="Clear chat"
-        onClick={() => { if (window.confirm('Clear all conversation history?')) onClearHistory(); }}>
+        onClick={() => { if (window.confirm('Clear the messages in this conversation?')) onClearHistory(); }}>
         <Icon name="clear" size={16} />
       </button>}
       {onOpenSettings && <button className="title-bar__btn" onClick={onOpenSettings} aria-label="Settings" title="Settings">

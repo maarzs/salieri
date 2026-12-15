@@ -1,3 +1,4 @@
+import time
 import sqlite3
 import asyncio
 import logging
@@ -14,6 +15,8 @@ class ReminderStore:
     def __init__(self, db_path: str):
         self.db_path = db_path
         self.conn = sqlite3.connect(db_path, check_same_thread=False)
+        self.changed = asyncio.Event()
+        self.pending = None
         self._init_db()
 
     def _init_db(self):
@@ -27,22 +30,33 @@ class ReminderStore:
                 created_at INTEGER NOT NULL
             )
         """)
+        fields = {row[1] for row in self.conn.execute("PRAGMA table_info(reminders)")}
+        for name, declaration in (("kind", "TEXT NOT NULL DEFAULT 'reminder'"),
+                                  ("paused", "REAL"), ("label", "TEXT NOT NULL DEFAULT ''")):
+            if name not in fields:
+                self.conn.execute(f"ALTER TABLE reminders ADD COLUMN {name} {declaration}")
+        self.conn.execute("""CREATE TABLE IF NOT EXISTS tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, day TEXT NOT NULL,
+            done INTEGER NOT NULL DEFAULT 0)""")
+        self.conn.execute("""CREATE TABLE IF NOT EXISTS recent_alerts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, message TEXT NOT NULL, fired_at INTEGER NOT NULL)""")
         self.conn.commit()
 
-    def add_reminder(self, message: str, fire_at: int, recurring: Optional[str] = None) -> int:
+    def add_reminder(self, message: str, fire_at: float, recurring: Optional[str] = None, *, kind="reminder", label="") -> int:
         """Add a new reminder. Returns the reminder ID."""
         created_at = int(datetime.now().timestamp())
         cursor = self.conn.execute(
-            "INSERT INTO reminders (message, fire_at, recurring, created_at) VALUES (?, ?, ?, ?)",
-            (message, fire_at, recurring, created_at),
+            "INSERT INTO reminders (message, fire_at, recurring, created_at, kind, label) VALUES (?, ?, ?, ?, ?, ?)",
+            (message, fire_at, recurring, created_at, kind, label),
         )
         self.conn.commit()
+        self.changed.set()
         return cursor.lastrowid
 
     def list_reminders(self) -> list[dict]:
         """Return all pending reminders."""
         rows = self.conn.execute(
-            "SELECT id, message, fire_at, recurring FROM reminders ORDER BY fire_at ASC"
+            "SELECT id, message, fire_at, recurring, kind, paused, label FROM reminders ORDER BY paused IS NOT NULL, fire_at ASC"
         ).fetchall()
         return [
             {
@@ -50,6 +64,9 @@ class ReminderStore:
                 "message": row[1],
                 "fire_at": row[2],
                 "recurring": row[3],
+                "kind": row[4],
+                "paused": row[5],
+                "label": row[6],
             }
             for row in rows
         ]
@@ -64,13 +81,14 @@ class ReminderStore:
                 (query.strip(),),
             )
         self.conn.commit()
+        self.changed.set()
         return cursor.rowcount or 0
 
     def get_due_reminders(self) -> list[dict]:
         """Return reminders that are due (fire_at <= now)."""
-        now = int(datetime.now().timestamp())
+        now = time.time()
         rows = self.conn.execute(
-            "SELECT id, message, fire_at, recurring FROM reminders WHERE fire_at <= ?",
+            "SELECT id, message, fire_at, recurring, kind FROM reminders WHERE paused IS NULL AND fire_at <= ?",
             (now,),
         ).fetchall()
         return [
@@ -79,6 +97,7 @@ class ReminderStore:
                 "message": row[1],
                 "fire_at": row[2],
                 "recurring": row[3],
+                "kind": row[4],
             }
             for row in rows
         ]
@@ -102,6 +121,8 @@ class ReminderStore:
 
 def _to_24h(hour: int, ampm: Optional[str]) -> int:
     """Convert a 12-hour clock hour (+am/pm suffix) to 24-hour format."""
+    if ampm and not 1 <= hour <= 12:
+        return -1
     if not ampm:
         return hour
     ampm = ampm.lower()
@@ -112,34 +133,32 @@ def _to_24h(hour: int, ampm: Optional[str]) -> int:
     return hour
 
 
-def parse_time(natural_time: str) -> Optional[int]:
+def parse_time(natural_time: str) -> Optional[float]:
     """Parse natural language time into Unix timestamp.
 
     Supports:
-    - 'in N minutes' / 'in N hours' / 'in N days'
+    - 'in N seconds / minutes' / 'in N hours' / 'in N days'
     - 'at HH:MM' or 'at H(am|pm)' (today, or tomorrow if already past)
     - 'tomorrow at HH:MM'
     - ISO format (YYYY-MM-DDTHH:MM:SS or YYYY-MM-DD HH:MM:SS)
     """
     natural_time = natural_time.strip()
 
-    match = re.match(r'^in\s+(\d+)\s+(minute|minutes|hour|hours|day|days?)$', natural_time, re.I)
+    match = re.fullmatch(r'in\s+(\d{1,9})\s+(second|minute|hour|day)s?', natural_time, re.I)
     if match:
-        value = int(match.group(1))
         unit = match.group(2).lower()
-        if unit.startswith('minute'):
-            delta = timedelta(minutes=value)
-        elif unit.startswith('hour'):
-            delta = timedelta(hours=value)
-        else:
-            delta = timedelta(days=value)
-        return int((datetime.now() + delta).timestamp())
+        seconds = int(match.group(1)) * {"second": 1, "minute": 60, "hour": 3600, "day": 86400}[unit]
+        if not 0 < seconds <= 10 * 366 * 86400:
+            return None
+        return time.time() + seconds
 
     match = re.match(r'^at\s+(\d{1,2})(?::(\d{2}))?(?::(\d{2}))?\s*(am|pm)?$', natural_time, re.I)
     if match:
         hour = _to_24h(int(match.group(1)), match.group(4))
         minute = int(match.group(2) or 0)
         second = int(match.group(3) or 0)
+        if not 0 <= hour <= 23 or minute > 59 or second > 59:
+            return None
         now = datetime.now()
         fire = now.replace(hour=hour, minute=minute, second=second, microsecond=0)
         if fire < now:
@@ -154,6 +173,8 @@ def parse_time(natural_time: str) -> Optional[int]:
         hour = _to_24h(int(match.group(1)), match.group(4))
         minute = int(match.group(2) or 0)
         second = int(match.group(3) or 0)
+        if not 0 <= hour <= 23 or minute > 59 or second > 59:
+            return None
         fire = datetime.now().replace(hour=hour, minute=minute, second=second, microsecond=0)
         fire = fire + timedelta(days=1)
         return int(fire.timestamp())
@@ -178,7 +199,7 @@ def parse_reminder_intent(text: str) -> Optional[dict]:
     """Detect 'remind me...' patterns and extract message/time/recurring.
 
     Patterns supported:
-    - 'remind me in N minutes to <message>'
+    - 'remind me in N seconds / minutes to <message>'
     - 'remind me at HH:MM to <message>'
     - 'remind me tomorrow at HH:MM to <message>'
     - 'remind me every day at HH:MM to <message>'
@@ -202,7 +223,7 @@ def parse_reminder_intent(text: str) -> Optional[dict]:
             break
 
     pattern_defs = [
-        (r'remind me\s+(in\s+\d+\s+(?:minute|minutes|hour|hours|day|days?))\s+to\s+(.+)', None),
+        (r'remind me\s+(in\s+\d+\s+(?:seconds?|minutes?|hours?|days?))\s+to\s+(.+)', None),
         (r'remind me\s+(at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s+to\s+(.+)', None),
         (r'remind me\s+(tomorrow\s+at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s+to\s+(.+)', None),
     ]
@@ -230,9 +251,24 @@ async def reminder_scheduler(store: ReminderStore, on_fire, interval: float = 5.
     one-shot reminders deleted. Runs until cancelled.
     """
     while True:
-        await asyncio.sleep(interval)
+        store.changed.clear()
+        deadline = store.conn.execute("SELECT min(fire_at) FROM reminders WHERE paused IS NULL").fetchone()[0]
+        delay = interval if deadline is None else min(interval, deadline - time.time())
+        if delay > 0:
+            # wait_for can swallow task cancellation when a snooze or a new
+            # deadline wakes its child at the same instant on Python 3.10.
+            wake = asyncio.create_task(store.changed.wait())
+            try:
+                ready, _ = await asyncio.wait({wake}, timeout=delay)
+                if ready:
+                    continue
+            finally:
+                wake.cancel()
+                await asyncio.gather(wake, return_exceptions=True)
         try:
             for reminder in store.get_due_reminders():
+                # Another connected client can share this SQLite database.
+                # Claim this deadline before yielding to any delivery callback.
                 if reminder["recurring"]:
                     next_fire = None
                     if reminder["recurring"] == "daily":
@@ -248,11 +284,20 @@ async def reminder_scheduler(store: ReminderStore, on_fire, interval: float = 5.
                         next_fire = reminder["fire_at"] + 7 * 86400
 
                     if next_fire:
-                        store.update_reminder(reminder["id"], next_fire)
+                        result = store.conn.execute("UPDATE reminders SET fire_at=? WHERE id=? AND fire_at=? AND paused IS NULL",
+                                                    (next_fire, reminder["id"], reminder["fire_at"]))
                     else:
-                        store.delete_reminder(reminder["id"])
+                        result = store.conn.execute("DELETE FROM reminders WHERE id=?", (reminder["id"],))
                 else:
-                    store.delete_reminder(reminder["id"])
+                    result = store.conn.execute("DELETE FROM reminders WHERE id=? AND fire_at=? AND paused IS NULL",
+                                                (reminder["id"], reminder["fire_at"]))
+                if result.rowcount and reminder["kind"] == "reminder":
+                    store.conn.execute("INSERT INTO recent_alerts (message,fired_at) VALUES (?,?)",
+                                       (reminder["message"], int(time.time())))
+                    store.conn.execute("DELETE FROM recent_alerts WHERE id NOT IN (SELECT id FROM recent_alerts ORDER BY id DESC LIMIT 5)")
+                store.conn.commit()
+                if not result.rowcount:
+                    continue
 
                 logger.info(f"Reminder fired: {reminder['message']}")
                 await on_fire(reminder)
@@ -260,3 +305,4 @@ async def reminder_scheduler(store: ReminderStore, on_fire, interval: float = 5.
             raise
         except Exception as e:
             logger.error(f"Reminder scheduler error: {e}")
+            await asyncio.sleep(interval)

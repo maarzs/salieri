@@ -1,4 +1,7 @@
 export interface Message {
+  source?: 'ai' | 'local' | 'assisted';
+  image?: string;
+  failed?: boolean;
   id: string;
   role: 'user' | 'salieri' | 'system';
   content: string;
@@ -19,11 +22,18 @@ export type AppStatus =
   | 'error';
 
 export interface WSMessage {
+  source?: 'ai' | 'local' | 'assisted';
+  failed?: boolean;
   type: string;
   content?: string;
   emotion?: string;
   streamId?: string;
   audio?: string;
+  local_speech?: { text: string; lang: string; rate: number; pitch: number };
+  segment?: boolean;
+  memories?: Fact[];
+  mood?: string;
+  usage?: Usage;
   audio_unavailable?: boolean;
   voice_turn?: string;
   level?: number;
@@ -33,16 +43,18 @@ export interface WSMessage {
   // `update_settings` frames carry only the fields being changed.
   settings?: Settings | SettingsPatch;
   models?: string[];
+  inputs?: string[];
   saved?: boolean;
   ok?: boolean;
   history?: HistoryEntry[];
   removed?: number;
   limit?: number;
-  reminder?: { id: number; message: string; time: number };
+  reminder?: { kind?: string; id: number; message: string; time: number };
 }
 
 /** One persisted exchange, as returned by the `load_history` endpoint. */
 export interface HistoryEntry {
+  source?: 'ai' | 'local' | 'assisted';
   id: number;
   user_message: string;
   response: string;
@@ -64,6 +76,30 @@ export interface FeatureModule {
  *  back to the renderer — only whether one is set, plus a last-4 hint. */
 export interface Settings {
   first_run: boolean;
+  profile_name: string;
+  profiles: { name: string; model: string }[];
+  mascot_size: number;
+  motion: 'full' | 'calm' | 'still';
+  theme: 'forest' | 'paper' | 'twilight' | 'character';
+  quiet_start: string;
+  quiet_end: string;
+  sleep_until: number;
+  stt_review: boolean;
+  stt_denoise: boolean;
+  stt_sensitivity: number;
+  stt_silence: number;
+  mic_input: string;
+  stt_model: string;
+  stt_language: string;
+  tts_pitch: string;
+  tts_engine: 'edge' | 'local';
+  memory_model: string;
+  context_turns: number;
+  price_input: number;
+  price_output: number;
+  monthly_budget: number;
+  desktop_awareness: boolean;
+  usage?: Usage;
   provider: 'ollama' | 'openai';
   model: string;
   base_url: string;
@@ -83,17 +119,12 @@ export interface Settings {
 }
 
 /** Partial update sent to the backend. Omit api_key to keep the stored one. */
-export type SettingsPatch = Partial<{
+export type Fact = { id: number; content: string; category: string };
+export type Usage = { month: string; input: number; output: number; cost: number; requests: number; latency?: number; reported?:number };
+export type SettingsPatch = Partial<Omit<Settings, 'provider'> & {
   provider: string;
-  model: string;
-  base_url: string;
-  ollama_host: string;
-  tts_enabled: boolean;
-  tts_voice: string;
-  tts_rate: string;
-  personality_name: string;
-  personality_style: string;
-  response_length: string;
+  switch_profile: string;
+  remove_profile: string;
   api_key: string | null;
   mascot_character: 'male' | 'female';
   proactivity_level: 'off' | 'low' | 'medium' | 'high';

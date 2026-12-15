@@ -4,8 +4,9 @@
   flex-direction: column;
   align-items: center;
   height: 100%;
+  overflow-y: auto;
   padding: 16px 20px 20px;
-  background: radial-gradient(ellipse 56% 38% at 50% 25%, #2b4339, transparent);
+  background: radial-gradient(ellipse 56% 38% at 50% 25%, color-mix(in srgb, var(--mint) 16%, transparent), transparent);
 }
 .call header, .call-options, .call footer {
   display: flex;
@@ -16,19 +17,19 @@
 }
 .call header { font-weight: 600; }
 .call time { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.call-stage { margin: 18px 0 8px; width: clamp(100px, 29vh, 180px); aspect-ratio: 1; }
+.call-stage { margin: 18px 0 8px; width: clamp(100px, 32vh, 218px); aspect-ratio: 1; }
 .call-status { font-size: 18px; font-weight: 600; }
 .call-meter { display: flex; height: 36px; align-items: center; gap: 4px; color: var(--mint); }
 .call-meter i { border-radius: 4px; width: 3px; background: currentColor; transition: height .08s; }
 .call-text {
   flex: 1;
-  min-height: 0;
+  min-height: 64px;
   width: 100%;
   overflow-y: auto;
   overflow-wrap: anywhere;
   padding: 12px 14px;
   border-radius: 14px;
-  background: #111716a8;
+  background: var(--lift);
   user-select: text;
   white-space: pre-wrap;
 }
@@ -39,8 +40,14 @@
 .call-options { font-size: 13px; margin-bottom: 13px; }
 .call-options label { display: flex; align-items: center; gap: 8px; }
 .call footer button { height: 46px; border-radius: 24px; width: 46px; }
-.call .call-talk { flex: 1; gap: 6px; color: #14291e; background: var(--mint); font-weight: 600; }
-.call .call-talk:hover { color: #14291e; background: #c3f1d9; }
-.call-hangup { background: #ad424b; transform: rotate(135deg); }
+.call .call-talk { flex: 1; gap: 6px; color: var(--on-accent); background: var(--mint); font-weight: 600; }
+.call .call-talk:hover { color: var(--on-accent); background: var(--mint); }
+.call-hangup { color: white; background: #ad424b; transform: rotate(135deg); }
 .call .call-hangup:hover { background: #c64c56; }
 .call-pause { background: var(--line); }
+
+.call .interruption { display: flex; align-items: center; gap: 7px; font-size: 12px; margin: 0 auto 12px 0; cursor: pointer; }
+.call-stage, .call footer, .call header, .call-options, .call-meter { flex-shrink: 0; }
+.call-text { line-height: 1.65; }
+.call-hint { flex: none; }
+@media (max-height: 540px) { .call-stage { width: 100px; margin: 4px 0; } }

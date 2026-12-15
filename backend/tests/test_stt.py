@@ -125,3 +125,42 @@ def test_open_failure_releases_device(session):
     with pytest.raises(RuntimeError, match="Cannot open microphone"):
         engine.start_listening()
     assert not engine.recording and audio.terminated
+
+def test_mic_choice_survives_reindex_and_never_falls_back(session):
+    engine, audio = session
+    devices = ["USB", "Array", "Speaker"]
+    audio.get_device_count = lambda: len(devices)
+    audio.get_device_info_by_index = lambda i: dict(name=devices[i], hostApi=0, maxInputChannels=int(devices[i] != "Speaker"))
+    audio.get_host_api_info_by_index = lambda i: dict(name="Windows DirectSound")
+    assert stt.list_microphones() == ["Array", "USB"]
+    engine.mic_input = "USB"
+    opened = []
+    audio.open = lambda **options: opened.append(options["input_device_index"]) or audio
+    devices.remove("USB")
+    with pytest.raises(RuntimeError, match="selected microphone"):
+        engine.start_listening()
+    assert not opened
+    devices.append("USB")
+    engine.start_listening()
+    assert opened == [2]
+
+
+def test_switch_model_and_language(session, monkeypatch):
+    engine, _ = session
+    loads, languages = [], []
+
+    def load(size):
+        loads.append(size)
+        def decode(recording, **options):
+            languages.append(options["language"])
+            return [SimpleNamespace(text="hello")], None
+        engine.model = SimpleNamespace(transcribe=decode)
+
+    monkeypatch.setattr(engine, "_load_model", load)
+    engine.model_size = "large-v3-turbo"
+    engine.language = "id"
+    assert engine._transcribe(VOICE) == "hello"
+    engine.language = "auto"
+    engine._transcribe(VOICE)
+    assert loads == ["large-v3-turbo"]
+    assert languages == ["id", None]

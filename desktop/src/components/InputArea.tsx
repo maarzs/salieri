@@ -1,11 +1,14 @@
 import React from 'react';
 import type { VoiceState } from '../utils/voiceSession';
+import { Attachment, prepareImage } from './Attachment';
+import { usePartialTranscript } from './VoiceSettings';
 import { Icon } from './Icon';
 
 interface InputAreaProps {
   draft: string;
   onDraft: (value: string) => void;
-  onSend: (content: string) => void;
+  onSend: (content: string, image?: string) => void;
+  imageTarget?: string;
   onVoiceRecord: () => void;
   onVoiceCall?: () => void;
   onOpenSettings?: () => void;
@@ -18,11 +21,27 @@ interface InputAreaProps {
 }
 
 export function InputArea({
-  draft, onDraft, onSend, onVoiceRecord, onVoiceCall, onOpenSettings, onToggleChat,
+  draft, onDraft, onSend, imageTarget, onVoiceRecord, onVoiceCall, onOpenSettings, onToggleChat,
   isRecording, disabled, visible, voice, onCancel,
 }: InputAreaProps) {
+  const [image, setImage] = React.useState('');
+  const chooser = React.useRef<HTMLInputElement>(null);
+  const selecting = React.useRef(0);
+  const choose = async (file?: File) => {
+    if (!file || !imageTarget) return;
+    const seq = ++selecting.current;
+    setImage('Preparing image…');
+    try {
+      const result = await prepareImage(file);
+      if (seq === selecting.current) setImage(result);
+    } catch (err) {
+      if (seq === selecting.current) setImage((err as Error).message || 'Cannot open image.');
+    }
+  };
+  const canSend = !disabled && !isRecording && (image ? image.startsWith('data:image/') : !!draft.trim());
   const compact = !!onToggleChat;
-  const micLabel = isRecording ? 'Stop and send' : 'Voice input';
+  const partial = usePartialTranscript(voice.phase);
+  const micLabel = isRecording ? 'Stop and transcribe' : 'Voice input';
   const speaking = voice.phase === 'speaking';
   const capturing = ['starting', 'listening', 'transcribing'].includes(voice.phase);
   const reveal = visible || capturing || !!draft;
@@ -30,13 +49,23 @@ export function InputArea({
     : voice.phase === 'starting' ? 'Starting mic...' : 'Message Salieri';
   return (
     <div className={compact ? 'quick-reply' : 'input-area'} data-visible={reveal}>
+      {image && <Attachment image={image} label={imageTarget || 'your provider'}
+        clear={()=>{selecting.current++;setImage('');}}/>}
+      {imageTarget && <input type="file" hidden ref={chooser} accept="image/png,image/jpeg,image/webp"
+        onChange={e=>{void choose(e.target.files?.[0]);e.target.value='';}}/>}
       <form className={compact ? 'composer compact-input' : 'composer'} onSubmit={event => {
         event.preventDefault();
-        if (disabled || !draft.trim() || isRecording) return;
-        onSend(draft.trim());
+        if (!canSend) return;
+        onSend(draft.trim() || 'Describe this image.', image || undefined);
+        setImage('');
         onDraft('');
       }}>
-        <input type="text" value={draft} onChange={event => onDraft(event.target.value)}
+        {imageTarget && !capturing && <button type="button" aria-label="Attach image" title="Attach or paste an image"
+          onClick={()=>chooser.current?.click()}><Icon name="photo"/></button>}
+        <input type="text" onPaste={event=>{
+          const file = event.clipboardData.files[0];
+          if (imageTarget && file) {event.preventDefault(); void choose(file);}
+        }} value={capturing ? partial : draft} onChange={event => onDraft(event.target.value)}
           placeholder={hint} aria-label="Message Salieri"
           autoFocus={!compact} disabled={capturing} />
         {(speaking || capturing) && (
@@ -47,7 +76,10 @@ export function InputArea({
         )}
         <button type="button" title={micLabel} aria-label={micLabel} aria-pressed={isRecording}
           onClick={onVoiceRecord} disabled={disabled && !isRecording}>
-          {isRecording ? <Icon name="send" /> : <Icon name="mic" />}
+          {isRecording ? <span style={{display:'flex', alignItems:'center', gap:2, color:'var(--danger, #ef785f)'}}>
+            {[.5,1,.65].map(scale=><i key={scale} style={{display:'block', borderRadius:4,
+              background:'currentColor', width:3, height:5+Math.round(voice.level*scale*16)}}/>)}
+          </span> : <Icon name="mic" />}
         </button>
         {onVoiceCall && !capturing && <button type="button" title="Voice call" aria-label="Voice call"
           onClick={onVoiceCall} disabled={disabled || isRecording}><Icon name="phone" /></button>}
@@ -56,7 +88,7 @@ export function InputArea({
         {onToggleChat && <button type="button" title="Open chat" aria-label="Open chat"
           onClick={onToggleChat}><Icon name="chat" /></button>}
         {!capturing && <button type="submit" className="send" aria-label="Send message" title="Send message"
-          disabled={disabled || !draft.trim() || isRecording}><Icon name="send" /></button>}
+          disabled={!canSend}><Icon name="send" /></button>}
       </form>
     </div>
   );

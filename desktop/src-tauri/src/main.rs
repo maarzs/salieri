@@ -134,6 +134,88 @@ type SharedPython = Arc<Mutex<PythonProcess>>;
 // Tauri commands
 // ---------------------------------------------------------------------------
 
+// Called only when desktop awareness is enabled. Never read window titles,
+// document paths, media metadata or screen contents.
+#[tauri::command]
+async fn desktop_context() -> serde_json::Value {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Media::Control::{
+            GlobalSystemMediaTransportControlsSessionManager as Manager,
+            GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
+        };
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::SystemInformation::GetTickCount;
+        use windows::Win32::System::Threading::{
+            OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT,
+            PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+        use windows::Win32::UI::Shell::{
+            SHQueryUserNotificationState, QUNS_BUSY, QUNS_NOT_PRESENT, QUNS_PRESENTATION_MODE,
+            QUNS_RUNNING_D3D_FULL_SCREEN,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetForegroundWindow, GetWindowThreadProcessId,
+        };
+        let mut category = "";
+        let quiet;
+        let mut idle = 0;
+        unsafe {
+            quiet = matches!(
+                SHQueryUserNotificationState(),
+                Ok(QUNS_BUSY
+                    | QUNS_PRESENTATION_MODE
+                    | QUNS_RUNNING_D3D_FULL_SCREEN
+                    | QUNS_NOT_PRESENT)
+            );
+            let mut last = LASTINPUTINFO {
+                cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+                dwTime: 0,
+            };
+            if GetLastInputInfo(&mut last).as_bool() {
+                idle = GetTickCount().wrapping_sub(last.dwTime) / 1000;
+            }
+            let mut pid = 0;
+            GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
+            if let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                let mut path = [0u16; 1024];
+                let mut length = path.len() as u32;
+                let result = QueryFullProcessImageNameW(
+                    handle,
+                    PROCESS_NAME_FORMAT(0),
+                    windows::core::PWSTR(path.as_mut_ptr()),
+                    &mut length,
+                );
+                let _ = CloseHandle(handle);
+                if result.is_ok() {
+                    let name = String::from_utf16_lossy(&path[..length as usize]).to_lowercase();
+                    category = match name.rsplit('\\').next().unwrap_or("") {
+                        "code.exe"
+                        | "devenv.exe"
+                        | "cursor.exe"
+                        | "windowsterminal.exe"
+                        | "idea64.exe" => "code",
+                        "winword.exe" | "excel.exe" | "notepad.exe" | "obsidian.exe"
+                        | "notion.exe" => "writing",
+                        "zoom.exe" | "ms-teams.exe" | "powerpnt.exe" => "meeting",
+                        _ => "",
+                    };
+                }
+            }
+        }
+        let playing = Manager::RequestAsync()
+            .and_then(|request| request.get())
+            .and_then(|manager| manager.GetCurrentSession())
+            .and_then(|session| session.GetPlaybackInfo())
+            .and_then(|info| info.PlaybackStatus())
+            .is_ok_and(|s| s == Status::Playing);
+        serde_json::json!({"quiet":quiet || category=="meeting","idle":idle,"category":category,"playing":playing})
+    }
+    #[cfg(not(target_os = "windows"))]
+    serde_json::json!({})
+}
+
 /// Toggle click-through on the native window.
 #[tauri::command]
 fn set_clickthrough(window: tauri::Window, ignore: bool) {
@@ -237,13 +319,71 @@ fn restart_backend(state: tauri::State<'_, SharedPython>, app: AppHandle) -> Bac
 // Main
 // ---------------------------------------------------------------------------
 
+#[tauri::command]
+fn launch_at_login(app: AppHandle, enabled: Option<bool>) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let launcher = app.autolaunch();
+    if let Some(enabled) = enabled {
+        if enabled { launcher.enable() } else { launcher.disable() }
+            .map_err(|err| err.to_string())?;
+    }
+    launcher.is_enabled().map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn desktop_shortcuts(app: AppHandle, toggle: String, talk: String) -> Result<(), String> {
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+    let manager = app.global_shortcut();
+    let parse = |value: &str| -> Result<Option<Shortcut>, String> {
+        if value.is_empty() { return Ok(None); }
+        if !value.starts_with("Alt+Shift+") && !value.starts_with("Ctrl+Shift+") {
+            return Err("Choose a modified shortcut.".into());
+        }
+        value.parse::<Shortcut>().map(Some).map_err(|e| e.to_string())
+    };
+    let show = parse(&toggle)?;
+    let mic = parse(&talk)?;
+    if mic.is_some() && mic == show { return Err("Choose two different shortcuts.".into()); }
+    manager.unregister_all().map_err(|e| e.to_string())?;
+    for (key, is_mic) in [(show, false), (mic, true)] {
+        if let Some(shortcut) = key {
+            manager.on_shortcut(shortcut, move |app, _, event| {
+                let pressed = event.state == ShortcutState::Pressed;
+                if let Some(win) = app.get_webview_window("main") {
+                    if is_mic {
+                        if pressed {
+                            let _ = win.unminimize();
+                            let _ = win.show();
+                        }
+                        let _ = win.emit("global-talk", pressed);
+                    } else if pressed {
+                        if win.is_visible().unwrap_or(false) && !win.is_minimized().unwrap_or(false) {
+                            let _ = win.emit("suspend-voice", ());
+                            let _ = win.hide();
+                        } else {
+                            let _ = win.unminimize();
+                            let _ = win.show();
+                            let _ = win.set_focus();
+                        }
+                    }
+                }
+            }).map_err(|_| format!("{} is unavailable. Choose a different shortcut.", if is_mic { &talk } else { &toggle }))?;
+        }
+    }
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(AtomicBool::new(false))
         .manage(Mutex::new((0_i32, 0_i32)))
         .manage(Arc::new(Mutex::new(PythonProcess::new(PYTHON_PORT))) as SharedPython)
         .invoke_handler(tauri::generate_handler![
+            desktop_context,
+            launch_at_login,
+            desktop_shortcuts,
             set_clickthrough,
             resize_window,
             minimize_window,
@@ -277,7 +417,7 @@ fn main() {
 
                         let mut proc = state.lock().unwrap();
                         if !proc.is_running() {
-                            log::warn!("Python backend died — restarting...");
+                            log::warn!("Python backend died â€” restarting...");
                             let _ = monitor_handle.emit(
                                 "backend-status",
                                 BackendStatus {
@@ -334,34 +474,6 @@ fn main() {
                 })
                 .build(app)?;
 
-            // --- Global shortcut: Alt+Shift+S ---
-            use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
-
-            let shortcut = Shortcut::new(Some(Modifiers::ALT | Modifiers::SHIFT), Code::KeyS);
-            let app_handle = app.handle().clone();
-            if let Err(err) =
-                app.global_shortcut()
-                    .on_shortcut(shortcut, move |_app, _shortcut, event| {
-                        if event.state != tauri_plugin_global_shortcut::ShortcutState::Pressed {
-                            return;
-                        }
-                        if let Some(win) = app_handle.get_webview_window("main") {
-                            if win.is_visible().unwrap_or(false)
-                                && !win.is_minimized().unwrap_or(false)
-                            {
-                                let _ = win.emit("suspend-voice", ());
-                                let _ = win.hide();
-                            } else {
-                                let _ = win.unminimize();
-                                let _ = win.show();
-                                let _ = win.set_focus();
-                            }
-                        }
-                    })
-            {
-                log::warn!("Shortcut unavailable: {}", err);
-            }
-
             // --- Cursor-position poll for click-through toggle ---
             #[cfg(target_os = "windows")]
             {
@@ -370,9 +482,11 @@ fn main() {
                     use windows::Win32::Foundation::POINT;
                     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
+                    let mut last_cursor = None;
                     let mut inside = false;
                     loop {
                         if poll_handle.state::<AtomicBool>().load(Ordering::Relaxed) {
+                            last_cursor = None;
                             inside = false;
                             std::thread::sleep(Duration::from_millis(100));
                             continue;
@@ -394,6 +508,11 @@ fn main() {
                             if let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) {
                                 let x = cursor.x - pos.x;
                                 let y = cursor.y - pos.y;
+                                if last_cursor != Some((x, y)) {
+                                    let scale = win.scale_factor().unwrap_or(1.0);
+                                    let _ = win.emit("gaze", (x as f64 / scale, y as f64 / scale));
+                                    last_cursor = Some((x, y));
+                                }
                                 let point = if x >= 0
                                     && y >= 0
                                     && x < size.width as i32

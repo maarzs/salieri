@@ -14,6 +14,8 @@ import json
 import base64
 from copy import copy
 from urllib.parse import urlsplit
+import math
+import re
 import logging
 import os
 from pathlib import Path
@@ -54,8 +56,47 @@ _DEFAULTS = {
     "proactivity_level": "off",
 }
 
+_EXTRA = {
+    "stt_review": True, "stt_denoise": True, "stt_sensitivity": 50, "stt_silence": 900,
+    "quiet_start": "", "quiet_end": "", "sleep_until": 0,
+    "mic_input": "", "stt_model": "small", "stt_language": "auto",
+    "mascot_size": 184, "motion": "full",
+    "theme": "forest", "tts_pitch": "+0Hz", "tts_engine": "edge",
+    "desktop_awareness": False, "context_turns": 10, "memory_model": "",
+    "profile_name": "Default", "monthly_budget": 0.0, "price_input": 0.0, "price_output": 0.0,
+}
+_FIELDS.update({key: "SALIERI_" + key.upper() for key in _EXTRA})
+_DEFAULTS.update(_EXTRA)
+_CONNECTION = ("provider", "model", "base_url", "ollama_host", "api_key", "memory_model",
+               "price_input", "price_output", "monthly_budget", "context_turns")
+
+
+def _unlock(record):
+    protected = record.pop("api_key_dpapi", None)
+    if protected:
+        record["api_key"] = ""
+        if os.name == "nt":
+            try:
+                record["api_key"] = _windows_key(base64.b64decode(protected), decrypt=True).decode()
+            except (ValueError, OSError):
+                logger.warning("Saved key unavailable. Re-enter it in Settings.")
+
+
+def _protect(record):
+    data = dict(record)
+    if os.name == "nt" and data.get("api_key"):
+        encrypted = _windows_key(data.pop("api_key").encode())
+        data["api_key_dpapi"] = base64.b64encode(encrypted).decode("ascii")
+    return data
+
+
 # Fields restricted to a fixed set of values: {key: (allowed, ...)}
 _ENUM_FIELDS = {
+    "stt_language": ("auto", "en", "id", "ja", "zh", "ko", "es", "fr", "de", "pt"),
+
+    "motion": ("full", "calm", "still"),
+    "theme": ("forest", "paper", "twilight", "character"),
+    "tts_engine": ("edge", "local"),
     "response_length": ("concise", "normal", "detailed"),
     "mascot_character": ("male", "female"),
     "proactivity_level": ("off", "low", "medium", "high"),
@@ -113,13 +154,9 @@ class SettingsStore:
                 if not isinstance(self._data, dict):
                     raise ValueError("settings.json is not an object")
                 logger.info(f"Loaded settings from {self.path}")
-                protected = self._data.pop("api_key_dpapi", None)
-                if protected and os.name == "nt":
-                    try:
-                        key = _windows_key(base64.b64decode(protected), decrypt=True)
-                        self._data["api_key"] = key.decode("utf-8")
-                    except (ValueError, OSError):
-                        logger.warning("Saved key unavailable. Re-enter it in Settings.")
+                _unlock(self._data)
+                for profile in self._data.get("_profiles", {}).values():
+                    _unlock(profile)
             except Exception as e:
                 logger.warning(f"Ignoring unreadable settings.json ({e})")
                 self._data = {}
@@ -129,10 +166,9 @@ class SettingsStore:
         """Write settings atomically so a crash can't leave a truncated file."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".json.tmp")
-        data = dict(self._data)
-        if os.name == "nt" and data.get("api_key"):
-            encrypted = _windows_key(data.pop("api_key").encode("utf-8"))
-            data["api_key_dpapi"] = base64.b64encode(encrypted).decode("ascii")
+        data = _protect(self._data)
+        if "_profiles" in data:
+            data["_profiles"] = {name: _protect(record) for name, record in data["_profiles"].items()}
         tmp.write_text(
             json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8"
         )
@@ -148,7 +184,7 @@ class SettingsStore:
             return ""
         env_val = os.getenv(_FIELDS.get(key, ""), "")
         if env_val != "":
-            if key == "tts_enabled":
+            if key in ("tts_enabled", "desktop_awareness", "stt_review", "stt_denoise"):
                 return _as_bool(env_val, _DEFAULTS[key])
             return env_val
 
@@ -160,6 +196,9 @@ class SettingsStore:
         """All resolved settings, for the LLM/TTS engines."""
         out = {k: self.get(k) for k in _FIELDS}
         out["tts_enabled"] = _as_bool(out.get("tts_enabled"), True)
+        out["desktop_awareness"] = _as_bool(out["desktop_awareness"], False)
+        for key in ("stt_review", "stt_denoise"):
+            out[key] = _as_bool(out[key], True)
         return out
 
     def public(self) -> dict:
@@ -175,19 +214,49 @@ class SettingsStore:
         eff["api_key_hint"] = f"...{key[-4:]}" if len(key) > 4 else ""
         eff["model_defaults"] = _MODEL_DEFAULTS
         eff["settings_path"] = str(self.path)
+        eff["profiles"] = [{"name": eff["profile_name"], "model": eff["model"]}]
+        eff["profiles"].extend({"name": name, "model": record["model"]}
+                               for name, record in self._data.get("_profiles", {}).items())
         return eff
 
     def preview(self, patch: dict) -> "SettingsStore":
         """Resolve an unsaved form without mutating the running configuration."""
         candidate = copy(self)
         candidate._data = self._data.copy()
-        candidate._apply(patch)
+        current = self.get("profile_name")
+        profiles = dict(self._data.get("_profiles", {}))
+        switch = patch.get("switch_profile")
+        remove = patch.get("remove_profile")
+        if remove:
+            if remove not in profiles:
+                raise ValueError("Select an inactive profile to remove.")
+            del profiles[remove]
+        if switch:
+            if switch not in profiles:
+                raise ValueError("Select a saved profile.")
+            candidate._data.update(profiles.pop(switch))
+            candidate._data["profile_name"] = switch
+        else:
+            candidate._apply(patch)
+        name = candidate.get("profile_name")
+        if name != current and not switch and not str(patch.get("api_key") or "").strip():
+            candidate._data["api_key"] = ""
+        if name != current:
+            if name in profiles:
+                raise ValueError("That name is taken. Switch to the existing profile instead.")
+            if self.path.exists() or self.get("api_key"):
+                profiles[current] = {field: self.get(field) for field in _CONNECTION}
+        if candidate.get("monthly_budget") and candidate.get("provider") == "openai" and not (
+                candidate.get("price_input") or candidate.get("price_output")):
+            raise ValueError("Set an input or output rate before enabling the monthly limit.")
+        if profiles or "_profiles" in self._data:
+            candidate._data["_profiles"] = profiles
         endpoint = candidate.get("base_url").rstrip("/")
         if endpoint:
             url = urlsplit(endpoint)
             if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password:
                 raise ValueError("Enter a valid API base URL, including https://")
-        if endpoint != self.get("base_url").rstrip("/") and not str(patch.get("api_key") or "").strip():
+        if not switch and endpoint != self.get("base_url").rstrip("/") and not str(patch.get("api_key") or "").strip():
             # Never transfer a stored key to another service implicitly.
             candidate._data["api_key"] = ""
         return candidate
@@ -210,8 +279,40 @@ class SettingsStore:
                     self._data["api_key"] = str(value).strip()
                 continue
 
-            if key == "tts_enabled":
+            if key == "stt_model" and value not in ("base", "small", "medium", "large-v3-turbo", "large-v3"):
+                if value == self.get(key):
+                    continue  # Preserve custom environment overrides.
+                raise ValueError("Choose a supported Whisper model.")
+            if key == "profile_name":
+                value = str(value).strip()
+                if not 1 <= len(value) <= 40:
+                    raise ValueError("Enter a profile name of 1 to 40 characters.")
+            if key in ("stt_review", "stt_denoise"):
                 self._data[key] = _as_bool(value, True)
+                continue
+            if key in ("stt_silence", "stt_sensitivity", "sleep_until"):
+                low, high = {"stt_silence": (400, 2500), "stt_sensitivity": (0, 100),
+                             "sleep_until": (0, 2**40)}[key]
+                self._data[key] = max(low, min(high, int(value)))
+                continue
+            if key in ("quiet_start", "quiet_end") and value and not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", str(value)):
+                raise ValueError("Use 24-hour time for quiet hours.")
+            if key == "mascot_size":
+                self._data[key] = min(300, max(120, int(value)))
+                continue
+            if key == "context_turns":
+                self._data[key] = min(50, max(0, int(value)))
+                continue
+            if key in ("monthly_budget", "price_input", "price_output"):
+                price = float(value)
+                if not math.isfinite(price) or not 0 <= price <= 1_000_000:
+                    raise ValueError("Enter a non-negative price or limit.")
+                self._data[key] = price
+                continue
+            if key == "tts_pitch" and not re.fullmatch(r"[+-](?:[0-9]|[1-4][0-9]|50)Hz", str(value)):
+                raise ValueError("Pitch must be between -50Hz and +50Hz.")
+            if key in ("tts_enabled", "desktop_awareness"):
+                self._data[key] = _as_bool(value, _DEFAULTS[key])
                 continue
 
             if key in _ENUM_FIELDS:
