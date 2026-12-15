@@ -168,7 +168,7 @@ export function makeRig(ctx: Pen, sprite: HTMLImageElement, male: boolean) {
   const sleeve = male && layer('M286 230L321 234L364 318L345 394L316 375L309 344L273 258Z', 276, 230, 90, 168);
   const lock = male && layer('M215 0H295V42L281 50Q262 23 220 29Z', 215, 0, 85, 55);
 
-  return (p: Pose) => {
+  return (p: Pose, decorate?: () => void) => {
     ctx.setTransform(ctx.canvas.width / 500, 0, 0, ctx.canvas.height / 500, 0, 0);
     ctx.clearRect(0, 0, 500, 500);
     const trail = p.lag - p.angle;
@@ -201,6 +201,7 @@ export function makeRig(ctx: Pen, sprite: HTMLImageElement, male: boolean) {
     head();
     if (lock) lock(280, 46, trail * .7 + swing * 2);
     expression(ctx, male, p);
+    decorate?.();
     ctx.restore();
   };
 }

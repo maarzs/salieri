@@ -6,6 +6,10 @@ import maleNeutral from '../assets/mascots/male/neutral.png';
 import femaleNeutral from '../assets/mascots/female/neutral.png';
 import { makeRig } from './mascotRig';
 import { motion, type PoseInput } from './rigMotion';
+import type { Outfit } from '../utils/pet';
+import type { Reaction } from '../hooks/usePet';
+import { drawOutfit } from './petArt';
+import { drawActivity } from './petActivity';
 import './mascot.css';
 
 interface MascotProps {
@@ -17,27 +21,38 @@ interface MascotProps {
   status?: string;
   onClick?: () => void;
   motionMode?: 'full' | 'calm' | 'still';
+  onPetMenu?: () => void;
+  onPat?: () => void;
+  outfit?: Outfit;
+  reaction?: Reaction;
   onPoke?: (streak: number) => void;
   size?: 'normal' | 'small' | 'call';
 }
 
 export const Mascot: React.FC<MascotProps> = ({
   character, emotion, isSpeaking, speechLevel, speechShape, status = 'idle',
-  onClick, onPoke, size = 'normal', motionMode = 'full',
+  onClick, onPoke, onPetMenu, onPat, outfit, reaction, size = 'normal', motionMode = 'full',
 }) => {
   const press = useRef<{
     x: number; y: number; scale: number; origin: Promise<PhysicalPosition>; dragging: boolean;
   } | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const image = useRef<HTMLImageElement>(null);
-  const state = isSpeaking ? 'speaking' : status;
-  const settings = { status: state, mood: emotion, level: speechLevel, shape: speechShape };
+  const activeReaction = isSpeaking || ['thinking','working','listening','transcribing'].includes(status) ? undefined : reaction;
+  const action = activeReaction?.activity;
+  const state = isSpeaking ? 'speaking' : action === 'nap' ? 'sleeping' : action === 'music' ? 'music'
+    : action === 'read' ? 'reading' : action ? 'idle' : status;
+  const expression = !action ? emotion : action === 'poke' ? 'surprised'
+    : ['nap','read'].includes(action) ? 'neutral' : 'happy';
+  const extras = useRef({outfit, activeReaction});
+  const settings = { status: state, mood: expression, level: speechLevel, shape: speechShape };
   const input = useRef<PoseInput>({ ...settings, x: 0, y: 0, near: false, drag: 0, pokeAt: -100, pokes: 0, still: false });
   const wake = useRef<() => void>(() => {});
   useEffect(() => {
-    Object.assign(input.current, { status: state, mood: emotion, level: speechLevel, shape: speechShape });
+    extras.current = {outfit,activeReaction};
+    Object.assign(input.current, { status: state, mood: expression, level: speechLevel, shape: speechShape });
     wake.current();
-  }, [state, emotion, speechLevel, speechShape]);
+  }, [state, expression, speechLevel, speechShape, outfit, activeReaction]);
 
   useEffect(() => {
     const el = canvas.current!;
@@ -68,10 +83,24 @@ export const Mascot: React.FC<MascotProps> = ({
       if (!draw || !active || document.hidden) return;
       p.still = pref.matches || motionMode === 'still';
       const pose = sample(now / 1000, p);
-      draw(pose);
+      const {outfit, activeReaction: moment} = extras.current;
+      const t = moment ? Math.max(0,(now - moment.start)/1000) : 0;
+      if (moment?.activity === 'pat') {
+        pose.closed = Math.max(pose.closed, p.still ? 1 : Math.min(1,t*5,Math.max(0,(4-t)*2)));
+        if (!p.still) pose.nod += 4 * Math.sin(t*5);
+      }
+      if (moment && !p.still) {
+        if (moment.activity === 'wave') pose.reach += .8 * Math.sin(t * 8);
+        if (['coffee','tea','cake','berry'].includes(moment.activity)) {
+          pose.reach += Math.sin(t * Math.PI / 4);
+          if (t > 1.5 && t < 3.4) pose.jaw = .45 * Math.abs(Math.sin(t*9));
+        }
+      }
+      draw(pose, outfit ? () => drawOutfit(ctx!, male, outfit) : undefined);
+      if (moment) drawActivity(ctx!,male,moment.activity,t,p.still);
       el.hidden = false;
       img.hidden = true;
-      if (!p.still) timer = setTimeout(queue, pose.fast ? 24 : pose.asleep ? 136 : 67);
+      if (!p.still) timer = setTimeout(queue, pose.fast || moment ? 24 : pose.asleep ? 136 : 67);
     }
     function begin() {
       if (draw || !active || !img.naturalWidth) return;
@@ -158,7 +187,7 @@ export const Mascot: React.FC<MascotProps> = ({
   const appearance = {
     className: 'mascot mascot--' + size,
     'data-character': character,
-    'data-mood': emotion,
+    'data-mood': expression,
     'data-state': state,
   };
   if (size === 'call') return <div {...appearance} aria-hidden="true">{artwork}</div>;
@@ -169,10 +198,11 @@ export const Mascot: React.FC<MascotProps> = ({
       role="button"
       tabIndex={0}
       aria-label={size === 'small' ? 'Collapse chat' : 'Expand chat'}
-      aria-keyshortcuts="Shift+Enter"
-      title="Click for chat · Drag to move · Right-click to poke"
-      onContextMenu={e => { e.preventDefault(); poke(); }}
+      aria-keyshortcuts="Shift+Enter Shift+F10"
+      title="Click for chat · Drag to move · Right-click for companion · Shift-click to pet or poke"
+      onContextMenu={e => { e.preventDefault(); if(e.shiftKey || !onPetMenu) poke(); else onPetMenu(); }}
       onKeyDown={e => {
+        if (e.key === 'F10' && e.shiftKey) { e.preventDefault(); onPetMenu?.(); return; }
         if (!e.ctrlKey && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault();
           if (!e.repeat) e.shiftKey ? poke() : onClick?.();
@@ -192,7 +222,12 @@ export const Mascot: React.FC<MascotProps> = ({
         move(e);
         const clicked = press.current && !press.current.dragging;
         release();
-        if (clicked) onClick?.();
+        if (clicked && e.shiftKey) {
+          const bounds = e.currentTarget.getBoundingClientRect();
+          const y = (e.clientY - bounds.top) / bounds.height;
+          if (onPat && y < (character === 'male' ? .30 : .26)) onPat();
+          else poke();
+        } else if (clicked) onClick?.();
       }}
       onLostPointerCapture={release}
       onPointerCancel={release}

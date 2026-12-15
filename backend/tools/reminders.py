@@ -1,3 +1,4 @@
+from tools.routines import init_routines
 import time
 import sqlite3
 import asyncio
@@ -40,6 +41,7 @@ class ReminderStore:
             done INTEGER NOT NULL DEFAULT 0)""")
         self.conn.execute("""CREATE TABLE IF NOT EXISTS recent_alerts (
             id INTEGER PRIMARY KEY AUTOINCREMENT, message TEXT NOT NULL, fired_at INTEGER NOT NULL)""")
+        init_routines(self.conn)
         self.conn.commit()
 
     def add_reminder(self, message: str, fire_at: float, recurring: Optional[str] = None, *, kind="reminder", label="") -> int:

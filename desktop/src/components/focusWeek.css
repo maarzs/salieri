@@ -1,0 +1,206 @@
+.planner .focus-week {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 440px;
+  padding: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 2px 6px var(--lift);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.planner .focus-week .fw-head { display:block; }
+.planner .focus-week .fw-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.planner .focus-week .fw-sub {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.planner .focus-week .fw-empty,
+.planner .focus-week .fw-empty-small {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.planner .focus-week .fw-chart {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  align-items: end;
+  padding-top: 4px;
+}
+
+.planner .focus-week .fw-col {
+  display: flex;
+}
+
+.planner .focus-week .fw-day {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  padding: 4px 2px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--ink);
+  transition: background-color 0.15s ease;
+}
+
+.planner .focus-week .fw-day:hover {
+  background: var(--lift);
+}
+
+.planner .focus-week .fw-day:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 1px;
+}
+
+.planner .focus-week .fw-day.is-selected {
+  background: var(--lift);
+  box-shadow: inset 0 0 0 1px var(--mint);
+}
+
+.planner .focus-week .fw-day.is-today .fw-day-label {
+  color: var(--mint);
+  font-weight: 700;
+}
+
+.planner .focus-week .fw-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+}
+
+.planner .focus-week .fw-bar-value {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.planner .focus-week .fw-bar-track {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: 64px;
+  padding: 2px;
+  background: var(--lift);
+  border-radius: 4px;
+}
+
+.planner .focus-week .fw-bar {
+  display: block;
+  width: 70%;
+  min-height: 0;
+  background: var(--mint);
+  border-radius: 3px 3px 0 0;
+}
+
+.planner .focus-week .fw-day-label {
+  font-size: 10.5px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.planner .focus-week .fw-day-routines {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.planner .focus-week .fw-detail {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.planner .focus-week .fw-detail-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.planner .focus-week .fw-detail-block h5 {
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.planner .focus-week .fw-times {
+  margin: 0;
+  font-size: 12px;
+}
+
+.planner .focus-week .fw-times-count {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.planner .focus-week .fw-routines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.planner .focus-week .fw-routine {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--lift);
+  font-size: 12px;
+}
+
+.planner .focus-week .fw-routine-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.planner .focus-week .fw-routine-status {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.planner .focus-week .fw-routine.is-complete .fw-routine-status {
+  color: var(--mint);
+}
+
+.planner .focus-week .fw-routine.is-missed .fw-routine-status {
+  color: var(--danger);
+}
+
+.planner .focus-week .fw-routine.is-not-scheduled .fw-routine-status {
+  color: var(--muted);
+}
+
+.planner .focus-week .fw-routine.is-not-scheduled .fw-routine-title {
+  color: var(--muted);
+}

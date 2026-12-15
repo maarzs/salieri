@@ -1,15 +1,43 @@
-# Salieri AI for Windows · 0.5.0
+# Salieri AI for Windows · 0.6.0
 
-Upgrading from 0.4.0? Quit Salieri from the Windows tray and back up your profile in `%APPDATA%\Salieri` before opening 0.5.0. Both versions use the same profile.
+Upgrading from 0.5.0? Quit Salieri from the Windows tray and back up your profile in `%APPDATA%\Salieri` before opening 0.6.0. Both versions use the same profile.
 
 If you have a local build, open `release/win-unpacked/Salieri AI.exe` directly. Leave its companion files in place.
 
 ## Start the portable app
 
-1. Extract the entire `Salieri-AI-0.5.0-windows-x64.zip` archive on Windows 10 or 11 x64 with WebView2. Keep the `backend` folder beside `Salieri AI.exe`.
+1. Extract the entire `Salieri-AI-0.6.0-windows-x64.zip` archive on Windows 10 or 11 x64 with WebView2. Keep the `backend` folder beside `Salieri AI.exe`.
 2. Close any earlier Salieri instance. Both versions use local port 9876. Run `Salieri AI.exe` and wait for Settings.
 3. For an OpenAI-compatible API, enter your provider's base URL, key and model ID. A blank base URL selects the OpenAI API. **Load models** requests the endpoint's model list. You can always type the ID yourself. For Ollama, select the local provider, enter the host and choose an installed model.
 4. **Test** sends a short prompt to the entered endpoint and may be billed by your provider. **Save** applies the form. Close Settings and click the mascot to chat.
+
+## Try 0.6
+
+- Press **Ctrl+K** with Salieri focused or choose **Actions** in chat. Type a task name, use ↑ or ↓, then Enter. The search stays on your machine. Esc goes back. You can also create a timer, note, reminder or task from this menu.
+- Open **Planner → Today** to see your completed focus minutes and the next open task. **Focus** on a task starts 25 minutes. Use Actions to choose a custom duration. When the block ends you can mark the task done during the five-minute break. Finishing a block never automatically checks off a task.
+- Ask **Brief me** or type **/today** for your next task, next reminder today and active timers. This runs locally.
+- Choose **Local Only** in Actions to block chat providers (including Ollama), model tests, memory suggestions, Edge speech and new model downloads. The switch applies to all profiles and persists across restarts. Use a cached Whisper model and an installed voice. This is an application preference, not a network firewall. Chat history and notes remain saved and may enter future prompts once you turn model access back on.
+
+### Spend time with Salieri
+
+Right-click the character, press **Shift+F10** with the character focused, or choose **Salieri** beside the paw in chat. Press Escape to go back.
+
+- **Feed** by tapping a treat or dragging it onto Salieri. Each character has a favorite. Try typing “Have some coffee” in chat or quick reply.
+- **Play** to toss a ball, read together or take a nap. You can play any time. Play awards one star at most every 30 seconds.
+- **Wardrobe** lets you wear a headpiece, glasses and a hair pin together. Pick the same accessory again to take it off. Cat ears and a flower are yours from the start.
+- **Shop** uses stars earned locally. Start with 30. Finish a task for 5, check off a routine for 10, or complete a 25-minute focus block for 20. Rechecking a routine the same day earns no extra stars.
+
+**Assistant** leaves play to you. **Companion** adds occasional idle activities. **Pet** plays more often. Focus, quiet hours, still motion and system reduced motion pause automatic activities. Time away never costs bond.
+
+Both characters share the wardrobe, inventory and progress on this device. These live in the desktop WebView’s local storage alongside focus history. Clearing WebView data resets them. The panel and recognized typed companion commands run locally without an AI provider. Voice calls still use your voice and chat settings.
+
+### Routines and weekly review
+
+Open **Planner → Today → + Routine** to track a daily or weekday habit. Check it off once a day. Uncheck it to undo today's entry. Weekends do not interrupt weekday streaks. Streaks count consecutive scheduled days and give you until the end of today to check in.
+
+Try “add routine Stretch weekdays”, “list routines”, “check routine Stretch” and “undo routine #1”. For Indonesian try “tambah rutinitas Minum air”, “selesai rutinitas Minum air” and “batalkan rutinitas Minum air”. **Brief me** includes outstanding routines. These actions work in Local Only.
+
+**Planner → Week** covers the last seven local dates. Pick a day to see focus time, completed sessions and routine check-ins. A focus block counts on the date it ends. The routine chart uses the current schedule, so a change between daily and weekdays also changes which previous days appear scheduled. Deleting a routine removes its check-ins.
 
 ## Everyday controls
 
@@ -57,8 +85,8 @@ Typed commands that match these patterns use no model or speech service. Voice i
 
 ## Try the new interactions
 
-- **Character** · Right-click to poke, repeat a few times to see the reaction, or use Shift+Enter with the character focused. Under Settings → Character choose a size, movement style and palette. Match ties the palette to your character. After three quiet minutes Salieri rests.
-- **Focus** · Choose Focus next to Salieri in chat, then pick 15, 25 or 50 minutes. The character looks down to read and automatic check-ins pause. The countdown stays with you in character mode. Pause, resume or end it there. A completed block starts a five-minute break. Quitting ends the timer.
+- **Character** · Right-click for Companion. Shift-click the top of the head to pat, or Shift-click lower down to poke. Shift+Enter also pokes the focused character. Under Settings → Character choose a size, movement style and palette. Match ties the palette to your character. After three quiet minutes Salieri rests.
+- **Focus** · Choose Focus next to Salieri in chat, then pick 15, 25 or 50 minutes. The character looks down to read and automatic check-ins pause. The countdown stays with you in character mode. Pause, resume or end it there. A completed block starts a five-minute break. The countdown continues across restarts, including time away from the app. Paused blocks stay paused. Completed minutes count toward the local day the block ended. The desktop stores the active session and up to 500 completed blocks on this device.
 - **Images** · Paste or attach one JPEG, PNG or WebP up to 15 MB in expanded chat. Check the preview and selected model before sending. The image is resized locally and sent once to your selected vision-capable provider. Only the question, a marker and the reply enter local history. Anything the model describes may be visible in future chat context. Leaving expanded chat discards the unsent image.
 - **Memory** · Hover over a message and use the bookmark to review and save a note. The newest five notes go into future prompts. Settings → Memory lets you search, add, correct or forget facts. Draft from chat sends up to five recent exchanges to the memory model on your saved endpoint, or your chat model if blank. Review the draft before saving. Conversation history is separate. To remove all traces of a fact from local chat context, remove it from Memory and clear the original chat history.
 - **Desktop awareness** · Off by default. When enabled, local Windows checks use an app category, time since input, presentation status and whether media is playing. Salieri can sway to playback, quiet automatic suggestions during presentations and offer a stretch after extended coding or writing on High proactivity. These checks collect no screenshots, window titles or song metadata. They do not go to a chat model. Explicit reminders still fire. Greetings and routine check-ins use local lines.
@@ -93,6 +121,16 @@ The portable app uses the existing Salieri profile at `%APPDATA%\Salieri`. Windo
 
 Conversations, extracted facts and reminders live in `memory/salieri.db`. Clearing chat history removes conversations and leaves facts and reminders in place. The portable build uses keyword memory search. Semantic search is optional in a source installation. Development uses `backend/settings.local.json` and `backend/memory`, outside the packaged profile.
 
+## Visual testing
+
+On Windows, run `npm.cmd ci` once from `desktop` on a fresh checkout. Playwright uses the installed Microsoft Edge in headless mode. The suite renders the app with sample data and a fixed clock. It needs no running backend, API key, microphone or desktop session with Salieri open.
+
+1. Run `npm.cmd run visual` and open `visual-results/index.html`. Click a thumbnail for the full screenshot. Check the character edges against light, dark and patterned backgrounds.
+2. Once the screens look right, run `npm.cmd run visual:approve`. This renders the current source again and replaces the local reference images in `visual-baseline` if the automated checks pass.
+3. After edits, run `npm.cmd run visual:check`. Review highlighted differences in the gallery. The check fails for missing references, changed image sizes, or more than 0.1% changed pixels in any scene. Only approve again after reviewing intentional changes.
+
+Both folders stay local. Use the same machine and browser for comparisons. Every run checks for layout issues, selected button contrast and unexpected opaque pixels around the character. Verify native window shadows, transparency and click-through separately in the Windows app.
+
 ## Build and test
 
 Use Node 22+, Rust stable with MSVC build tools, Python 3.11 and WebView2. From the repository root in PowerShell run
@@ -113,7 +151,7 @@ From `desktop`, run the following to type-check, build and verify a portable arc
 
 ~~~powershell
 npm run build
-python -m zipfile -e ../release/Salieri-AI-0.5.0-windows-x64.zip src-tauri/target/verify
+python -m zipfile -e ../release/Salieri-AI-0.6.0-windows-x64.zip src-tauri/target/verify
 ../backend/.venv/Scripts/python.exe scripts/smoke_windows.py src-tauri/target/verify
 ~~~
 

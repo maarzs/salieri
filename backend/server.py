@@ -180,7 +180,8 @@ class SalieriBackend:
         self.stt.language = eff["stt_language"]
         if hasattr(self.stt, "configure"):
             self.stt.configure(eff)
-        self.tts.engine = eff.get("tts_engine", "edge")
+        self.stt.local_only = eff["local_only"]
+        self.tts.engine = "local" if eff["local_only"] else eff.get("tts_engine", "edge")
         self.tts.pitch = eff.get("tts_pitch", "+0Hz")
         self.tts.set_enabled(eff["tts_enabled"])
         self.tts.set_voice(eff["tts_voice"] or self.personality.default_voice,
@@ -275,6 +276,18 @@ class SalieriBackend:
                     source="tauri",
                 ))
             return
+
+        if self.settings.get("local_only"):
+            reason = "Local Only is on. Turn it off in Actions to use online services."
+            if msg_type in ("test_connection", "list_models", "suggest_memory"):
+                response = {"test_connection":"test_result", "list_models":"models",
+                            "suggest_memory":"memory_error"}[msg_type]
+                await self.send_json(websocket, {"type":response, "ok":False, "message":reason})
+                return
+            if msg_type == "voice_tools" and (data.get("action") == "download" or
+                    (data.get("action") == "preview" and data.get("tts_engine") != "local")):
+                await self.send_json(websocket, {"type":"voice_tools", "action":data["action"], "error":reason})
+                return
 
         if msg_type in ("get_memories", "save_memory", "delete_memory", "suggest_memory"):
             await self.handle_memories(websocket, data)
@@ -375,7 +388,7 @@ class SalieriBackend:
                 "type": "handshake_ack",
                 "protocol_version": self.protocol_version,
                 "heartbeat_interval": self.heartbeat_interval,
-                "server_version": "0.5.0",
+                "server_version": "0.6.0",
             }
             msg_id = data.get("id")
             if msg_id is not None:
@@ -438,6 +451,13 @@ class SalieriBackend:
                 if voice_turn and narrator.enabled and not self.quiet() and not await speech.finish(local.text):
                     done["audio_unavailable"] = True
                 await self.send_json(websocket, done)
+                return
+            if self.settings.get("local_only"):
+                await self.send_json(websocket, {
+                    "type": "error", "failed": True,
+                    "message": "Local Only is on. Nothing was sent. Try /help for commands or turn off Local Only in Actions.",
+                })
+                await self.state_manager.transition(AgentState.IDLE)
                 return
             await self.state_manager.transition(AgentState.THINKING)
 
@@ -697,6 +717,9 @@ class SalieriBackend:
         previous = self.llm
         try:
             patch = dict(patch)
+            if patch.get("local_only") and not self.settings.get("local_only"):
+                if self.voice_busy or any(not t.done() for t in self.voice_tools.tasks.values()):
+                    raise ValueError("Finish voice input and model downloads before switching to Local Only.")
             switch_voice = patch.get("mascot_character") and (
                 patch["mascot_character"] != self.settings.get("mascot_character")
                 or "tts_voice" not in patch

@@ -158,6 +158,7 @@ class STTEngine:
         self._inference = threading.Lock()
         self._generation = 0
         self.configure({})
+        self.local_only = False
         self.model_status = ""
 
     def configure(self, settings):
@@ -279,7 +280,7 @@ class STTEngine:
                 self.model = None
             if self.model is None:
                 try:
-                    if partial:
+                    if partial or self.local_only:
                         self._load_model(size, local_only=True)
                     else:
                         self.model_status = f"Loading Whisper {size}…"
@@ -288,6 +289,8 @@ class STTEngine:
                 except Exception as exc:
                     if partial:
                         return None
+                    if self.local_only:
+                        raise RuntimeError("Local Only requires an installed Whisper model. Check Settings > Voice.") from exc
                     raise RuntimeError("Could not load Whisper. Check your connection for the first model download.") from exc
                 finally:
                     self.model_status = ""

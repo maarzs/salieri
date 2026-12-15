@@ -10,6 +10,8 @@ type Result = {
 };
 
 export type LibraryProps = {
+  onActions:()=>void;
+  localOnly:boolean;
   send: (data: Record<string, unknown>) => void;
   disabled: boolean;
   speaking: boolean;
@@ -17,7 +19,7 @@ export type LibraryProps = {
   onStop: () => void;
 };
 
-export function ChatLibrary({send, disabled, speaking, isThinking, onStop, onJump}: LibraryProps & {onJump: (id:string) => void}) {
+export function ChatLibrary({onActions,localOnly,send, disabled, speaking, isThinking, onStop, onJump}: LibraryProps & {onJump: (id:string) => void}) {
   const modal = useRef<HTMLDialogElement>(null);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [active, setActive] = useState<number>();
@@ -85,6 +87,9 @@ export function ChatLibrary({send, disabled, speaking, isThinking, onStop, onJum
         <Icon name="chat" size={15}/> Chats
       </button>
       <button disabled={locked} onClick={() => open(true)}>＋ New chat</button>
+      {!speaking && !isThinking && <button className="action-key" disabled={locked} onClick={onActions} title="Actions · Ctrl+K">
+        {localOnly?'Local Only':'Actions'} <kbd>Ctrl K</kbd>
+      </button>}
       {(isThinking || speaking) && <button className="chat-stop" onClick={onStop}>
         <Icon name="stop" size={14}/>{speaking ? 'Stop reading' : 'Stop'}
       </button>}

@@ -11,8 +11,8 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/maarzs/salieri/releases/download/v0.5.0/Salieri-AI-0.5.0-windows-x64.zip">Download for Windows x64</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/maarzs/salieri/releases/tag/v0.5.0">Release notes &amp; checksum</a>
+  <strong><a href="https://github.com/maarzs/salieri/releases/download/v0.6.0/Salieri-AI-0.6.0-windows-x64.zip">Download for Windows x64</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/maarzs/salieri/releases/tag/v0.6.0">Release notes &amp; checksum</a>
   &nbsp; · &nbsp; <a href="desktop/README.md">Setup guide</a>
 </p>
 
@@ -21,9 +21,19 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-347d64" alt="MIT license"></a>
 </p>
 
-## What's new in 0.5.0
+## What’s new in 0.6.0
 
-The [0.5 desktop guide](desktop/README.md) covers local timers, the daily planner, searchable conversations, reviewable dictation, Whisper downloads and optional global push-to-talk. See [the companion comparison](docs/COMPANIONS.md) for the design choices.
+Right-click Salieri to open **Companion**. Drag a treat over, try on cat ears or play ball. Completed tasks, routines and focus sessions earn stars for the shop. Your inventory and bond stay on this device, and play works without an API key.
+
+<p align="center">
+  <img src="docs/screenshots/companion.png" width="31%" alt="Feed Salieri in the moonlit garden">
+  <img src="docs/screenshots/wardrobe.png" width="31%" alt="Try on glasses, cat ears and a flower">
+  <img src="docs/screenshots/week.png" width="31%" alt="Review seven days of focus sessions and routines">
+</p>
+
+Press **Ctrl+K** for quick actions, start a focus session from a task, or check off a daily routine. Open **Planner → Week** to see your last seven days. Type **/today** for a local briefing. **Local Only** pauses chat providers, online speech and new model downloads.
+
+Upgrading from 0.5.0? Quit Salieri from the tray and back up `%APPDATA%\Salieri` before opening the [new Windows build](https://github.com/maarzs/salieri/releases/tag/v0.6.0). Both versions share the same profile.
 
 ## Meet Salieri
 
@@ -41,7 +51,7 @@ The two characters have different voices and personalities. One is sharp-tongued
 
 ## Get started
 
-The [portable ZIP](https://github.com/maarzs/salieri/releases/download/v0.5.0/Salieri-AI-0.5.0-windows-x64.zip) includes the app, Python runtime and voice dependencies. You need Windows 10 or 11 x64 with WebView2. Local commands work without a chat model. The Windows build is unsigned.
+The [portable ZIP](https://github.com/maarzs/salieri/releases/download/v0.6.0/Salieri-AI-0.6.0-windows-x64.zip) includes the app, Python runtime and voice dependencies. You need Windows 10 or 11 x64 with WebView2. Local commands work without a chat model. The Windows build is unsigned.
 
 1. **Extract the entire ZIP** and run `Salieri AI.exe`. Keep the `backend` folder beside it. If you’re upgrading, quit the previous version from the tray first.
 2. **Choose a provider** in Settings. Bring your own API key or run an installed model on your PC.

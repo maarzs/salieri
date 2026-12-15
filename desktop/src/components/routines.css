@@ -1,0 +1,29 @@
+.planner .routines *{box-sizing:border-box;min-width:0}
+.planner .routines{margin-top:12px;display:grid;gap:8px;color:var(--ink);font-size:13px;line-height:1.35}
+.planner .routines :is(input,select,button){font:inherit;color:inherit}
+.planner .routines .routine-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.planner .routines .routine-head h3{margin:0;font-size:14px;font-weight:600;letter-spacing:.01em}
+.planner .routines :is(.routine-add,.routine-item button,.routine-form button){justify-content:center;padding:5px 9px;border:1px solid var(--line);border-radius:6px;background:var(--surface);cursor:pointer}
+.planner .routines :is(.routine-add,.routine-item button,.routine-form button):hover{background:var(--lift)}
+.planner .routines .routine-head button.routine-add,.planner .routines .routine-form button[type=submit]{border-color:transparent;background:var(--mint);color:var(--on-accent);font-weight:600}
+.planner .routines .routine-head button.routine-add:hover, .planner .routines .routine-form button[type=submit]:hover{background:var(--mint);color:var(--on-accent);filter:brightness(1.08)}
+.planner .routines .routine-form{grid-template-columns:1fr auto auto;gap:6px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--lift)}
+.planner .routines .routine-form input,.planner .routines .routine-form select{grid-column:1/-1;padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink)}
+.planner .routines .routine-list{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.planner .routines .routine-item{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:4px 6px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.planner .routines .routine-item .routine-form{grid-column:1/-1;grid-template-columns:1fr auto auto}
+.planner .routines .routine-check{display:flex;align-items:flex-start;gap:6px;grid-column:1;min-width:0;cursor:pointer}
+.planner .routines .routine-check input{flex:none;margin:2px 0 0;accent-color:var(--mint)}
+.planner .routines .routine-title{overflow-wrap:anywhere;word-break:break-word}
+.planner .routines .routine-item>button:nth-of-type(1){grid-column:2;grid-row:1}
+.planner .routines .routine-item>button:nth-of-type(2){grid-column:3;grid-row:1;color:var(--danger)}
+.planner .routines .routine-cadence{grid-column:1;color:var(--muted);font-size:12px}
+.planner .routines .routine-streak{grid-column:3;grid-row:2;text-align:right;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.planner .routines .routine-week{grid-column:2;grid-row:2;display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center;color:var(--muted);font-size:12px}
+.planner .routines .routine-week i{width:7px;height:7px;border-radius:50%;background:var(--line)}
+.planner .routines .routine-week i.on{background:var(--mint)}
+.planner .routines .routine-week i.off{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+.planner .routines .routine-week i.miss{background:var(--muted)}
+.planner .routines .routine-confirm{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:4px 0 0;color:var(--danger);font-size:12px;font-weight:600}
+.planner .routines .routine-confirm button{color:var(--ink);font-weight:500}
+.planner .routines .routine-confirm button:first-of-type{border-color:var(--danger);color:var(--danger)}

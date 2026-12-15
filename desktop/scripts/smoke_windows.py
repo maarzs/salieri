@@ -136,6 +136,25 @@ print("PASS: packaged voice imports and silence detection")
         print("PASS: provider token counts, voice inventory, local narration, planner, timer follow-up and chat isolation")
         assert (await exchange("voice_call_start", "status"))["status"] == "connected"
         assert (await exchange("voice_call_end", "status"))["status"] == "idle"
+        mode = await exchange("update_settings", "settings", settings={"local_only":True})
+        assert mode["settings"]["local_only"]
+        assert not (await exchange("test_connection","test_result"))["ok"]
+        assert (await exchange("voice_tools","voice_tools",action="download",stt_model="base"))["error"]
+        board = (await exchange("organizer","organizer",action="add_timer",title="Tea",seconds=80))["board"]
+        assert any(r.get("label")=="Tea" for r in board["reminders"])
+        assert "Tea" in (await exchange("chat","chat_response",content="Brief me."))["content"]
+        assert before == (await exchange("get_usage","usage"))["usage"]["requests"]
+        created = await exchange("organizer","organizer",id="msg-60",action="routine_add",title="Read",cadence="daily")
+        routine, = created["board"]["routines"]
+        assert routine["due"] and routine["week"] == [None]*6+[False]
+        assert "Read" in (await exchange("chat","chat_response",content="Brief me"))["content"]
+        assert (await exchange("chat","chat_response",content="selesai rutinitas Read"))["source"] == "local"
+        checked, = (await exchange("organizer","organizer"))["board"]["routines"]
+        assert checked["week"][-1] and checked["streak"] == 1
+        undo = await exchange("organizer","organizer",action="routine_check",item_id=routine["id"],done=False)
+        assert undo["board"]["routines"][0]["streak"] == 0
+        assert before == (await exchange("get_usage","usage"))["usage"]["requests"]
+        print("PASS: Local Only, quick timer, bilingual routines, check-ins, weekly history and briefing")
         await ws.close()
         print("PASS: handshake, first run, preview, key storage, profiles, usage, memory editing, images, chat, history, reminders")
     finally:

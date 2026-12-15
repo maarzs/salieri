@@ -1,5 +1,6 @@
 """Shared local operations for the planner and typed commands."""
 from datetime import date
+from tools.routines import apply_routine, routines
 import math
 import time
 
@@ -26,7 +27,7 @@ def alerts(store):
 
 
 def board(store, memory):
-    return dict(tasks=tasks(store), reminders=store.list_reminders(), notes=notes(memory),
+    return dict(routines=routines(store.conn), tasks=tasks(store), reminders=store.list_reminders(), notes=notes(memory),
                 alerts=alerts(store), today=date.today().isoformat())
 
 
@@ -96,7 +97,9 @@ def _apply(data, store, memory):
     ident = data.get("item_id", data.get("id"))
     if not action:
         return
-    if action not in ("add_task","add_reminder","note") and (type(ident) is not int or not 0 < ident < 2**63):
+    if isinstance(action, str) and action.startswith("routine_"):
+        return apply_routine(store.conn, data)
+    if action not in ("add_timer","add_task","add_reminder","note") and (type(ident) is not int or not 0 < ident < 2**63):
         raise ValueError("Choose an item first.")
     db = store.conn
     if action in ("pause", "resume", "extend"):
@@ -107,10 +110,18 @@ def _apply(data, store, memory):
         if not any(row["id"] == ident for row in notes(memory)):
             raise ValueError("That note is no longer available.")
         memory.change_fact(ident, _text(data) if action == "edit_note" else None)
+    elif action == "add_timer":
+        seconds = _seconds(data)
+        label = _text(data) if data.get("title") else ""
+        store.add_reminder(f"Time’s up! {label}".strip(),time.time()+seconds,kind="timer",label=label)
     elif action == "add_task":
         db.execute("INSERT INTO tasks (title,day) VALUES (?,?)", (_text(data), _date(data)))
     elif action == "edit_task":
         db.execute("UPDATE tasks SET title=?,day=? WHERE id=?", (_text(data), _date(data), ident))
+    elif action == "finish_task":
+        row = db.execute("UPDATE tasks SET done=1 WHERE id=? AND done=0 RETURNING title", (ident,)).fetchone()
+        if row:
+            return row[0]
     elif action == "toggle_task":
         cursor = db.execute("UPDATE tasks SET done=1-done WHERE id=? RETURNING title,done", (ident,))
         row = cursor.fetchone()
@@ -149,6 +160,8 @@ def organize(data, store, memory):
     try:
         with store.conn:
             completed = _apply(data, store, memory)
+        if data.get("action") == "add_timer":
+            result["created_timer"] = True
         if completed:
             result["completed"] = completed
     except ValueError as exc:

@@ -3,3 +3,6 @@ dist/
 target/
 *.log
 src-tauri/gen/
+
+visual-results/
+visual-baseline/

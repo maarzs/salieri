@@ -157,6 +157,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   };
   return (
     <div className="settings-panel">
+      {settings.local_only && <p className="local-banner">Local Only · model calls and downloads are off. Speech uses an installed voice. Change this in Actions.</p>}
       <nav className="preferences-tabs" aria-label="Settings sections">
         {['Models', 'Character', 'Voice', 'Memory', 'Desktop'].map(name =>
           <button key={name} type="button" aria-pressed={name === tab}

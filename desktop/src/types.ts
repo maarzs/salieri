@@ -81,6 +81,7 @@ export interface Settings {
   mascot_size: number;
   motion: 'full' | 'calm' | 'still';
   theme: 'forest' | 'paper' | 'twilight' | 'character';
+  local_only: boolean;
   quiet_start: string;
   quiet_end: string;
   sleep_until: number;

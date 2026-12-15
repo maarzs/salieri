@@ -57,6 +57,7 @@ _DEFAULTS = {
 }
 
 _EXTRA = {
+    "local_only": False,
     "stt_review": True, "stt_denoise": True, "stt_sensitivity": 50, "stt_silence": 900,
     "quiet_start": "", "quiet_end": "", "sleep_until": 0,
     "mic_input": "", "stt_model": "small", "stt_language": "auto",
@@ -184,7 +185,7 @@ class SettingsStore:
             return ""
         env_val = os.getenv(_FIELDS.get(key, ""), "")
         if env_val != "":
-            if key in ("tts_enabled", "desktop_awareness", "stt_review", "stt_denoise"):
+            if key in ("local_only", "tts_enabled", "desktop_awareness", "stt_review", "stt_denoise"):
                 return _as_bool(env_val, _DEFAULTS[key])
             return env_val
 
@@ -311,7 +312,7 @@ class SettingsStore:
                 continue
             if key == "tts_pitch" and not re.fullmatch(r"[+-](?:[0-9]|[1-4][0-9]|50)Hz", str(value)):
                 raise ValueError("Pitch must be between -50Hz and +50Hz.")
-            if key in ("tts_enabled", "desktop_awareness"):
+            if key in ("local_only", "tts_enabled", "desktop_awareness"):
                 self._data[key] = _as_bool(value, _DEFAULTS[key])
                 continue
 

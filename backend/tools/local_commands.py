@@ -7,6 +7,8 @@ import time
 
 from tools.reminders import parse_reminder_intent, parse_time
 from tools.arithmetic import calculate
+from tools.routines import routines
+from tools.routine_commands import routine_command
 from tools.organizer import organize, tasks, notes, alerts
 
 _UNITS = {
@@ -104,6 +106,32 @@ def _planner(text, store, memory):
         event = organize(dict(action=action, **kwargs), store, memory)
         return Result(event.get("error", response), event)
 
+    routine = routine_command(text, store, memory)
+    if routine:
+        return Result(*routine)
+    if cmd in ("brief me", "daily briefing", "what's next", "what’s next", "what is next",
+               "plan my day", "agenda hari ini", "apa selanjutnya", "/today"):
+        due = [t for t in tasks(store) if not t["done"] and t["day"] <= today]
+        pending = [r for r in store.list_reminders() if r["kind"] == "reminder"
+                   and datetime.fromtimestamp(r["fire_at"]).date().isoformat() == today]
+        lines = []
+        if due:
+            first = due[0]
+            label = "Overdue" if first["day"] < today else "First up"
+            lines.append(f"{label} · {first['title']}")
+            if len(due) > 1:
+                lines.append(f"{len(due)-1} more due. Open Planner to choose a focus block.")
+        if pending:
+            item = min(pending,key=lambda row:row["fire_at"])
+            lines.append(f"Next reminder · {datetime.fromtimestamp(item['fire_at']):%H:%M} · {item['message']}")
+        outstanding = [r["title"] for r in routines(store.conn) if r["due"]]
+        if outstanding:
+            lines.append("Routines left · " + ", ".join(outstanding[:3]) +
+                         (f" and {len(outstanding)-3} more" if len(outstanding)>3 else ""))
+        running = [r for r in store.list_reminders() if r["kind"] == "timer"]
+        if running:
+            lines.append(_list(running))
+        return Result("\n".join(lines) or "Your day is clear. Add a task or start a focus session in Actions.")
     if cmd in ("mute yourself", "mute voice", "unmute yourself", "unmute voice"):
         enabled = cmd.startswith("unmute")
         return Result("Voice on." if enabled else "Voice muted.", {"type":"voice_toggle","enabled":enabled})
@@ -249,7 +277,9 @@ def dispatch(text, store, memory):
     if local:
         return local
     if cmd in ("help", "/help", "local commands", "what can you do offline"):
-        return Result("Timers · “timer 30s named Tea”, “pause timer”, “add five minutes”, “resume timer”, “cancel timer”\n"
+        return Result("Today · “brief me” for your next task, reminder and timers. Ctrl+K opens Actions.\n"
+                      "Routines · “add routine Stretch weekdays”, “list routines”, “check routine Stretch”, “undo routine #1”\n"
+                      "Timers · “timer 30s named Tea”, “pause timer”, “add five minutes”, “resume timer”, “cancel timer”\n"
                       "Planner · “add task buy milk”, “show my agenda”, “complete task #1”, “remind me in 10 minutes to stretch”, “snooze for 5 minutes”\n"
                       "Notes · “take a note”, “search notes for tea”, “what was I doing earlier?”\n"
                       "Tools · “calculate 15% of 350,000”, “convert 75 F to C”, “what time is it?”, “mute yourself”, “go to sleep for an hour”, “wake up”")

@@ -1,11 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon';
+import { Routines, type Routine } from './Routines';
+import { FocusWeek } from './FocusWeek';
+import { Actions } from './Actions';
+import type {Focus} from '../utils/focus';
 import './organizer.css';
 
-type Tab = 'Today' | 'Tasks' | 'Reminders' | 'Notes';
-type Draft = { kind: Exclude<Tab, 'Today'>; id?: number; title: string; day?: string };
+type Tab = 'Week' | 'Today' | 'Tasks' | 'Reminders' | 'Notes';
+type Draft = { kind: Exclude<Tab, 'Today'|'Week'>; id?: number; title: string; day?: string };
 type Send = (packet: Record<string, unknown>) => void;
 export type Board = {
+  routines: Routine[];
   tasks: { id:number; title:string; done:boolean; day:string }[];
   alerts: { id:number; message:string; fired_at:number }[];
   notes: { id:number; content:string }[];
@@ -18,7 +23,12 @@ function local(date: Date) {
   return new Date(date.getTime() - date.getTimezoneOffset()*60000).toISOString().slice(0,16);
 }
 
-export function Organizer({ board, send }: { board?: Board | null; send: Send }) {
+export function Organizer({board,send,focus,blocks,stats,onFocus,actions,closeActions,localOnly,toggleLocal}: {
+  blocks: {end:number;minutes:number}[];
+  board?: Board | null; send: Send; focus: Focus|null; stats:{minutes:number;count:number};
+  onFocus:(id?:number,minutes?:number)=>void; actions:boolean; closeActions:()=>void;
+  localOnly:boolean; toggleLocal:()=>void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [tab,setTab] = useState<Tab>('Today');
   const [query,setQuery] = useState('');
@@ -54,7 +64,28 @@ export function Organizer({ board, send }: { board?: Board | null; send: Send })
     setSaving(true);
   };
 
+  const due = board?.tasks.filter(t=>t.day<=today) ?? [];
+  const done = due.filter(t=>t.done && t.day===today).length;
+  const open = due.filter(t=>!t.done);
+  const linked = board?.tasks.find(t=>t.id===focus?.taskId);
+  const start = (id?:number, minutes?:number) => {
+    if (focus) return;
+    onFocus(id,minutes);
+    dialog.current?.close();
+  };
   return <>
+    {actions && <Actions close={closeActions} localOnly={localOnly} toggleLocal={toggleLocal}
+      focus={focus} start={start} tasks={board?.tasks.filter(t=>!t.done)??[]}
+      timer={(seconds,title)=>request('add_timer',undefined,{seconds,title})}
+      planner={kind=>{
+        const next = kind || 'Today';
+        setTab(next);
+        setQuery('');
+        if (kind) edit({kind,title:'',day:kind==='Tasks'?today:local(new Date(Date.now()+900000))});
+        else setDraft(undefined);
+        request();
+        dialog.current?.showModal();
+      }}/>}
     <button type="button" className="planner-open" title="Daily agenda, tasks, reminders and notes"
       onClick={()=>{request(); dialog.current?.showModal();}}>
       <svg width="15" height="15" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" fill="none">
@@ -67,7 +98,7 @@ export function Organizer({ board, send }: { board?: Board | null; send: Send })
       <header><strong>Planner</strong><span>{new Date().toLocaleDateString(undefined,{weekday:'short', month:'short',day:'numeric'})}</span>
         <button aria-label="Close planner" onClick={()=>dialog.current?.close()}><Icon name="close"/></button>
       </header>
-      <nav>{(['Today','Tasks','Reminders','Notes'] as Tab[]).map(t=>
+      <nav>{(['Today','Tasks','Reminders','Notes','Week'] as Tab[]).map(t=>
         <button key={t} aria-pressed={tab===t} onClick={()=>{setTab(t); setQuery(''); setDraft(undefined); request();}}>{t}</button>)}</nav>
       {!board ? <p>Loading planner…</p> : <>
         {board.error && <p role="alert">{board.error}</p>}
@@ -85,7 +116,20 @@ export function Organizer({ board, send }: { board?: Board | null; send: Send })
               {remove?'Confirm delete':'Save'}</button>
           </footer>
         </form> : <>
-          {tab !== 'Today' && <div className="planner-tools">
+          {tab==='Today' && <section className="day-card">
+            <div><strong>{stats.minutes} min</strong><small>Focus today · {stats.count} {stats.count===1?'block':'blocks'}</small></div>
+            <div><strong>{done} / {done+open.length}</strong><small>Done · due or overdue</small></div>
+            <progress value={done} max={Math.max(1,done+open.length)} aria-label="Task progress"/>
+            <div className="day-next">
+              <span>{focus ? focus.phase==='break' ? 'On a break' : focus.paused ? 'Paused' : 'Focusing' : 'Up next'}
+                <b>{linked?.title || (focus?'Open session':open[0]?.title || 'Plan your next task')}</b></span>
+              {!focus && !!open.length && <button aria-pressed="true" onClick={()=>start(open[0].id)}>Focus 25m</button>}
+              <button onClick={()=>edit({kind:'Tasks',title:'',day:today})}>+ Task</button>
+            </div>
+          </section>}
+          {tab==='Today' && <Routines items={board.routines} send={send} today={today}/>}
+          {tab==='Week' && <FocusWeek blocks={blocks} routines={board.routines} today={today}/>}
+          {tab !== 'Today' && tab !== 'Week' && <div className="planner-tools">
             <input type="search" placeholder={'Search '+tab.toLowerCase()} aria-label={'Search '+tab}
               value={query} onChange={e=>setQuery(e.target.value)}/>
             <button aria-pressed="true" onClick={()=>edit({kind:tab,title:'',day:tab==='Tasks'?today:local(new Date(Date.now()+900000))})}>
@@ -103,6 +147,7 @@ export function Organizer({ board, send }: { board?: Board | null; send: Send })
             {tasks.map(t=><article key={t.id}>
               <input type="checkbox" checked={t.done} aria-label={t.title} onChange={()=>request('toggle_task',t.id)}/>
               <span className={t.done?'done':''}>{t.title}<small>{t.day===today?'Today':t.day}</small></span>
+              {!t.done && !focus && <button onClick={()=>start(t.id)} title="Start 25 minutes of focus">Focus</button>}
               <button onClick={()=>edit({...t,kind:'Tasks'})}>Edit</button>
             </article>)}
           </>}

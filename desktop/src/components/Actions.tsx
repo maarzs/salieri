@@ -1,0 +1,98 @@
+import React, {useEffect, useRef, useState} from 'react';
+import type {Focus} from '../utils/focus';
+import {Icon} from './Icon';
+
+type Props = {
+  close:()=>void; localOnly:boolean; toggleLocal:()=>void; focus:Focus|null;
+  start:(task?:number,minutes?:number)=>void;
+  tasks:{id:number;title:string}[];
+  timer:(seconds:number,title:string)=>void;
+  planner:(kind?:'Tasks'|'Notes'|'Reminders')=>void;
+};
+
+export function Actions({close,localOnly,toggleLocal,focus,start,tasks,timer,planner}:Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [query,setQuery] = useState('');
+  const [index,setIndex] = useState(0);
+  const [page,setPage] = useState<'list'|'timer'|'privacy'|'focus'>('list');
+  const [task,setTask] = useState<number>();
+  const [min,setMin] = useState('5');
+  const [sec,setSec] = useState('0');
+  const [label,setLabel] = useState('');
+  const finish = (run:()=>void)=>{
+    dialog.current?.close();
+    close();
+    run();
+  };
+  const chooseFocus = (id?:number)=>{
+    setTask(id);
+    setMin('25');
+    setPage('focus');
+  };
+  const choices = [
+    {title:'Today',hint:'Agenda and routines',tags:'habits progress',run:()=>finish(()=>planner())},
+    {title:'Add task',hint:'Pick a due date',run:()=>finish(()=>planner('Tasks'))},
+    {title:'Start timer',hint:'Minutes and seconds',run:()=>{setMin('5');setPage('timer');}},
+    {title:'Set reminder',hint:'Choose a time',run:()=>finish(()=>planner('Reminders'))},
+    {title:'Save note',hint:'Shared memory',run:()=>finish(()=>planner('Notes'))},
+    {title:'Local Only',hint:localOnly?'On · no model calls':'Off · model enabled',run:()=>setPage('privacy'),tags:'offline privacy'},
+    ...(!focus ? [
+      {title:'Focus session',hint:'Custom duration',run:()=>chooseFocus()},
+      ...tasks.map(t=>({title:t.title,hint:'Focus on task',run:()=>chooseFocus(t.id)}))
+    ] : []),
+  ];
+  const words = query.toLowerCase().trim().split(/\s+/);
+  const results = choices.filter(c=>words.every(w=>(c.title+' '+c.hint+' '+('tags' in c?c.tags:'')).toLowerCase().includes(w)));
+  const current = index < results.length ? index : 0;
+  useEffect(()=>{ dialog.current?.showModal(); },[]);
+  useEffect(()=>{dialog.current?.querySelector<HTMLElement>('[data-first]')?.focus();},[page]);
+  useEffect(()=>{dialog.current?.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest'});},[current,query]);
+  const duration = Number(min)*60 + Number(sec);
+  const isTimer = page==='timer';
+  return <dialog ref={dialog} className="planner actions" aria-label="Quick actions"
+    onCancel={event=>{event.preventDefault(); if(page==='list') close(); else setPage('list');}}>
+    <header><strong>{page==='list'?'Quick actions':page==='privacy'?'Local Only':isTimer?'Start timer':'Focus session'}</strong>
+      <button onClick={close} aria-label="Close actions"><Icon name="close"/></button></header>
+    {page==='list' ? <>
+      <input data-first role="combobox" aria-label="Search actions and tasks" aria-expanded="true" aria-controls="actions-list"
+        aria-activedescendant={results.length?'action-'+current:undefined}
+        placeholder="Find an action or open task…" value={query} onChange={e=>{setQuery(e.target.value);setIndex(0);}}
+        onKeyDown={e=>{
+          if (e.nativeEvent.isComposing || !results.length) return;
+          if (e.key==='Enter') { e.preventDefault(); results[current].run(); }
+          if (e.key==='ArrowDown'||e.key==='ArrowUp') {
+            e.preventDefault();
+            setIndex((current+(e.key==='ArrowDown'?1:-1)+results.length)%results.length);
+          }
+        }}/>
+      <div role="listbox" id="actions-list" aria-label="Actions">
+        {results.map((c,i)=><button key={i} id={'action-'+i} role="option" tabIndex={-1} aria-selected={current===i} onClick={c.run}>
+          <span>{c.title}</span><small>{c.hint}</small>
+        </button>)}
+      </div>
+      {!results.length && <p>No matches. Try “timer”, “task” or “local”.</p>}
+      <small>↑ ↓ Choose · Enter Open · Esc Close</small>
+    </> : page==='privacy' ? <>
+      <p>{localOnly?'Turning this off allows requests to your configured provider again. Later prompts may include earlier chat history and saved notes.':'Use local commands, the planner, installed voices and downloaded Whisper models. This turns off chat model requests, including Ollama, Edge speech and model downloads.'}</p>
+      <p>Chat history and notes stay saved. This setting applies to all profiles.</p>
+      <footer><button data-first onClick={()=>setPage('list')}>Back</button>
+        <button aria-pressed="true" onClick={()=>finish(toggleLocal)}>Turn {localOnly?'off':'on'} Local Only</button></footer>
+    </> : <form onSubmit={e=>{
+      e.preventDefault();
+      if(isTimer && duration>0) finish(()=>timer(duration,label.trim()));
+      if(!isTimer && !focus) finish(()=>start(task,Number(min)));
+    }}>
+      {!isTimer && <label>Task<select value={task??''} onChange={e=>setTask(Number(e.target.value)||undefined)}>
+        <option value="">No linked task</option>
+        {tasks.map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select></label>}
+      <div className="two-fields">
+        <label>Minutes<input data-first type="number" min={isTimer?0:1} max={isTimer?1440:180} required value={min} onChange={e=>setMin(e.target.value)}/></label>
+        {isTimer && <label>Seconds<input type="number" min="0" max="59" required value={sec} onChange={e=>setSec(e.target.value)}/></label>}
+      </div>
+      {isTimer ? <input aria-label="Timer name" value={label} maxLength={80} placeholder="Timer name (optional)" onChange={e=>setLabel(e.target.value)}/> :
+        <small>Followed by a five-minute break. Check-ins pause while you focus.</small>}
+      <footer><button type="button" onClick={()=>setPage('list')}>Back</button>
+        <button aria-pressed="true" disabled={isTimer?duration<=0:!!focus}>Start {isTimer?'timer':'focus'}</button></footer>
+    </form>}
+  </dialog>;
+}

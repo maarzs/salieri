@@ -112,3 +112,36 @@ def test_migrate_existing_reminders(tmp_path):
     store = ReminderStore(path)
     assert store.list_reminders()[0]["kind"] == "reminder"
     store.close()
+
+async def test_local_routine_flow_and_daily_briefing(offline):
+    ws = FakeWebSocket()
+    await offline.handle_chat(ws, "add routine Read")
+    routine = ws.frames("organizer")[-1]["board"]["routines"][-1]
+    assert routine["title"].lower() == "read" and routine["done"] is False
+
+    await offline.handle_chat(ws, "check routine Read")
+    checked = next(r for r in ws.frames("organizer")[-1]["board"]["routines"] if r["id"] == routine["id"])
+    assert checked["done"] is True and checked["streak"] >= 1
+
+    await offline.handle_chat(ws, "undo routine #1")
+    undone = next(r for r in ws.frames("organizer")[-1]["board"]["routines"] if r["id"] == routine["id"])
+    assert undone["done"] is False
+
+    await offline.handle_chat(ws, "Brief me")
+    brief = ws.frames("chat_response")[-1]
+    assert brief["source"] == "local" and "read" in brief["content"].lower()
+
+
+async def test_local_routine_flow_indonesian(offline):
+    ws = FakeWebSocket()
+    await offline.handle_chat(ws, "tambah rutinitas Minum air")
+    routine = ws.frames("organizer")[-1]["board"]["routines"][-1]
+    assert routine["title"].lower() == "minum air" and routine["done"] is False
+
+    await offline.handle_chat(ws, "selesai rutinitas Minum air")
+    assert any(r["title"].lower() == "minum air" and r["done"] for r in ws.frames("organizer")[-1]["board"]["routines"])
+
+    await offline.handle_chat(ws, "batalkan rutinitas Minum air")
+    undone = next(r for r in ws.frames("organizer")[-1]["board"]["routines"] if r["title"].lower() == "minum air")
+    assert undone["done"] is False
+    assert ws.frames("chat_response")[-1]["source"] == "local"

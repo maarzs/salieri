@@ -21,7 +21,7 @@ interface ChatAreaProps extends LibraryProps {
 }
 
 export const ChatArea: React.FC<ChatAreaProps> = ({
-  character, onStart, onKeep, connected, onSend, send, disabled, onStop, speaking,
+  character, onStart, onKeep, connected, onSend, send, onActions, localOnly, disabled, onStop, speaking,
   messages,
   messagesEndRef,
   isThinking,
@@ -48,7 +48,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   }, [target, messages, loadingMore, hasMore, onLoadMore, connected]);
   return (
     <div className="chat-area">
-      <ChatLibrary send={send} disabled={disabled || loadingMore} isThinking={isThinking} speaking={speaking}
+      <ChatLibrary localOnly={localOnly} onActions={onActions} send={send} disabled={disabled || loadingMore} isThinking={isThinking} speaking={speaking}
         onStop={onStop} onJump={setTarget}/>
       <dialog className="keep-note" ref={dialog} aria-labelledby="keep-title">
         <form method="dialog" onSubmit={e => {
@@ -81,8 +81,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         {messages.length === 0 && (
           <div className="welcome">
             <h2>{connected ? character === 'female' ? 'What’s on your mind?' : 'Standing by.' : 'Connecting…'}</h2>
-            <p>{connected ? 'Start with a thought, a plan or a question.' : 'Starting the local backend.'}</p>
-            {connected && ['Help me think through a decision.', 'Start a 30 second timer.', 'My favorite food is '].map(item =>
+            <p>{connected ? localOnly ? 'Local Only is on. Try a command or press Ctrl+K.' : 'Start a conversation or press Ctrl+K for local actions.' : 'Starting the local backend.'}</p>
+            {connected && ['Brief me.', 'Start a 30 second timer.', localOnly?'Take a note':'Help me think through a decision.'].map(item =>
               <button type="button" key={item} onClick={()=>{onStart(item); document.querySelector<HTMLInputElement>('.composer input')?.focus();}}>
                 {item.trimEnd()}{item.endsWith(' ') && '…'}<span>↗</span>
               </button>)}
