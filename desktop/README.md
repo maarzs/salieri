@@ -1,6 +1,6 @@
-# Salieri AI for Windows · 0.5 preview
+# Salieri AI for Windows · 0.5.0
 
-This is a local preview. The public 0.4.0 build remains available on GitHub. Both use the same Windows profile. Quit previous versions from the tray and back up your profile before trying the preview.
+Upgrading from 0.4.0? Quit Salieri from the Windows tray and back up your profile in `%APPDATA%\Salieri` before opening 0.5.0. Both versions use the same profile.
 
 If you have a local build, open `release/win-unpacked/Salieri AI.exe` directly. Leave its companion files in place.
 
