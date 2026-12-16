@@ -1,3 +1,4 @@
+import type { Card, Library } from './utils/cards';
 export interface Message {
   source?: 'ai' | 'local' | 'assisted';
   image?: string;
@@ -109,6 +110,8 @@ export interface Settings {
   tts_voice: string;
   tts_rate: string;
   personality_name: string;
+  card_library?: Library;
+  builtin_cards?: Record<'male'|'female',Card>;
   personality_style: string;
   response_length: 'concise' | 'normal' | 'detailed' | string;
   api_key_set: boolean;
@@ -121,7 +124,7 @@ export interface Settings {
 
 /** Partial update sent to the backend. Omit api_key to keep the stored one. */
 export type Fact = { id: number; content: string; category: string };
-export type Usage = { month: string; input: number; output: number; cost: number; requests: number; latency?: number; reported?:number };
+export type Usage = { month: string; input: number; output: number; cost: number; requests: number; latency?: number; reported?:number; last?: { input:number; output:number; reported:boolean; parts?: Record<"character"|"history"|"memory"|"message"|"other",number> } | null };
 export type SettingsPatch = Partial<Omit<Settings, 'provider'> & {
   provider: string;
   switch_profile: string;

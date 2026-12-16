@@ -1,3 +1,4 @@
+import { renderLine, type Card } from '../utils/cards';
 import React from 'react';
 import { Message } from '../types';
 import { Icon } from './Icon';
@@ -8,6 +9,7 @@ import { MessageActions, type Resend } from './MessageActions';
 
 interface ChatAreaProps extends LibraryProps {
   onSend: Resend;
+  card?:Card;
   character: 'female'|'male';
   onKeep: (message: string) => void;
   onStart: (message: string) => void;
@@ -21,7 +23,7 @@ interface ChatAreaProps extends LibraryProps {
 }
 
 export const ChatArea: React.FC<ChatAreaProps> = ({
-  character, onStart, onKeep, connected, onSend, send, onActions, localOnly, disabled, onStop, speaking,
+  card, character, onStart, onKeep, connected, onSend, send, onActions, localOnly, disabled, onStop, speaking,
   messages,
   messagesEndRef,
   isThinking,
@@ -80,7 +82,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         )}
         {messages.length === 0 && (
           <div className="welcome">
-            <h2>{connected ? character === 'female' ? 'What’s on your mind?' : 'Standing by.' : 'Connecting…'}</h2>
+            {connected && card ? <h2 className="card-greeting">{renderLine(card.first_mes || card.alternate_greetings[0] || 'Hello.',card.name)}</h2> :
+              <h2>{connected ? character === 'female' ? 'What’s on your mind?' : 'Standing by.' : 'Connecting…'}</h2>}
             <p>{connected ? localOnly ? 'Local Only is on. Try a command or press Ctrl+K.' : 'Start a conversation or press Ctrl+K for local actions.' : 'Starting the local backend.'}</p>
             {connected && ['Brief me.', 'Start a 30 second timer.', localOnly?'Take a note':'Help me think through a decision.'].map(item =>
               <button type="button" key={item} onClick={()=>{onStart(item); document.querySelector<HTMLInputElement>('.composer input')?.focus();}}>

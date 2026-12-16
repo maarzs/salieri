@@ -76,6 +76,18 @@ def test_search_empty_store(memory_store):
     assert memory_store.search("anything") == []
 
 
+def test_notes_need_a_meaningful_keyword(memory_store):
+    memory_store.store_memory("Book the café for Friday", category="note")
+    memory_store.store_memory("Bawa payung untuk besok", category="note")
+    memory_store.store_memory("東京 旅行", category="note")
+    assert not memory_store.search("What is the plan for lunch?")
+    assert not memory_store.search("Apa yang bagus untuk makan?")
+    assert not memory_store.search("Cafe")  # A different spelling isn't a full match.
+    for word in ("CAFÉ", "payung", "東京"):
+        hits = memory_store.search(word)
+        assert len(hits) == 1 and word.casefold() in hits[0]["content"].casefold()
+
+
 def test_search_surfaces_name_fact(memory_store):
     memory_store.extract_facts("My name is Alice")
     memory_store.store_memory("The user likes opera", category="interest")

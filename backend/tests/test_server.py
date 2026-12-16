@@ -92,6 +92,9 @@ async def test_chat_full_pipeline(chat_backend):
     sent = chat_backend.llm.messages_seen
     assert sent[0]["role"] == "system"
     assert "Salieri" in sent[0]["content"]
+    assert "Device clock:" in sent[0]["content"]
+    assert "timers, reminders, tasks and notes" in sent[0]["content"]
+    assert "cannot perform actions" in sent[0]["content"]
     assert sent[-1] == {"role": "user", "content": "My name is Alice"}
 
 

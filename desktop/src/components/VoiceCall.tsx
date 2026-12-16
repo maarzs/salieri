@@ -8,6 +8,7 @@ import type { VoiceSession, VoiceState, VoicePhase } from '../utils/voiceSession
 import './voice.css';
 
 interface VoiceCallProps {
+  name?:string;
   outfit?: Outfit;
   character: 'male' | 'female';
   emotion: string;
@@ -25,7 +26,7 @@ const labels: Record<VoicePhase, string> = {
   speaking: 'Speaking', waiting: 'Listening next', paused: 'Paused',
 };
 
-export function VoiceCall({ outfit, character, emotion, voice, session, motionMode, ttsEnabled, onPause, onEnd }: VoiceCallProps) {
+export function VoiceCall({ name='Salieri', outfit, character, emotion, voice, session, motionMode, ttsEnabled, onPause, onEnd }: VoiceCallProps) {
   const [seconds, setSeconds] = useState(0);
   const [automatic, setAutomatic] = useState(false);
   useEffect(() => {
@@ -74,8 +75,8 @@ export function VoiceCall({ outfit, character, emotion, voice, session, motionMo
       <div className="call-text" aria-live="polite" aria-busy={phase === 'thinking'} key={heard}>
         {partial && <p><strong>{listening ? 'Hearing' : 'Whisper'}</strong> {partial}</p>}
         {!partial && heard && <p><strong>You</strong> {heard}</p>}
-        {!partial && caption && <p ref={reply}><strong>Salieri</strong> <ReplyText text={caption} /></p>}
-        {!partial && !heard && !caption && <p>Speak naturally. Your words and Salieri’s replies will appear here.</p>}
+        {!partial && caption && <p ref={reply}><strong>{name}</strong> <ReplyText text={caption} /></p>}
+        {!partial && !heard && !caption && <p>Speak naturally. Your words and {name}’s replies will appear here.</p>}
       </div>
       <p className="call-hint" role="status">{hint}</p>
       <div className="call-options">

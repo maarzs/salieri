@@ -20,6 +20,7 @@ import logging
 import os
 from pathlib import Path
 from typing import Any, Optional
+from cards import validate_library
 
 logger = logging.getLogger("salieri.settings")
 
@@ -155,6 +156,12 @@ class SettingsStore:
                 if not isinstance(self._data, dict):
                     raise ValueError("settings.json is not an object")
                 logger.info(f"Loaded settings from {self.path}")
+                if "card_library" in self._data:
+                    try:
+                        self._data["card_library"] = validate_library(self._data["card_library"])
+                    except ValueError:
+                        logger.warning("Skipping invalid character library")
+                        self._data.pop("card_library")
                 _unlock(self._data)
                 for profile in self._data.get("_profiles", {}).values():
                     _unlock(profile)
@@ -196,6 +203,7 @@ class SettingsStore:
     def effective(self) -> dict:
         """All resolved settings, for the LLM/TTS engines."""
         out = {k: self.get(k) for k in _FIELDS}
+        out["card_library"] = self._data.get("card_library", {"active": -1, "cards": []})
         out["tts_enabled"] = _as_bool(out.get("tts_enabled"), True)
         out["desktop_awareness"] = _as_bool(out["desktop_awareness"], False)
         for key in ("stt_review", "stt_denoise"):
@@ -239,6 +247,12 @@ class SettingsStore:
             candidate._data["profile_name"] = switch
         else:
             candidate._apply(patch)
+            library = candidate._data.get("card_library")
+            if library and library["active"] >= 0:
+                if "card_library" in patch:
+                    candidate._data["mascot_character"] = library["cards"][library["active"]]["avatar"]
+                elif "mascot_character" in patch and patch["mascot_character"] != self.get("mascot_character"):
+                    candidate._data["card_library"] = {**library, "active": -1}
         name = candidate.get("profile_name")
         if name != current and not switch and not str(patch.get("api_key") or "").strip():
             candidate._data["api_key"] = ""
@@ -270,6 +284,9 @@ class SettingsStore:
 
     def _apply(self, patch: dict) -> None:
         for key, value in patch.items():
+            if key == "card_library":
+                self._data[key] = validate_library(value)
+                continue
             if key not in _FIELDS:
                 continue
 

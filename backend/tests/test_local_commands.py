@@ -93,6 +93,42 @@ async def test_local_utility_commands(offline):
     assert len(ws.frames("chat_response")) == 5
 
 
+@pytest.mark.parametrize("question", [
+    "what time is it now", "can you tell me the time", "sekarang jam berapa",
+    "What's the time right now?", "What’s the current time?", "jam berapa?",
+])
+async def test_local_clock(offline, question):
+    ws = FakeWebSocket()
+    before = time.strftime("%H:%M")
+    await offline.handle_chat(ws, question)
+    after = time.strftime("%H:%M")
+    reply, = ws.frames("chat_response")
+    assert reply["source"] == "local"
+    assert before in reply["content"] or after in reply["content"]
+
+
+@pytest.mark.parametrize("question", [
+    "what day is it today", "what's the date today", "hari ini tanggal berapa",
+    "hari ini hari apa?", "what about the date?",
+])
+async def test_local_date(offline, question):
+    ws = FakeWebSocket()
+    before = time.strftime("%Y")
+    await offline.handle_chat(ws, question)
+    reply, = ws.frames("chat_response")
+    assert reply["source"] == "local"
+    assert before in reply["content"] or time.strftime("%Y") in reply["content"]
+
+
+@pytest.mark.parametrize("text", [
+    "what time is it in Tokyo", "what time is my meeting", "what time is it in the story",
+    "how do I ask what time is it now", "how much time is left in the movie",
+])
+def test_local_clock_not_matched_for_non_clock_queries(offline, text):
+    from tools.local_commands import dispatch
+    assert dispatch(text, offline.reminders, offline.memory) is None
+
+
 def test_time_validation():
     assert parse_time("in 30 seconds") == pytest.approx(time.time()+30,abs=.2)
     assert parse_time("at 25:00") is None

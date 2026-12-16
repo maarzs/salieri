@@ -126,3 +126,48 @@ def test_protocol_envelope(store, memory_store):
     task, = added["board"]["tasks"]
     packet = dict(id="msg-2", item_id=task["id"], action="toggle_task")
     assert organize(packet, store, memory_store)["completed"] == "tea"
+
+
+def test_workday_chat(ask, store):
+    ask("add a task to finish the slides today")
+    ask("take a note")
+    ask("Use the blue cover for the slides")
+    assert "blue cover" in ask("what was my note about the slides?").text
+    ask("remind me to stretch in 10 minutes")
+    for question in ("what do I have to do today?", "what’s on my plate today?"):
+        agenda = ask(question).text
+        assert "Task #1 · finish the slides" in agenda
+        if datetime.fromtimestamp(store.list_reminders()[0]["fire_at"]).date() == date.today():
+            assert "Reminder #1 · stretch" in agenda
+    ask("timer 30 seconds")
+    assert "left" in ask("how much longer?").text
+    assert "paused" in ask("pause it").text
+    assert "resumed" in ask("resume it").text
+    assert "Cancelled timer" in ask("cancel it").text
+    assert "No timers" in ask("what timers do I have?").text
+    assert "stretch" in ask("what reminders do I have?").text
+
+
+def test_timer_reference_must_be_current(ask, store, memory_store):
+    ask("timer 5 minutes named tea")
+    ask("timer 10 minutes named coffee")
+    ask("pause it")
+    tea, coffee = store.list_reminders()
+    assert not tea["paused"] and coffee["paused"]
+    store.cancel_reminder(str(coffee["id"]))
+    assert "no longer" in ask("cancel it").text
+    ask("show my timers")
+    ask("what time is it now?")
+    assert dispatch("cancel it", store, memory_store) is None
+    ask("show my timers")
+    store.pending = time.monotonic() - 1, store.pending[1]
+    assert dispatch("pause it", store, memory_store) is None
+    assert store.list_reminders() == [tea]
+
+
+def test_clock_calculation_crosses_midnight(ask, monkeypatch):
+    stamp = datetime(2026, 12, 31, 23, 50).timestamp()
+    monkeypatch.setattr(time, "time", lambda: stamp)
+    for question in ("And what time will it be 25 minutes from now?", "what time is it in 25 minutes?"):
+        reply = ask(question).text
+        assert "00:15" in reply and "2027" in reply

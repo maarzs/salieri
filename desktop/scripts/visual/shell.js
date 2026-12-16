@@ -12,6 +12,8 @@ const config = {
   mascot_size:184,personality_style:'',response_length:'normal',proactivity_level:'off',
   stt_model:'small',stt_language:'auto',stt_review:true,stt_denoise:true,stt_silence:900,stt_sensitivity:50,
   tts_enabled:true,tts_engine:'local',tts_voice:'en-US-AriaNeural',tts_pitch:'+0Hz',tts_rate:'+10%',
+  builtin_cards:{female:{name:'Salieri',avatar:'female',personality:'Dry wit, quietly caring.',traits:{},reactions:{}}},
+  card_library:{active:-1,cards:[]},
   mic_input:'',desktop_awareness:false,quiet_start:'',quiet_end:'',local_only:false,
 };
 const schedule = {
@@ -31,6 +33,11 @@ let handler;
 const onMessage = fn=>{ handler=fn; };
 export const emit = frame=>handler(frame);
 const send = msg=>{
+  if (msg.type==='update_settings') {
+    Object.assign(config,msg.settings);
+    queueMicrotask(()=>emit({type:'settings',settings:{...config},saved:true}));
+    return;
+  }
   const responses = {
     get_settings:{type:'settings',settings:config},
     organizer:{type:'organizer',board:schedule},

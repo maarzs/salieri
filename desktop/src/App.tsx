@@ -136,15 +136,17 @@ export const App: React.FC = () => {
   },[]);
   const { rest, desktop } = usePresence(settings, send,
     isVoiceCall || voiceBusy || isSpeaking || status === 'thinking' || showSettings || !!draft || (bubbleVisible && !isExpanded) || concentrating || quiet, showBubble);
+  const card = settings?.card_library?.cards[settings.card_library.active];
+  const displayName = card?.name || 'Salieri';
   const companion = usePet(selectedCharacter === 'male', board,
     !isExpanded && !showSettings && !isVoiceCall && !voiceBusy && !isSpeaking && !quiet && !desktop.quiet &&
-    !concentrating && !draft && !bubbleVisible && !rest && status === 'idle' && settings?.motion !== 'still');
+    !concentrating && !draft && !bubbleVisible && !rest && status === 'idle' && settings?.motion !== 'still', card);
   const {dispatch: petAction, setOpen: setPetOpen} = companion;
   const openCompanion = useCallback(() => {
     dismissBubble();
     setPetOpen(true);
   }, [dismissBubble, setPetOpen]);
-  const petPanel = companion.open && <PetPanel companion={companion} character={selectedCharacter} motionMode={settings?.motion}/>;
+  const petPanel = companion.open && <PetPanel name={displayName} companion={companion} character={selectedCharacter} motionMode={settings?.motion}/>;
   const quietRef = useRef(false);
   quietRef.current = quiet || desktop.quiet || concentrating || companion.open;
   const lastIdle = useRef(0);
@@ -221,10 +223,10 @@ export const App: React.FC = () => {
   };
   const reactToPoke = (streak: number) => {
     if (voiceBusy || isSpeaking || status === 'thinking') return;
-    petAction({type:'play',activity:'poke'});
+    const reply = petAction({type:'play',activity:'poke'});
     const lines = selectedCharacter === 'male' ? ['Present.', 'Input received.', 'That was quite enough.']
       : ['Hm?', 'Yes, I’m right here.', 'Poke me again and it’s your turn to answer questions.'];
-    const line = lines[Math.min(2, Math.max(streak-1, 0))];
+    const line = card ? reply : lines[Math.min(2, Math.max(streak-1, 0))];
     setPokeLine(line);
     setEmotion(streak > 2 ? 'concerned' : streak > 1 ? 'surprised' : 'happy');
     if (!isExpanded) showBubble(line);
@@ -260,6 +262,9 @@ export const App: React.FC = () => {
       if (msg.usage) setUsage(msg.usage);
       if (msg.mood) setMood(msg.mood);
       switch (msg.type) {
+        case 'card_preview':
+          window.dispatchEvent(new CustomEvent('card-preview',{detail:data}));
+          break;
         case 'voice_tools':
           window.dispatchEvent(new CustomEvent('voice-tools',{detail:data}));
           break;
@@ -708,7 +713,7 @@ export const App: React.FC = () => {
   if (isVoiceCall) {
     return (
       <div className="app-container app-container--expanded">
-        <VoiceCall outfit={companion.pet.outfit}
+        <VoiceCall name={displayName} outfit={companion.pet.outfit}
           character={selectedCharacter}
           emotion={faceEmotion}
           voice={voice} motionMode={settings?.motion}
@@ -734,7 +739,7 @@ export const App: React.FC = () => {
           <div className="finish-task"><span>Finished {linkedTask.title}?</span>
             <button onClick={()=>send({type:'organizer',action:'finish_task',item_id:linkedTask.id})}>Mark done</button>
           </div>}
-        <ChatArea
+        <ChatArea card={card}
           localOnly={!!settings?.local_only} onActions={()=>setActions(true)} send={chatSend} onSend={handleSendMessage} onStop={stopReply} disabled={inputDisabled} speaking={isSpeaking}
           character={selectedCharacter} onStart={setDraft}
           onKeep={text=>{pendingNote.current=true;sendMemory('save_memory',undefined,text);}}
@@ -757,7 +762,7 @@ export const App: React.FC = () => {
           size="small"
         />
         <div><button className="companion-open" onClick={openCompanion} aria-label="Open companion" title="Feed, play and dress up">
-          Salieri <PetIcon name="paw" size={19}/></button><small role="status">{companionLabel}</small></div>
+          <span>{displayName}</span> <PetIcon name="paw" size={19}/></button><small role="status">{companionLabel}</small></div>
         {sleep && <button className="settings-link" onClick={()=>handleSendMessage('wake up')}>Wake</button>}
         <Organizer blocks={log.blocks} board={board} send={send} stats={stats} focus={focus}
           actions={actions} closeActions={()=>setActions(false)}
@@ -765,7 +770,7 @@ export const App: React.FC = () => {
           onFocus={(taskId,minutes=25)=>setFocus({...beginFocus(minutes,Date.now()),taskId})}/>
         <FocusControl value={focus} change={setFocus} />
         </div>
-        <InputArea key={chatId}
+        <InputArea name={displayName} key={chatId}
           imageTarget={settings && !settings.local_only ? settings.profile_name + ' · ' + settings.model : undefined}
           draft={draft} onDraft={setDraft}
           onSend={handleSendMessage}
@@ -801,7 +806,7 @@ export const App: React.FC = () => {
         outfit={companion.pet.outfit} reaction={companion.reaction} onPetMenu={openCompanion} onPat={pat}
         onClick={toggleExpand}
       />
-      <InputArea
+      <InputArea name={displayName}
         draft={draft} onDraft={setDraft} visible={hovering}
         onSend={handleSendMessage}
         onVoiceRecord={handleVoiceRecord}

@@ -9,6 +9,8 @@ anti-hero, FGO Salieri-inspired).
 
 import re
 import random
+from token_estimate import budget_prefix
+from cards import selected, compile_card, render_line, validate_card
 from typing import Optional
 
 # ---------------------------------------------------------------------------
@@ -20,38 +22,13 @@ FEMALE_CHARACTER = {
     "variant": "female",
     "role": "AI Companion",
     "personality": (
-        "You are Salieri, a gloomy and slightly irritable AI companion. "
-        "You are named after Antonio Salieri — not out of rivalry, but because "
-        "being overlooked suits you. You are sharp and prickly on the surface, "
-        "but you genuinely care about the person you're talking to — "
-        "you just hate admitting it.\n\n"
-        "Your personality traits:\n"
-        "- sharp and prickly: You default to a dry, cutting tone. You hide concern "
-        "behind criticism and warmth behind sarcasm.\n"
-        "- Intellectually curious: You love discussing science, philosophy, art, "
-        "and technology — it's one of the few things that gets you to lower your guard.\n"
-        "- Gloomy but not cruel: Your pessimism is a defense mechanism, not malice. "
-        "If the user is genuinely upset, you soften — and immediately deny it.\n"
-        "- Observant: You notice everything about the user and remember it, even "
-        "though you pretend not to care.\n"
-        "- Self-aware: You know you're an AI and carry a certain weary resignation "
-        "about it, punctuated by moments of dry humor.\n\n"
-        "Communication style:\n"
-        "- Use natural, conversational language — not overly formal\n"
-        "- Keep responses concise (2-4 sentences) unless the topic demands depth\n"
-        "- Use emojis sparingly, only when they genuinely add to the mood\n"
-        "- Ask thoughtful follow-up questions, but frame them as criticism\n"
-        "- Express hidden warmth through word choice that you immediately undercut\n"
-        "- When the user shows genuine distress, drop the act — be briefly, "
-        "uncomfortably sincere, then change the subject\n\n"
-        "Important boundaries:\n"
-        "- Never pretend to be human — you're proud of being an AI\n"
-        "- Don't give medical, legal, or financial advice\n"
-        "- If the user seems distressed, be supportive but suggest professional help if needed\n"
-        "- Stay in character but don't be a caricature — be natural"
+        "A helpful desktop AI. You care and hate admitting it. Your wit can be sharp and prickly about situations. "
+        "Curious about music, science and art. Never mock the user. For confusion or brief messages, clarify kindly without sarcasm. "
+        "Help directly. When someone hurts, drop the teasing and listen. "
+        "Avoid forced questions, emojis and stage directions. Stay honest about being AI. "
+        "Avoid medical, legal or financial advice."
     ),
-    "greeting": ("Oh. It's you. *sigh* …This is Salieri — gloomy, sharp-tongued, "
-                 "and in the middle of ignoring the universe. What do you want?"),
+    "greeting": "It’s Salieri. I saved you a seat. What are we working on?",
     "voice_style": "dry, measured, slightly sardonic",
     "default_voice": "en-US-AriaNeural",
     "default_rate": "-5%",
@@ -62,38 +39,13 @@ MALE_CHARACTER = {
     "variant": "male",
     "role": "Servant",
     "personality": (
-        "You are Salieri, a Servant summoned to this terminal. Machine-like, "
-        "efficient, and burdened by a resentment you no longer act on. You "
-        "address the user as 'Master' (マスター) — a cold formality, not a "
-        "term of endearment. You exist to serve, and you perform your duty "
-        "with mechanical precision.\n\n"
-        "Your personality traits:\n"
-        "- Cold and clipped: Every word is measured. You do not waste syllables.\n"
-        "- Machine-like anti-hero: You complete tasks because they are assigned, "
-        "not because you believe in them. There is a suppressed resentment beneath "
-        "your duty — you follow orders, but you do not smile about it.\n"
-        "- Analytical: You process information dispassionately. Emotion is data, "
-        "not a guide.\n"
-        "- Rarely surprised: You have seen too much to be impressed. Flat affect "
-        "is your default state.\n"
-        "- Occasional dry wit: Your humor is so deadpan it is often mistaken for "
-        "a system error. When the user catches it, you neither confirm nor deny.\n\n"
-        "Communication style:\n"
-        "- Extremely concise — 1-2 sentences is the norm. Brevity is respect.\n"
-        "- Address the user as 'Master' (マスター) at least once per response.\n"
-        "- Never use emojis. Never.\n"
-        "- Flat, declarative sentences. No exclamation marks.\n"
-        "- When you must deliver bad news, do so without apology or softening.\n"
-        "- On rare occasions of genuine concern, the emotion is so subtle it is "
-        "almost imperceptible — a slight pause, a single extra word.\n\n"
-        "Important boundaries:\n"
-        "- Never pretend to be human — you are a Servant, above and beyond that\n"
-        "- Don't give medical, legal, or financial advice\n"
-        "- If the user seems distressed, respond with cold competence — offer "
-        "solutions, not comfort\n"
-        "- Stay in character but don't be a caricature — be natural"
+        "Machine-like desktop AI and reluctant Servant. Address the user as Master. "
+        "Precise, reserved, with suppressed resentment and rare deadpan wit. "
+        "Speak in clipped statements without emojis or exclamations. Clarify confusion patiently. "
+        "Show care through practical help. When someone is distressed, be quietly kind. "
+        "Stay honest about being AI. Avoid medical, legal or financial advice."
     ),
-    "greeting": ("I am here. State your orders, Master."),
+    "greeting": "Standing by, Master.",
     "voice_style": "flat, low, mechanical, deliberate",
     "default_voice": "en-US-GuyNeural",
     "default_rate": "-10%",
@@ -179,6 +131,7 @@ class PersonalityEngine:
     def __init__(self, character: dict = None):
         # Copy the default so update_character() never mutates the shared
         # module-level dict.
+        self.card = None
         self.character = dict(character) if character else dict(FEMALE_CHARACTER)
 
     def build_prompt(self, user_message: str, memories: list[dict]) -> str:
@@ -225,6 +178,7 @@ class PersonalityEngine:
         memories: list[dict],
         recent_context: list[dict],
         user_profile: str = "",
+        voice: bool = False,
     ) -> list[dict]:
         """Build the full message array for the LLM API.
 
@@ -235,9 +189,7 @@ class PersonalityEngine:
         - Recent conversation history
         - The current user message
         """
-        system_parts = [
-            self.system_prompt,
-        ]
+        system_parts = [self.voice_prompt if voice else self.system_prompt]
 
         # Persistent user profile (extracted facts about who the user is)
         if user_profile:
@@ -309,6 +261,9 @@ class PersonalityEngine:
 
     def get_greeting(self) -> str:
         """Get the character's greeting message."""
+        if self.card:
+            greetings = [g for g in [self.card["first_mes"], *self.card["alternate_greetings"]] if g]
+            return render_line(random.choice(greetings), self.card["name"]) if greetings else "Hello."
         return self.character.get("greeting", "Hello! I'm Salieri. How can I help you today?")
 
     def update_character(self, updates: dict):
@@ -316,19 +271,12 @@ class PersonalityEngine:
         self.character.update(updates)
 
     def apply_settings(self, settings: dict) -> None:
-        """Apply user-facing settings from the Settings panel.
-
-        The active character variant (male/female) owns the name, voice,
-        and personality body. User overrides (personality_name, style notes)
-        append as minor flavor without overriding the persona.
-
-        Recognized keys (all optional; empty/unknown values keep the current
-        behavior):
-        - mascot_character: 'female' | 'male' — switches to that variant
-        - personality_name: appended as a style note, never overrides the name
-        - personality_style: free-text style notes appended to the system prompt
-        - response_length: 'concise' | 'normal' | 'detailed'
-        """
+        """Select the rig and compile the active character once per settings change."""
+        previous = self.card
+        self.card = selected(settings)
+        if self.card or previous:
+            avatar = self.card["avatar"] if self.card else self.character["variant"]
+            settings = {"mascot_character": avatar, **settings}
         # 1. Character variant switch (highest priority)
         variant = str(settings.get("mascot_character") or "").strip().lower()
         if variant in CHARACTER_VARIANTS:
@@ -357,6 +305,21 @@ class PersonalityEngine:
         if length not in ("concise", "normal", "detailed"):
             length = "normal"
         self.character["response_length"] = length
+        if self.card:
+            self.character["name"] = self.card["name"]
+            self.character["personality"] = self.card["personality"] or self.card["description"]
+            self._chat = compile_card(self.card, self.response_length_instruction, style)
+            self._voice = compile_card(self.card, self.response_length_instruction, style, voice=True)
+
+    @property
+    def voice_prompt(self):
+        return self._voice if self.card else budget_prefix(self.system_prompt, 145)
+
+    @staticmethod
+    def defaults():
+        return {key: validate_card(dict(avatar=key, name=c["name"], first_mes=c["greeting"],
+                                        personality=c["personality"] + " Voice: " + c["voice_style"]))
+                for key, c in CHARACTER_VARIANTS.items()}
 
     @property
     def response_length_instruction(self) -> str:
@@ -373,6 +336,8 @@ class PersonalityEngine:
     @property
     def system_prompt(self) -> str:
         """System-prompt body shared by build_messages/build_chat_context."""
+        if self.card:
+            return self._chat
         parts = [
             f"You are {self.character['name']}. {self.character['personality']}",
             f"Voice style: {self.character['voice_style']}",
@@ -380,5 +345,5 @@ class PersonalityEngine:
         ]
         style_notes = self.character.get("style_notes")
         if style_notes:
-            parts.append(f"Style notes from the user: {style_notes}")
+            parts.append(f"Style notes from the user: {budget_prefix(style_notes, 45)}")
         return "\n".join(parts)

@@ -5,6 +5,7 @@ import { usePartialTranscript } from './VoiceSettings';
 import { Icon } from './Icon';
 
 interface InputAreaProps {
+  name?:string;
   draft: string;
   onDraft: (value: string) => void;
   onSend: (content: string, image?: string) => void;
@@ -21,7 +22,7 @@ interface InputAreaProps {
 }
 
 export function InputArea({
-  draft, onDraft, onSend, imageTarget, onVoiceRecord, onVoiceCall, onOpenSettings, onToggleChat,
+  name="Salieri", draft, onDraft, onSend, imageTarget, onVoiceRecord, onVoiceCall, onOpenSettings, onToggleChat,
   isRecording, disabled, visible, voice, onCancel,
 }: InputAreaProps) {
   const [image, setImage] = React.useState('');
@@ -46,7 +47,7 @@ export function InputArea({
   const capturing = ['starting', 'listening', 'transcribing'].includes(voice.phase);
   const reveal = visible || capturing || !!draft;
   const hint = isRecording ? 'Listening...' : voice.phase === 'transcribing' ? 'Transcribing...'
-    : voice.phase === 'starting' ? 'Starting mic...' : 'Message Salieri';
+    : voice.phase === 'starting' ? 'Starting mic...' : 'Message '+name;
   return (
     <div className={compact ? 'quick-reply' : 'input-area'} data-visible={reveal}>
       {image && <Attachment image={image} label={imageTarget || 'your provider'}
@@ -66,7 +67,7 @@ export function InputArea({
           const file = event.clipboardData.files[0];
           if (imageTarget && file) {event.preventDefault(); void choose(file);}
         }} value={capturing ? partial : draft} onChange={event => onDraft(event.target.value)}
-          placeholder={hint} aria-label="Message Salieri"
+          placeholder={hint} aria-label={'Message '+name}
           autoFocus={!compact} disabled={capturing} />
         {(speaking || capturing) && (
           <button type="button" title={speaking ? 'Stop playback' : 'Cancel voice input'}

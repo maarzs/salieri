@@ -11,8 +11,8 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/maarzs/salieri/releases/download/v0.6.0/Salieri-AI-0.6.0-windows-x64.zip">Download for Windows x64</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/maarzs/salieri/releases/tag/v0.6.0">Release notes &amp; checksum</a>
+  <strong><a href="https://github.com/maarzs/salieri/releases/download/v0.6.1/Salieri-AI-0.6.1-windows-x64.zip">Download for Windows x64</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/maarzs/salieri/releases/tag/v0.6.1">Release notes &amp; checksum</a>
   &nbsp; · &nbsp; <a href="desktop/README.md">Setup guide</a>
 </p>
 
@@ -21,7 +21,15 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-347d64" alt="MIT license"></a>
 </p>
 
-## What’s new in 0.6.0
+## What’s new in 0.6.1
+
+Ask Salieri for an opening question for your book club. Then say “save that as a note” and “turn that into a task for tomorrow.” Ask what’s due tomorrow, then “how about today?” Salieri keeps track of the list you’re looking at and asks which item you mean when there’s more than one match.
+
+Time checks, timer changes, and common planner requests run on your device. For less familiar wording, a model with tool support can draft an item for you to review. You can change the day of a proposed task or decline it before anything is saved.
+
+Create a personality in **Settings → Character** or bring a Character Card V2 JSON or PNG. Preview the compact chat and voice prompts locally, give the character custom greetings and pet reactions, and see an estimated input breakdown after a request. [Read the card guide](desktop/README.md#character-cards-in-061).
+
+## Companion and routines
 
 Right-click Salieri to open **Companion**. Drag a treat over, try on cat ears or play ball. Completed tasks, routines and focus sessions earn stars for the shop. Your inventory and bond stay on this device, and play works without an API key.
 
@@ -33,7 +41,7 @@ Right-click Salieri to open **Companion**. Drag a treat over, try on cat ears or
 
 Press **Ctrl+K** for quick actions, start a focus session from a task, or check off a daily routine. Open **Planner → Week** to see your last seven days. Type **/today** for a local briefing. **Local Only** pauses chat providers, online speech and new model downloads.
 
-Upgrading from 0.5.0? Quit Salieri from the tray and back up `%APPDATA%\Salieri` before opening the [new Windows build](https://github.com/maarzs/salieri/releases/tag/v0.6.0). Both versions share the same profile.
+Upgrading from 0.6.0 or earlier? Quit Salieri from the tray and back up `%APPDATA%\Salieri` before opening the [new Windows build](https://github.com/maarzs/salieri/releases/tag/v0.6.1). Both versions share the same profile.
 
 ## Meet Salieri
 
@@ -51,7 +59,7 @@ The two characters have different voices and personalities. One is sharp-tongued
 
 ## Get started
 
-The [portable ZIP](https://github.com/maarzs/salieri/releases/download/v0.6.0/Salieri-AI-0.6.0-windows-x64.zip) includes the app, Python runtime and voice dependencies. You need Windows 10 or 11 x64 with WebView2. Local commands work without a chat model. The Windows build is unsigned.
+The [portable ZIP](https://github.com/maarzs/salieri/releases/download/v0.6.1/Salieri-AI-0.6.1-windows-x64.zip) includes the app, Python runtime and voice dependencies. You need Windows 10 or 11 x64 with WebView2. Local commands work without a chat model. The Windows build is unsigned.
 
 1. **Extract the entire ZIP** and run `Salieri AI.exe`. Keep the `backend` folder beside it. If you’re upgrading, quit the previous version from the tray first.
 2. **Choose a provider** in Settings. Bring your own API key or run an installed model on your PC.

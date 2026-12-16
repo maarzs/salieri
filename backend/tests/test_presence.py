@@ -91,7 +91,7 @@ async def test_usage_and_budget(tmp_settings,memory_store):
     await api.chat(["hey"])
     assert [chunk async for chunk in api.stream(["hey"])] == ["hel","lo"]
     stats = api.meter.public()
-    assert stats["requests"] == 2 and stats["output"] == 4 and stats["cost"] > 0
+    assert stats["requests"] == 2 and stats["output"] == 2 * tokens("hello") and stats["cost"] > 0
     assert tokens({"images":["x"*100000]}) < 2000
     api.meter.limit = .00001
     with pytest.raises(ValueError, match="budget"):
@@ -115,7 +115,9 @@ async def test_memory_editor_and_draft(companion,monkeypatch):
     facts = ws.frames("memories")[-1]["memories"]
     assert facts[0]["content"] == "Prefers short replies"
     await companion.handle_chat(ws,"Hello")
-    assert "Prefers short replies" in companion.llm.messages_seen[0]["content"]
+    assert "Prefers short replies" not in companion.llm.messages_seen[0]["content"]
+    await companion.handle_chat(ws,"What length of replies do I like?")
+    assert companion.llm.messages_seen[0]["content"].count("Prefers short replies") == 1
     companion.settings.update({"memory_model":"draft-model"})
     seen = []
     def model(cfg):

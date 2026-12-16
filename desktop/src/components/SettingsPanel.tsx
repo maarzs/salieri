@@ -1,3 +1,5 @@
+import { CharacterCards } from './CharacterCards';
+import type { Library } from '../utils/cards';
 import {DesktopSettings} from './DesktopSettings';
 import React, { useEffect, useState } from 'react';
 import { InputTools, VoicePreview } from './VoiceSettings';
@@ -71,6 +73,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [clearKey, setClearKey] = useState(false);
   const [personalityStyle, setPersonalityStyle] = useState('');
   const [responseLength, setResponseLength] = useState('normal');
+  const [library,setLibrary] = useState<Library>({active:-1,cards:[]});
   const [character, setCharacter] = useState<'male' | 'female'>(selectedCharacter);
   const [proactivityLevel, setProactivityLevel] = useState<Settings['proactivity_level']>('off');
 
@@ -93,6 +96,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     setTtsVoice(settings.tts_voice ?? '');
     setTtsRate(settings.tts_rate ?? '');
     setClearKey(false);
+    setLibrary(settings.card_library || {active:-1,cards:[]});
     setPersonalityStyle(settings.personality_style ?? '');
     setResponseLength(settings.response_length || 'normal');
     setApiKey('');
@@ -118,6 +122,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       personality_style: personalityStyle.trim(),
       response_length: responseLength,
       mascot_character: character,
+      card_library: library,
       proactivity_level: proactivityLevel,
     };
     if (character !== settings?.mascot_character) {
@@ -149,11 +154,16 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         onChange={e => setExtra({ ...extra, [key]: Number(e.target.value) })} />
     </label>;
   const changeCharacter = (next: 'female' | 'male') => {
+    if(next===character) return;
     setCharacter(next);
     setTtsRate(next === settings.mascot_character ? settings.tts_rate : next === 'male' ? '-10%' : '-5%');
     if (next !== settings.mascot_character) {
       setTtsVoice(next === 'male' ? 'en-US-GuyNeural' : 'en-US-AriaNeural');
     } else setTtsVoice(settings.tts_voice);
+  };
+  const chooseAvatar = (next: 'female'|'male') => {
+    changeCharacter(next);
+    if(library.active>=0) setLibrary({...library,cards:library.cards.map((c,i)=>i===library.active?{...c,avatar:next}:c)});
   };
   return (
     <div className="settings-panel">
@@ -280,7 +290,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               placeholder="Use chat model for memory drafts" onChange={e=>setExtra({...extra,memory_model:e.target.value})}/></label>
           <label className="settings-field"><span className="settings-field__label">Recent exchanges · {extra.context_turns}</span>
             <input type="range" min="0" max="50" value={extra.context_turns ?? 10}
-              onChange={e=>setExtra({...extra,context_turns:Number(e.target.value)})}/></label>
+              onChange={e=>setExtra({...extra,context_turns:Number(e.target.value)})}/>
+            <small className="settings-field__hint">Up to ~800 history tokens in chat or ~400 on calls. Relevant memories use up to ~150 more.</small></label>
         </div>
         <div className="settings-section">
           <h2>Usage this month</h2>
@@ -288,6 +299,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             <strong>{usage.requests} requests · {usage.reported===usage.requests ? "" : "~"}{(usage.input+usage.output).toLocaleString()} tokens</strong>
             <span>{usage.reported || 0} provider-reported · {usage.requests-(usage.reported || 0)} estimated</span>
             <span>{usage.input} in · {usage.output} out{usage.latency != null ? ' · Last reply ' + (usage.latency/1000).toFixed(1) + 's' : ''}</span>
+            {usage.last && <span>Last request · {usage.last.input} in · {usage.last.output} out · {usage.last.reported ? 'provider count' : 'estimated'}</span>}
+            {usage.last?.parts && <details><summary>Estimated prompt breakdown</summary>
+              {Object.entries(usage.last.parts).map(([part,count])=>
+                <div key={part}>{part[0].toUpperCase()+part.slice(1)} · ~{count}</div>)}
+              <small>Includes approximate formatting. Provider counts may differ.</small>
+            </details>}
             {!!(settings.price_input || settings.price_output) && <span>Estimated spend ${usage.cost.toFixed(5)}</span>}
           </div>}
           {isOpenAI && <>
@@ -377,27 +394,30 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           <div className="character-selector">
             <button type="button"
               className={'character-option' + (character === 'male' ? ' character-option--selected' : '')}
-              onClick={() => changeCharacter('male')}
+              onClick={() => chooseAvatar('male')}
             >
               <img src={maleNeutral} alt="Male mascot" className="character-option__image" />
               <span className="character-option__label">Male</span>
             </button>
             <button type="button"
               className={'character-option' + (character === 'female' ? ' character-option--selected' : '')}
-              onClick={() => changeCharacter('female')}
+              onClick={() => chooseAvatar('female')}
             >
               <img src={femaleNeutral} alt="Female mascot" className="character-option__image" />
               <span className="character-option__label">Female</span>
             </button>
           </div>
           <span className="settings-field__hint">
-            {character === 'female'
-              ? 'Gloomy, sharp-tongued assistant \u2014 hides concern behind criticism. Softer neural voice.'
-              : 'Machine-like anti-hero \u2014 cold, clipped, mechanical. Addresses you as Master. Low, flat neural voice.'}
-            {' '}Switching character also changes personality, voice, and emotion style.
+            {library.active>=0 ? 'Choose the animated mascot and default voice for this card.'
+              : character==='female' ? 'Quietly caring, curious and dry-witted.' : 'Precise, reserved and deadpan.'}
           </span>
         </div>
 
+        <div className="settings-section">
+          <CharacterCards value={library} avatar={character} base={settings.builtin_cards?.[character]}
+            change={(value,avatar)=>{setLibrary(value);changeCharacter(avatar);}}
+            send={send} length={responseLength} style={personalityStyle}/>
+        </div>
         <div className="settings-section">
           <h2>Appearance</h2>
           <label className="settings-field">Desktop size · {extra.mascot_size} px

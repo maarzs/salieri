@@ -1,15 +1,25 @@
-# Salieri AI for Windows · 0.6.0
+# Salieri AI for Windows · 0.6.1
 
-Upgrading from 0.5.0? Quit Salieri from the Windows tray and back up your profile in `%APPDATA%\Salieri` before opening 0.6.0. Both versions use the same profile.
+Upgrading from 0.6.0 or earlier? Quit Salieri from the Windows tray and back up your profile in `%APPDATA%\Salieri` before opening 0.6.1. Both versions use the same profile.
 
 If you have a local build, open `release/win-unpacked/Salieri AI.exe` directly. Leave its companion files in place.
 
 ## Start the portable app
 
-1. Extract the entire `Salieri-AI-0.6.0-windows-x64.zip` archive on Windows 10 or 11 x64 with WebView2. Keep the `backend` folder beside `Salieri AI.exe`.
+1. Extract the entire `Salieri-AI-0.6.1-windows-x64.zip` archive on Windows 10 or 11 x64 with WebView2. Keep the `backend` folder beside `Salieri AI.exe`.
 2. Close any earlier Salieri instance. Both versions use local port 9876. Run `Salieri AI.exe` and wait for Settings.
 3. For an OpenAI-compatible API, enter your provider's base URL, key and model ID. A blank base URL selects the OpenAI API. **Load models** requests the endpoint's model list. You can always type the ID yourself. For Ollama, select the local provider, enter the host and choose an installed model.
 4. **Test** sends a short prompt to the entered endpoint and may be billed by your provider. **Save** applies the form. Close Settings and click the mascot to chat.
+
+## Character cards in 0.6.1
+
+Open **Settings → Character**. Choose **Edit a copy** to adapt Salieri, **New card** to write your own, or **Import** for a Character Card V2 JSON or PNG. Select the animated mascot above the card, then set the name, personality and first message. **Save** applies the selected card and stores the library in your local settings. Select **Salieri · built-in** and save to go back.
+
+- Put defining traits at the beginning. **Preview prompt** shows the text and estimated cost in tokens for the character portion of chat and voice. Preview runs locally without an API call. Description, scenario and example dialogue share the remaining space. Voice omits dialogue examples.
+- **Alternate greetings and reactions** supports up to eight lines per field. Try `{{char}}` for the card name and `{{user}}` for “you”. Start a new chat to see the greeting. Pat, poke, feed and play lines run locally.
+- Both mascots and all cards share existing chats, memories, planner data and companion progress. Switching leaves the current chat in place. The TTS voice can be changed in **Voice**.
+- JSON imports accept V2 and simple legacy cards. PNG imports read the V2 `chara` text chunk. Export uses the selected mascot’s portrait. Custom artwork, lorebooks, arbitrary macros, external instructions and unknown extensions are omitted. Only the supported text fields and Salieri traits, reactions and avatar are exported. Check creator notes and other text before sharing.
+- The library holds up to 12 custom cards within a shared size limit. Review imported personality text before saving. Parts of it will be included in model requests.
 
 ## Try 0.6
 
@@ -56,7 +66,11 @@ Open **Planner** beside the character to see today’s tasks, overdue work, remi
 
 ## Local commands
 
-Type **/help** to see examples. Chat and voice share one command router. Close the first-run Settings view to try local commands without configuring a chat provider.
+Chat and voice share one command router. Close the first-run Settings view to try local commands without configuring a chat provider. Type **/help** for examples.
+
+Try following up in the same chat. After a reply, say “save that as a note” and then “turn that into a task for tomorrow.” After listing tasks, “check off the second one” uses the order shown. If “mark that done” could refer to several items, Salieri asks which one. If you change chats or wait a few minutes, ask for the list again.
+
+When a request falls outside the local patterns, a model with tool support can propose a new task, note, timer or reminder. An **AI-assisted** proposal needs confirmation. You can correct a proposed task’s day before accepting it. A different request, switching chats or waiting two minutes discards the proposal. **Local Only** disables this fallback.
 
 | Try saying | What happens |
 | --- | --- |
@@ -81,14 +95,14 @@ Type **/help** to see examples. Chat and voice share one command router. Close t
 
 Keep Salieri running for on-time alerts. The local database retains pending timers across restarts. Overdue alerts fire when the backend reconnects. The compact view shows the next timer unless a Focus session occupies the timer controls.
 
-Typed commands that match these patterns use no model or speech service. Voice input still uses Whisper and the selected speech output. Ordinary conversation and more complex reminder requests can use your provider. As with other messages, local actions are included in chat history and can appear in later model context.
+Typed commands that match these patterns use no model or speech service. Voice input still uses Whisper and the selected speech output. Ordinary conversation and requests for AI-assisted proposals can use your provider. Local actions are included in chat history and can appear in later model context. A follow-up like “based on both of those” can include several recent local results within the history budget.
 
 ## Try the new interactions
 
 - **Character** · Right-click for Companion. Shift-click the top of the head to pat, or Shift-click lower down to poke. Shift+Enter also pokes the focused character. Under Settings → Character choose a size, movement style and palette. Match ties the palette to your character. After three quiet minutes Salieri rests.
 - **Focus** · Choose Focus next to Salieri in chat, then pick 15, 25 or 50 minutes. The character looks down to read and automatic check-ins pause. The countdown stays with you in character mode. Pause, resume or end it there. A completed block starts a five-minute break. The countdown continues across restarts, including time away from the app. Paused blocks stay paused. Completed minutes count toward the local day the block ended. The desktop stores the active session and up to 500 completed blocks on this device.
 - **Images** · Paste or attach one JPEG, PNG or WebP up to 15 MB in expanded chat. Check the preview and selected model before sending. The image is resized locally and sent once to your selected vision-capable provider. Only the question, a marker and the reply enter local history. Anything the model describes may be visible in future chat context. Leaving expanded chat discards the unsent image.
-- **Memory** · Hover over a message and use the bookmark to review and save a note. The newest five notes go into future prompts. Settings → Memory lets you search, add, correct or forget facts. Draft from chat sends up to five recent exchanges to the memory model on your saved endpoint, or your chat model if blank. Review the draft before saving. Conversation history is separate. To remove all traces of a fact from local chat context, remove it from Memory and clear the original chat history.
+- **Memory** · Hover over a message and use the bookmark to review and save a note. Only matching notes are candidates for future prompts. The profile, relevant facts and summaries share about 150 estimated tokens. Settings → Memory lets you search, add, correct or forget facts. Draft from chat sends up to five recent exchanges to the memory model on your saved endpoint, or your chat model if blank. Review the draft before saving. Conversation history is separate. To remove all traces of a fact from local chat context, remove it from Memory and clear the original chat history.
 - **Desktop awareness** · Off by default. When enabled, local Windows checks use an app category, time since input, presentation status and whether media is playing. Salieri can sway to playback, quiet automatic suggestions during presentations and offer a stretch after extended coding or writing on High proactivity. These checks collect no screenshots, window titles or song metadata. They do not go to a chat model. Explicit reminders still fire. Greetings and routine check-ins use local lines.
 - **Continuity** · A recent emotional tone carries over for up to four hours per character. The assistant can pick up on a long absence or late nights. Clearing history resets this state.
 
@@ -96,7 +110,7 @@ Typed commands that match these patterns use no model or speech service. Voice i
 
 Settings → Models groups the endpoint, key, chat model, optional memory model, recent context length and rates into a named connection. Choose New connection, enter a unique name and save. Switch profiles from the chat header. Remove an inactive connection with ×. Profiles share chat, notes and reminders. Switching may send previous context to the new provider.
 
-Usage shows successful requests and estimated token totals per profile and calendar month. The last response time includes generation. Set input and output prices per million tokens in USD to estimate future costs. The optional limit checks estimated input plus a 1,024-token reply allowance before a request. Actual input and output token counts are recorded when reported by the provider. Missing counts are estimated. Estimates use roughly four UTF-8 bytes per token and 1,500 tokens per image. Model pricing, cached inputs, failed requests, reasoning tokens and provider-specific image accounting may differ. Use provider billing controls for a hard spending limit.
+Usage shows successful requests and estimated token totals per profile and calendar month. The last response time includes generation. Set input and output prices per million tokens in USD to estimate future costs. The optional limit checks estimated input plus a 1,024-token reply allowance before a request. Actual input and output token counts are recorded when reported by the provider. Missing counts are estimated. Estimates use a local word and script heuristic with 1,500 tokens per image. After a normal chat, expand **Estimated prompt breakdown** for the most recent request. This detail is cleared when the model client restarts. Chat history uses the newest complete exchanges that fit within about 800 tokens or 400 during voice calls, subject to the Recent exchanges setting. Older local command responses are omitted. The current message is kept in full. Model pricing, cached inputs, failed requests, reasoning tokens and provider-specific image accounting may differ. Use provider billing controls for a hard spending limit.
 
 ## Character and voice
 
@@ -114,6 +128,10 @@ Both characters blink, breathe and react to the reply, with distinct expressions
 - **Interrupt by speaking** · In a hands-free call, opt in to microphone monitoring during replies. Use headphones. The WebView asks for microphone access and checks echo cancellation. Say “Hey” and wait for Listening before your question. The trigger sound is discarded and may clip the first word. Pause or end the call to turn monitoring off. The Interrupt button remains available without monitoring.
 
 In **Settings → Voice**, select a microphone, test its signal, set spoken language and preview a voice. Adjust speech sensitivity, the noise gate and the hands-free pause. Whisper defaults to Small. You can download another model ahead of time and check its disk usage. Each new model needs a connection to download once. Live captions use recent speech and can change during final transcription. Recordings are processed locally in memory. Transcripts go to your configured chat provider and become part of chat history. For local conversations with Ollama, choose an installed voice or turn voice output off after downloading the models.
+
+## Daily chat test
+
+With an up-to-date Windows build in `release/win-unpacked`, run `npm.cmd run vite:build` and `npm.cmd run test:daily` from `desktop`. The test opens the production interface in headless Edge on localhost port 5174. It starts the packaged backend with a temporary Local Only profile and uses the real clock and database. It checks the visible answers, follows a timer through pause, resume, cancellation and a separate expiry, then reloads the chat and checks the history, reminder and saved note. It needs no API key. Native window controls, speech and model responses are outside this check.
 
 ## Data and keys
 
@@ -151,7 +169,7 @@ From `desktop`, run the following to type-check, build and verify a portable arc
 
 ~~~powershell
 npm run build
-python -m zipfile -e ../release/Salieri-AI-0.6.0-windows-x64.zip src-tauri/target/verify
+python -m zipfile -e ../release/Salieri-AI-0.6.1-windows-x64.zip src-tauri/target/verify
 ../backend/.venv/Scripts/python.exe scripts/smoke_windows.py src-tauri/target/verify
 ~~~
 

@@ -32,8 +32,8 @@ function Garden() {
   </svg>;
 }
 
-export function PetPanel({companion,character,motionMode}:{
-  companion:ReturnType<typeof usePet>; character:'male'|'female'; motionMode?:'full'|'calm'|'still';
+export function PetPanel({name,companion,character,motionMode}:{
+  name:string; companion:ReturnType<typeof usePet>; character:'male'|'female'; motionMode?:'full'|'calm'|'still';
 }) {
   const {pet, reaction, line, unsaved, dispatch, setOpen} = companion;
   const [tab,setTab] = useState<typeof tabs[number]>('Feed');
@@ -49,7 +49,7 @@ export function PetPanel({companion,character,motionMode}:{
   },[]);
   const favorite = character==='male'?'coffee':'tea';
   const wearing = Object.values(pet.outfit);
-  const message = unsaved ? 'Storage unavailable. Changes will last until you quit.' : line || hints[tab];
+  const message = unsaved ? 'Storage unavailable. Changes will last until you quit.' : line || hints[tab].replace('Salieri',()=>name);
   return <dialog ref={dialog} className="pet-panel" aria-label="Companion" onCancel={()=>setOpen(false)}>
     <header data-tauri-drag-region>
       <PetIcon name="paw" size={26}/><strong data-tauri-drag-region>Companion</strong>
@@ -58,8 +58,8 @@ export function PetPanel({companion,character,motionMode}:{
     </header>
     <div className="pet-stage" ref={stage} data-drag={!!drag}>
       <Garden/>
-      <div className="pet-caption"><b>Salieri</b><span>Level {level(pet)}</span></div>
-      <button aria-label="Pat Salieri" onClick={()=>dispatch({type:'play',activity:'pat'})}>
+      <div className="pet-caption"><b title={name}>{name}</b><span>Level {level(pet)}</span></div>
+      <button aria-label={'Pat '+name} onClick={()=>dispatch({type:'play',activity:'pat'})}>
         <Mascot size="call" character={character} emotion="neutral" isSpeaking={false}
           motionMode={motionMode} outfit={pet.outfit} reaction={reaction}/>
       </button>

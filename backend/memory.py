@@ -22,6 +22,19 @@ except ImportError as exc:
     logger.warning("sentence-transformers unavailable, semantic search disabled: %s", exc)
 
 
+# A shared filler word alone should never bring a saved note into chat.
+_FILLERS = frozenset((
+    "the and for with that this about what what's how are was were can could would "
+    "you your from have has did does please tell just "
+    "yang dan apa dari aku saya kamu dengan untuk bisa itu ini ada"
+).split())
+
+
+def _keywords(text):
+    return {word for word in re.findall(r"[^\W_]+(?:'[^\W_]+)*", text.casefold())
+            if len(word) >= (3 if word.isascii() else 2) and word not in _FILLERS}
+
+
 # ---------------------------------------------------------------------------
 # Lightweight fact extraction — offline, zero-dependency regex patterns.
 # Each entry: (pattern, category, profile_key or None).
@@ -325,16 +338,13 @@ class MemoryStore:
                 return results
 
         # Keyword fallback: score each fact by overlapping significant words.
-        query_words = {
-            w for w in re.findall(r"[a-z0-9']+", query.lower())
-            if len(w) > 2
-        }
+        query_words = _keywords(query)
         if not query_words:
             return results
 
         scored = []
         for _id, content, category, importance, _emb in all_memories:
-            mem_words = set(re.findall(r"[a-z0-9']+", content.lower()))
+            mem_words = _keywords(content)
             overlap = len(query_words & mem_words)
             if overlap == 0:
                 continue
@@ -397,6 +407,17 @@ class MemoryStore:
             (key, value),
         )
         self.conn.commit()
+
+    def prompt_history(self, count, voice=False, followup=""):
+        from context_budget import select_history
+        rows = self.conn.execute(
+            "SELECT user_message, salieri_response, source FROM conversations "
+            "WHERE thread_id=? ORDER BY id DESC LIMIT ?",
+            (self.active_thread, max(0, min(50, count))),
+        )
+        linked = re.search(r"\b(it|them|both|those|these|that|earlier|above|just|this|they|latter|former|"
+                           r"tadi|itu|keduanya|tersebut|barusan)\b", followup, re.I)
+        return select_history(rows, voice, bool(linked))
 
     def get_recent_context(self, count: int = 10) -> list[dict]:
         """Get recent conversation context for the prompt."""

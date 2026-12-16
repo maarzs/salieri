@@ -61,21 +61,15 @@ class Presence:
 
     def cue(self, character):
         _, _, last, late_days = self._state(character)
-        hour = datetime.now().hour
+        now = datetime.now().astimezone()
+        hour = now.hour
         period = "late night" if hour >= 23 or hour < 5 else "morning" if hour < 12 else "afternoon" if hour < 18 else "evening"
-        notes = [f"It is {period} locally."]
+        notes = [period, self.familiarity(character)]
         mood = self.mood(character)
-        stage = self.familiarity(character)
-        if stage == "familiar":
-            notes.append("You have worked together over several days. Use a comfortable, direct tone and skip introductions.")
-        elif stage == "returning":
-            notes.append("This is a returning user. Acknowledge known preferences only when relevant.")
         if mood != "neutral":
-            notes.append(f"Your last conversation left a {mood} tone. Follow the user's mood now.")
+            notes.append("last mood " + mood)
         if last and time.time() - last > 48*3600:
-            notes.append("It has been a few days. A simple welcome back is enough. Never imply guilt.")
-        if period == "late night" and late_days >= 2:
-            notes.append("You have talked late several times. If appropriate, gently offer a stopping point.")
-        if last and time.time() - last > 4*3600:
-            notes.append("If relevant, follow up on unfinished plans or good news in the actual conversation history.")
-        return " ".join(notes) + " Keep this context implicit. Do not invent memories."
+            notes.append("away a few days, welcome gently")
+        elif period == "late night" and late_days >= 2:
+            notes.append("offer rest if helpful")
+        return f"Device clock: {now:%a %Y-%m-%d %H:%M %z}. " + ", ".join(notes) + ". Never invent memories."

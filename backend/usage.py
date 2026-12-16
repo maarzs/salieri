@@ -1,7 +1,7 @@
 """Per-profile monthly estimates. Store aggregates only, never prompt text."""
 from datetime import datetime
 from functools import wraps
-import json
+from token_estimate import tokens
 import time
 from contextvars import ContextVar
 
@@ -19,22 +19,9 @@ def record_usage(packet):
         _reported.set(pair)
 
 
-def tokens(data):
-    if not data:
-        return 0
-    if isinstance(data, (tuple, list)):
-        return sum(tokens(item) for item in data)
-    if isinstance(data, dict):
-        # Image billing depends on model and resolution. Never count base64
-        # characters as prompt text. Charge a flat, explicitly approximate value.
-        return sum(1500 if key in ("images", "image_url") else tokens(value)
-                   for key, value in data.items()) + 4
-    raw = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)
-    return (len(raw.encode("utf-8")) + 3) // 4
-
-
 class Meter:
     def __init__(self, conn, config):
+        self.last = None
         self.db = conn
         self.profile = config["profile_name"]
         self.prices = [float(config[key]) if config["provider"] == "openai" else 0
@@ -51,8 +38,9 @@ class Meter:
         month = datetime.now().strftime("%Y-%m")
         row = self.db.execute("SELECT prompt,completion,cost,requests,latency,reported FROM monthly_usage "
                               "WHERE profile=? AND month=?", (self.profile, month)).fetchone()
-        return dict(zip(("month", "input", "output", "cost", "requests", "latency", "reported"),
-                        [month, *(row or (0, 0, 0, 0, None, 0))]))
+        values = row or (0, 0, 0, 0, None, 0)
+        fields = ("input", "output", "cost", "requests", "latency", "reported")
+        return {"month": month, "last": self.last, **dict(zip(fields, values))}
 
     def cost(self, prompt, output):
         return (prompt*self.prices[0] + output*self.prices[1]) / 1_000_000
@@ -71,6 +59,7 @@ class Meter:
         elapsed = round(1000 * (time.monotonic() - start))
         counts = _reported.get()
         count, output = counts or (count, tokens(result))
+        self.last = dict(input=count, output=output, reported=counts is not None)
         self.db.execute("""INSERT INTO monthly_usage VALUES(?,?,?,?,?,1,?,?)
             ON CONFLICT(profile,month) DO UPDATE SET prompt=prompt+excluded.prompt,
             completion=completion+excluded.completion, cost=cost+excluded.cost,

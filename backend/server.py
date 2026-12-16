@@ -64,6 +64,9 @@ import websockets
 from websockets.asyncio.server import serve
 
 from usage import Meter
+from context_budget import select_memories
+from cards import validate_card
+from token_estimate import text_tokens, tokens
 from presence import Presence
 from llm import LLMEngine
 from memory import MemoryStore
@@ -81,6 +84,7 @@ from proactive import ProactiveEngine
 from tools.base import ToolRegistry
 from tools.reminders import ReminderStore, parse_time, reminder_scheduler
 from tools.local_commands import dispatch
+from tools.proposals import planning_kind, suggest
 from tools.reminder_tools import SetReminderTool, ListRemindersTool, CancelReminderTool
 
 logging.basicConfig(level=logging.INFO)
@@ -232,7 +236,8 @@ class SalieriBackend:
             await self.handle_message(websocket, data)
 
     def public_settings(self):
-        return {**self.settings.public(), "usage": self.llm.meter.public()}
+        return {**self.settings.public(), "usage": self.llm.meter.public(),
+                "builtin_cards": PersonalityEngine.defaults()}
 
     async def handle_memories(self, websocket, data):
         kind = data["type"]
@@ -245,7 +250,7 @@ class SalieriBackend:
                 self._apply_user_settings()
             elif kind == "suggest_memory":
                 config = self.settings.effective()
-                context = self.memory.get_recent_context(min(5, int(config["context_turns"])))
+                context = self.memory.prompt_history(min(5, int(config["context_turns"])))
                 if not context:
                     raise ValueError("Chat first and enable recent conversation context.")
                 config["model"] = config["memory_model"] or config["model"]
@@ -295,6 +300,20 @@ class SalieriBackend:
             self.focus_mode = data.get("active") is True
         elif msg_type == "desktop_quiet":
             self.desktop_quiet = self.settings.get("desktop_awareness") and data.get("quiet") is True
+        elif msg_type == "preview_card":
+            reply = {"type": "card_preview", "request": data.get("request")}
+            try:
+                card = validate_card(data.get("card"))
+                preview = PersonalityEngine()
+                preview.apply_settings({"card_library": {"active": 0, "cards": [card]},
+                                        "response_length": data.get("length"),
+                                        "personality_style": str(data.get("style") or "")[:8000]})
+                reply.update(prompt=preview.system_prompt, voice=preview.voice_prompt,
+                             chat_tokens=text_tokens(preview.system_prompt),
+                             voice_tokens=text_tokens(preview.voice_prompt))
+            except ValueError as exc:
+                reply["error"] = str(exc)
+            await self.send_json(websocket, reply)
         elif msg_type == "get_usage":
             await self.send_json(websocket, {"type": "usage", "usage": self.llm.meter.public()})
         elif msg_type == "chat":
@@ -388,7 +407,7 @@ class SalieriBackend:
                 "type": "handshake_ack",
                 "protocol_version": self.protocol_version,
                 "heartbeat_interval": self.heartbeat_interval,
-                "server_version": "0.6.0",
+                "server_version": "0.6.1",
             }
             msg_id = data.get("id")
             if msg_id is not None:
@@ -425,6 +444,8 @@ class SalieriBackend:
                 if not raw_image.startswith(b"\xff\xd8\xff") or not raw_image.endswith(b"\xff\xd9"):
                     raise ValueError("Cannot read this image.")
             await self.events.emit(Event(type="user.chat", data={"content": content}, source="user"))
+            if image:
+                self.reminders.pending = None
             local = None if image else dispatch(content, self.reminders, self.memory)
             if local:
                 if local.event:
@@ -468,27 +489,24 @@ class SalieriBackend:
                 logger.warning(f"Fact extraction failed (non-critical): {fact_err}")
 
             # Retrieve relevant memories, recent context, and compressed history
-            memories = self.memory.search(content, limit=5)
-            recent_context = self.memory.get_recent_context(count=int(self.settings.get("context_turns")))
-            summarized_context = self.memory.get_summarized_context(limit=5)
-            profile = self.memory.profile_summary()
+            memories, profile, summarized_context = select_memories(
+                self.memory.search(content, limit=5), self.memory.profile_summary(),
+                self.memory.get_summarized_context(limit=5))
+            recent_context = self.memory.prompt_history(
+                int(self.settings.get("context_turns")), self.active_voice_call, content)
 
             # Build the message array with personality, memory, and context
             messages = self.personality.build_messages(
-                content, memories, recent_context, user_profile=profile
+                content, memories, recent_context, user_profile=profile, voice=self.active_voice_call
             )
 
             character = self.settings.get("mascot_character")
+            memory_end = len(messages[0]["content"])
             messages[0]["content"] += "\n" + self.presence.cue(character)
-            notes = self.memory.conn.execute(
-                "SELECT content FROM memories WHERE category='note' ORDER BY id DESC LIMIT 5").fetchall()
-            if notes:
-                messages[0]["content"] += "\nUser-saved notes (background only): " + json.dumps([n[0] for n in notes])
             if self.active_voice_call:
                 messages.insert(1, {
                     "role": "system",
-                    "content": "This is a spoken conversation. Reply naturally in one or two short "
-                               "sentences unless asked for detail. Avoid Markdown, lists and stage directions.",
+                    "content": "In spoken conversation use one or two short sentences. No Markdown or stage directions.",
                 })
 
             # Inject compressed long-term context
@@ -511,43 +529,41 @@ class SalieriBackend:
                         {"type": "image_url", "image_url": {"url": image}},
                     ]
 
-            # Allow the model to interpret more complex reminder phrasing.
-            # Never send ordinary conversation, negations, or images to a
-            # tool-capable request. Report the actual tool output directly.
             response_text = ""
-            request = content.strip().lower()
-            may_schedule = not image and request.startswith((
-                "please remind", "remind me", "can you remind", "could you remind",
-                "set a reminder", "schedule a reminder", "ingatkan ",
-            ))
-            if may_schedule:
+            planning = None if image else planning_kind(content)
+            if planning:
+                thread = self.memory.active_thread
                 try:
-                    plan = await self.llm.chat_with_tools(messages, self.tool_registry.schemas())
+                    draft, response_text = await suggest(self.llm, content, planning, self.tool_registry)
                 except Exception:
-                    plan = {}
-                calls = plan.get("tool_calls") or []
-                if len(calls) == 1 and calls[0]["name"] == "set_reminder":
-                    await self.state_manager.transition(AgentState.WORKING)
-                    actual = await self.tool_registry.execute("set_reminder", calls[0]["arguments"])
-                    if actual.success:
-                        await self.send_json(websocket, {"type":"reminder_set", **actual.data})
-                    response_text = actual.output
-                else:
-                    response_text = "I didn’t set a reminder. Try “remind me in 10 minutes to stretch”."
+                    draft = None
+                    response_text = "I couldn't interpret that request. Nothing changed. Try describing one item at a time."
+                if draft and thread == self.memory.active_thread:
+                    self.reminders.pending = time.monotonic() + 120, draft
+                speech.feed(response_text)
                 await self.send_json(websocket, {"type":"chat_stream", "content":response_text,
                                                  "streamId":"current"})
             else:
                 messages[0]["content"] += (
-                    "\nThis is a conversation only. You cannot run actions from this reply. "
-                    "Never say you started, scheduled, or cancelled anything. "
-                    "For local commands suggest /help."
+                    "\nBuilt-in commands handle time, timers, reminders, tasks and notes (/help). "
+                    "This reply cannot perform actions. Never claim you ran, scheduled or cancelled one."
                 )
+                meter = getattr(self.llm, "meter", None)
+                if meter:
+                    before_usage = meter.last
+                    persona = self.personality.voice_prompt if self.active_voice_call else self.personality.system_prompt
+                    profile_cost = text_tokens(messages[0]["content"][len(persona):memory_end])
+                    parts = dict(character=text_tokens(persona), history=tokens(recent_context),
+                                 memory=profile_cost + tokens(summarized_context), message=tokens(messages[-1]))
+                    parts["other"] = max(0, tokens(messages) - sum(parts.values()))
                 async for chunk in self.llm.chat_stream(messages):
                     response_text += chunk
                     speech.feed(response_text)
                     await self.send_json(websocket, {
                         "type": "chat_stream", "content": chunk, "streamId": "current",
                     })
+                if meter and meter.last and meter.last is not before_usage:
+                    meter.last["parts"] = parts
             await self.send_json(websocket, {"type": "stream_end"})
 
             if not response_text.strip():
@@ -560,7 +576,7 @@ class SalieriBackend:
             # Send final response with emotion
             await self.send_json(websocket, {
                 "type": "chat_response",
-                "content": response_text, "source": "assisted" if may_schedule else "ai",
+                "content": response_text, "source": "assisted" if planning else "ai",
                 "emotion": emotion,
                 "mood": self.presence.mood(character),
                 "usage": getattr(self.llm, "meter", None) and self.llm.meter.public(),
@@ -570,7 +586,7 @@ class SalieriBackend:
 
             # Store conversation in memory
             self.memory.store_conversation(("▧ Image shared\n" if image else "") + content,
-                                           response_text, emotion=emotion, source="assisted" if may_schedule else "ai")
+                                           response_text, emotion=emotion, source="assisted" if planning else "ai")
 
             # Audio may already be playing. A single marker closes the
             # synthesis queue; the client waits for its own playback to end.
@@ -922,7 +938,9 @@ async def handler(websocket):
             line = backend.presence.greeting(variant, backend.memory.get_user_profile().get("name", "")) if "just opened" in prompt else (
                 "A short break would improve efficiency." if variant == "male" else "Your shoulders could use a stretch. Mine too.")
             task = next_task(backend.reminders) if "just opened" in prompt else ""
-            if task:
+            if backend.personality.card and "just opened" in prompt:
+                line = backend.personality.get_greeting()[:260]
+            elif task:
                 line = f"Welcome back. Still on your list: {task[:90]}. Want to start there?"
             await backend.send_json(websocket, {"type": "companion_line", "content": line})
 

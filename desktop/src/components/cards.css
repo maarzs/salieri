@@ -1,0 +1,17 @@
+.card-library, .card-fields { display:grid; gap:11px; min-width:0; grid-template-columns:minmax(0,1fr); }
+.card-library .settings-field { min-width:0; font-size:13px; }
+.card-library .settings-field__input { width:100%; min-width:0; }
+.card-library details { background:var(--lift); padding:9px 11px; border-radius:10px; }
+.card-library summary { font-weight:600; color:var(--mint); cursor:pointer; }
+.card-library details label { margin-top:10px; }
+.card-controls { display:flex; flex-wrap:wrap; gap:6px; }
+.card-controls button { flex:auto; padding:7px; background:var(--lift); color:var(--mint); font-weight:600; font-size:12px; }
+.card-controls button:first-child { border:1px solid var(--line); }
+.card-library [role=alert] { color:var(--danger); overflow-wrap:anywhere; }
+.card-preview { border:1px solid var(--line); padding:10px; border-radius:10px; font-size:12px; }
+.card-preview p { color:var(--mint); }
+.card-preview pre { font:inherit; margin:8px 0; user-select:text; white-space:pre-wrap; overflow-wrap:anywhere; }
+.card-library input[type=range] { padding:0; }
+.companion-open span { max-width:92px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.pet-caption b { max-width:80px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.welcome .card-greeting { font-size:18px; white-space:pre-wrap; overflow-wrap:anywhere; max-height:150px; overflow:auto; }

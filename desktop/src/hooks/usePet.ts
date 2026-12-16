@@ -1,3 +1,4 @@
+import { renderLine, type Card } from '../utils/cards';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { act, restorePet, type Action, type Activity } from '../utils/pet';
 import type { Board } from '../components/Organizer';
@@ -5,7 +6,7 @@ import type { Board } from '../components/Organizer';
 const key = 'salieri.pet.v1';
 export type Reaction = { activity: Activity; start: number; idle?: boolean };
 
-export function usePet(male: boolean, board: Board | null | undefined, allowIdle: boolean) {
+export function usePet(male: boolean, board: Board | null | undefined, allowIdle: boolean, card?:Card) {
   const [open, setOpen] = useState(false);
   const [pet, setPet] = useState(() => {
     try { return restorePet(localStorage.getItem(key), Date.now()); }
@@ -17,6 +18,11 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
   const current = useRef(pet);
   const dispatch = useCallback((action: Action) => {
     const result = act(current.current, action, Date.now(), male);
+    if (card && result.activity) {
+      const moment = action.type==='feed' ? 'feed' : result.activity==='pat' || result.activity==='poke' ? result.activity : 'play';
+      const lines=card.reactions[moment];
+      if(lines.length) result.message=renderLine(lines[Math.floor(Math.random()*lines.length)],card.name);
+    }
     current.current = result.pet;
     setPet(result.pet);
     if (action.type !== 'tick' && action.type !== 'reward') {
@@ -24,7 +30,7 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
       setReaction(result.activity ? {activity:result.activity, start:performance.now()} : undefined);
     }
     return result.message;
-  }, [male]);
+  }, [male,card]);
 
   useEffect(() => {
     try { localStorage.setItem(key, JSON.stringify(pet)); setUnsaved(false); }

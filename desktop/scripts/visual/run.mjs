@@ -157,6 +157,39 @@ async function testPetMotion(){
 
 async function scenes(){
   await testPetMotion();
+  const cards=await open('empty');
+  await chat(cards);
+  await button(cards,'Settings');
+  await button(cards,'Character');
+  await button(cards,'New card');
+  await cards.locator('#name').fill('Juniper');
+  await cards.locator('#personality').fill('A gentle stargazer. Explain hard things with everyday examples.');
+  await cards.locator('#first_mes').fill('I’m {{char}}. What are you curious about today?');
+  await cards.locator('.settings-form').evaluate(el=>el.scrollTop=el.querySelector('.card-library').getBoundingClientRect().top-el.getBoundingClientRect().top+el.scrollTop-8);
+  await snap(cards,'card-editor');
+  await cards.getByText('Alternate greetings and reactions',{exact:true}).click();
+  await cards.locator('#reaction-pat').fill('Thanks from {{char}}!');
+  await cards.getByText('Alternate greetings and reactions',{exact:true}).click();
+  const download=cards.waitForEvent('download');
+  await button(cards,'Export PNG');
+  const png=await download;
+  const file=await png.path();
+  assert.ok(file);
+  await cards.locator('input[aria-label="Import character file"]').setInputFiles({
+    name:'roundtrip.png',mimeType:'image/png',buffer:fs.readFileSync(file)
+  });
+  await cards.locator('select[aria-label="Character card"] option').nth(2).waitFor({state:'attached'});
+  assert.equal(await cards.locator('#name').inputValue(),'Juniper');
+  await button(cards,'Save');
+  await cards.getByText('Settings saved',{exact:true}).first().waitFor();
+  await button(cards,'Close settings');
+  await cards.getByText('I’m Juniper. What are you curious about today?',{exact:true}).waitFor();
+  await snap(cards,'card-welcome');
+  await button(cards,'Open companion');
+  await button(cards,'Pat Juniper');
+  await cards.getByText('Thanks from Juniper!',{exact:true}).waitFor();
+  await snap(cards,'card-reaction');
+  await cards.close();
   for(const character of ['female','male']){
     const page=await open('character='+character);
     await page.mouse.move(2,2);

@@ -18,6 +18,9 @@ async def mock_api(request):
     payload = await request.json()
     assert payload["model"] == "local-test"
     if payload.get("stream"):
+        if payload["messages"][-1]["content"] == "Hello":
+            assert "Juniper" in payload["messages"][0]["content"]
+            assert "never send" not in json.dumps(payload)
         user = payload["messages"][-1]["content"]
         if isinstance(user, list):
             assert user[0]["text"] == "Describe" and user[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
@@ -88,10 +91,20 @@ print("PASS: packaged voice imports and silence detection")
         assert not (await exchange("get_settings", "settings"))["settings"]["api_key_set"]
         saved = await exchange("update_settings", "settings", settings=patch)
         assert voice.items() <= saved["settings"].items()
+        default = saved["settings"]["builtin_cards"]["female"]
+        custom = dict(default, name="Juniper", personality="Warm and curious.", creator_notes="never send")
+        preview = await exchange("preview_card","card_preview",card=custom)
+        assert preview["chat_tokens"] <= 165 and "never send" not in preview["prompt"]
+        activated = await exchange("update_settings","settings",settings={"card_library":{"active":0,"cards":[custom]}})
+        assert activated["settings"]["card_library"]["cards"][0]["name"] == "Juniper"
+        print("PASS: local character preview and card activation")
         assert saved["saved"] and saved["settings"]["api_key_set"]
         config = (Path(profile) / "Salieri/settings.json").read_text()
         assert "test-only-1234" not in config and "api_key_dpapi" in config
         assert (await exchange("chat", "chat_response", content="Hello"))["content"] == "OK"
+        usage = (await exchange("get_usage", "usage"))["usage"]["last"]
+        assert usage["reported"] and 0 < usage["parts"]["character"] <= 165
+        assert usage["parts"]["history"] == 0
         assert (await exchange("load_history", "history"))["history"][0]["user_message"] == "Hello"
         await exchange("update_settings", "settings", settings=dict(profile_name="Device", provider="ollama",
                        api_key=None, base_url="", model="local", tts_engine="local", theme="paper"))
