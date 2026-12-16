@@ -41,8 +41,6 @@ Right-click Salieri to open **Companion**. Drag a treat over, try on cat ears or
 
 Press **Ctrl+K** for quick actions, start a focus session from a task, or check off a daily routine. Open **Planner → Week** to see your last seven days. Type **/today** for a local briefing. **Local Only** pauses chat providers, online speech and new model downloads.
 
-Upgrading from 0.6.0 or earlier? Quit Salieri from the tray and back up `%APPDATA%\Salieri` before opening the [new Windows build](https://github.com/maarzs/salieri/releases/tag/v0.6.1). Both versions share the same profile.
-
 ## Meet Salieri
 
 Drag Salieri to the corner of your screen. Hover to type a one-line question, click to open the full conversation, or press **Alt + Shift + S** to hide the character until you need it again.
