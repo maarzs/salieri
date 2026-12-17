@@ -6,7 +6,7 @@ import pytest
 from conftest import FakeLLM, FakeWebSocket
 from tools.local_commands import dispatch
 from tools.organizer import tasks, notes
-from tools.proposals import planning_kind, read_draft
+from tools.proposals import Draft, planning_kind, read_draft
 from tools.reminders import ReminderStore
 
 
@@ -73,6 +73,73 @@ def test_bilingual(ask, store):
     assert store.list_reminders()[0]["message"] == "minum"
     ask("catat bahwa kopi habis")
     assert "kopi habis" in ask("ada catatan soal kopi?")
+
+
+def test_adjust_remaining_time_without_restarting(ask, store):
+    ask("timer 5 minutes named Tea")
+    ask("timer 10 minutes named Coffee")
+    tea, coffee = store.list_reminders()
+    assert "Coffee" in ask("Actually, make it a minute and a half instead")
+    current, old = store.list_reminders()
+    assert old == tea and current["id"] == coffee["id"]
+    assert current["fire_at"] == pytest.approx(time.time()+90, abs=2)
+    ask("pause it")
+    assert "still paused" in ask("change it to 45 seconds")
+    ask("add another 15 seconds")
+    updated = next(row for row in store.list_reminders() if row["id"] == coffee["id"])
+    assert updated["paused"] == 60
+    ask("resume it")
+    assert "Coffee" in ask("how much longer?")
+    assert store.list_reminders()[0]["fire_at"] == pytest.approx(time.time()+60, abs=2)
+
+
+@pytest.mark.parametrize("text", ["don't change it to 5 minutes", "what if we make it 10 seconds?",
+                                  "make it 5 minutes if you can", "make it zero seconds", "wait 10 seconds", "10 seconds"])
+def test_no_implicit_timer_change(text, ask, store, memory_store):
+    ask("timer 1 minute")
+    before = store.list_reminders()
+    dispatch(text, store, memory_store)
+    assert store.list_reminders() == before
+
+
+def test_rename_ambiguous_tasks_preserves_order_and_case(ask, store):
+    ask("add task pack for tomorrow")
+    ask("add task shop for today")
+    ask("show my tasks")
+    assert "Which task" in ask("rename it to Buy Milk")
+    assert [t["title"] for t in tasks(store)] == ["shop", "pack"]
+    ask("the second one")
+    assert tasks(store)[1]["title"] == "Buy Milk"
+    assert tasks(store)[1]["day"] == (date.today()+timedelta(days=1)).isoformat()
+    ask("mark it done")
+    ask("change the title to Buy Tea")
+    assert tasks(store)[1]["done"] and tasks(store)[1]["title"] == "Buy Tea"
+    ask("show my tasks")
+    ask("rename the first task to Walk Milo")
+    assert tasks(store)[0]["title"] == "Walk Milo"
+
+
+def test_rename_note_and_reminder(ask, store, memory_store):
+    ask("note use the blue cover")
+    ask("rename that note to Use the Red Cover")
+    note, = notes(memory_store)
+    assert note["content"] == "Use the Red Cover"
+    ask("remind me to call Sam in 10 minutes")
+    previous, = store.list_reminders()
+    ask("rename it to Call Sarah")
+    assert store.list_reminders() == [{**previous, "message":"Call Sarah"}]
+    ask("change that reminder to tomorrow")
+    assert store.list_reminders()[0]["message"] == "Call Sarah"
+
+
+def test_rename_requires_matching_reference(ask, store, memory_store):
+    ask("add task Pack")
+    dispatch("rename that reminder to Check in", store, memory_store)
+    ask("show my tasks")
+    dispatch("rename the first reminder to Check in", store, memory_store)
+    ask("show my tasks")
+    dispatch("don't rename it to Check in", store, memory_store)
+    assert tasks(store)[0]["title"] == "Pack"
 
 
 @pytest.mark.parametrize("text", ["If I said set a timer for 20 minutes, what would happen?",
@@ -145,7 +212,6 @@ def test_save_last_reply_as_data(ask, store, memory_store):
 
 
 def test_draft_edit_and_expiry(store, ask, memory_store):
-    from tools.proposals import Draft
     store.pending = time.monotonic()+120, Draft("task", "Get milk", date.today().isoformat())
     ask("actually make it tomorrow instead")
     assert not tasks(store)
@@ -154,3 +220,63 @@ def test_draft_edit_and_expiry(store, ask, memory_store):
     store.pending = time.monotonic()-1, Draft("task", "Should not save", date.today().isoformat())
     assert dispatch("yes", store, memory_store) is None
     assert len(tasks(store)) == 1
+
+
+def test_correct_missing_times(store, ask):
+    ask("remind me to Call Sam")
+    ask("Actually, make it in half an hour instead")
+    reminder, = store.list_reminders()
+    assert reminder["message"] == "Call Sam"
+    assert reminder["fire_at"] == pytest.approx(time.time()+1800, abs=2)
+    ask("start a timer")
+    ask("actually, five minutes instead")
+    timer, = [row for row in store.list_reminders() if row["kind"] == "timer"]
+    assert timer["fire_at"] == pytest.approx(time.time()+300, abs=2)
+
+
+@pytest.mark.parametrize("prompt", ["take a note", "add a task", "remind me"])
+def test_change_request_mid_prompt(ask, prompt, store, memory_store):
+    ask(prompt)
+    ask("actually, start a timer for 10 seconds instead")
+    timer, = store.list_reminders()
+    assert timer["kind"] == "timer"
+    ask(prompt)
+    ask("No, thanks.")
+    assert store.pending is None
+    assert not tasks(store) and not notes(memory_store)
+
+
+def test_keep_literal_note_wording(ask, memory_store):
+    ask("take a note")
+    ask("Use the blue cover instead")
+    assert notes(memory_store)[0]["content"] == "Use the blue cover instead"
+
+
+def test_decline_selection(ask, store, memory_store):
+    ask("add task Buy milk")
+    ask("add task Get tea")
+    ask("show my tasks")
+    ask("mark it done")
+    ask("actually, never mind")
+    assert store.pending is None
+    assert dispatch("the second one", store, memory_store) is None
+    assert not any(row["done"] for row in tasks(store))
+
+
+@pytest.mark.parametrize("kind,when", [("timer", "30"), ("reminder", "in 30 seconds")])
+def test_revise_before_confirming(kind, when, store, ask):
+    store.pending = time.monotonic()+120, Draft(kind, "Tea", when)
+    ask("Actually, make it five minutes instead")
+    ask("call it Green Tea")
+    assert not store.list_reminders()
+    ask("yes")
+    item, = store.list_reminders()
+    assert item["kind"] == kind and "Green Tea" in item["message"]
+    assert item["fire_at"] == pytest.approx(time.time()+300, abs=2)
+
+
+def test_abandon_wrong_draft(ask, store, memory_store):
+    store.pending = time.monotonic()+120, Draft("note", "Wrong note", "")
+    ask("Actually, forget it")
+    assert dispatch("yes", store, memory_store) is None
+    assert not notes(memory_store)

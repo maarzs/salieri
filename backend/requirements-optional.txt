@@ -8,6 +8,9 @@
 
 -r requirements.txt
 
+# Offline character voices. Also run python scripts/prepare_speech.py.
+supertonic==1.3.1
+
 # Local speech-to-text (offline, no API cost)
 faster-whisper>=1.0.0,<2.0.0
 

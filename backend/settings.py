@@ -32,7 +32,7 @@ _FIELDS = {
     "api_key": "OPENAI_API_KEY",
     "ollama_host": "OLLAMA_HOST",
     "tts_enabled": "SALIERI_TTS_ENABLED",
-    "tts_voice": "SALIERI_TTS_VOICE",
+    "tts_language": "SALIERI_TTS_LANGUAGE",
     "tts_rate": "SALIERI_TTS_RATE",
     "personality_name": "SALIERI_PERSONALITY_NAME",
     "personality_style": "SALIERI_PERSONALITY_STYLE",
@@ -48,8 +48,8 @@ _DEFAULTS = {
     "api_key": "",
     "ollama_host": "http://localhost:11434",
     "tts_enabled": True,
-    "tts_voice": "en-US-AriaNeural",
-    "tts_rate": "+10%",
+    "tts_language": "en",
+    "tts_rate": "-5%",
     "personality_name": "",
     "personality_style": "",
     "response_length": "normal",
@@ -63,7 +63,7 @@ _EXTRA = {
     "quiet_start": "", "quiet_end": "", "sleep_until": 0,
     "mic_input": "", "stt_model": "small", "stt_language": "auto",
     "mascot_size": 184, "motion": "full",
-    "theme": "forest", "tts_pitch": "+0Hz", "tts_engine": "edge",
+    "theme": "forest",
     "desktop_awareness": False, "context_turns": 10, "memory_model": "",
     "profile_name": "Default", "monthly_budget": 0.0, "price_input": 0.0, "price_output": 0.0,
 }
@@ -98,7 +98,7 @@ _ENUM_FIELDS = {
 
     "motion": ("full", "calm", "still"),
     "theme": ("forest", "paper", "twilight", "character"),
-    "tts_engine": ("edge", "local"),
+    "tts_language": ("en", "id"),
     "response_length": ("concise", "normal", "detailed"),
     "mascot_character": ("male", "female"),
     "proactivity_level": ("off", "low", "medium", "high"),
@@ -162,6 +162,18 @@ class SettingsStore:
                     except ValueError:
                         logger.warning("Skipping invalid character library")
                         self._data.pop("card_library")
+                # Preserve Indonesian output when retiring the legacy voice IDs.
+                old_voice = self._data.pop("tts_voice", "")
+                if str(old_voice).startswith("id-ID-"):
+                    self._data.setdefault("tts_language", "id")
+                self._data.pop("tts_engine", None)
+                self._data.pop("tts_pitch", None)
+                if "tts_rate" in self._data:
+                    rate = str(self._data["tts_rate"])
+                    if re.fullmatch(r"[+-]?\d{1,3}%", rate):
+                        self._data["tts_rate"] = f"{max(-30, min(75, int(rate[:-1]))):+d}%"
+                    else:
+                        self._data.pop("tts_rate")
                 _unlock(self._data)
                 for profile in self._data.get("_profiles", {}).values():
                     _unlock(profile)
@@ -185,6 +197,8 @@ class SettingsStore:
 
     def get(self, key: str) -> Any:
         """Resolve one key through the precedence chain."""
+        if key == "tts_voice":
+            return "M4" if self.get("mascot_character") == "male" else "F4"
         if key in self._data and self._data[key] not in (None, ""):
             return self._data[key]
 
@@ -203,6 +217,7 @@ class SettingsStore:
     def effective(self) -> dict:
         """All resolved settings, for the LLM/TTS engines."""
         out = {k: self.get(k) for k in _FIELDS}
+        out["tts_voice"] = self.get("tts_voice")
         out["card_library"] = self._data.get("card_library", {"active": -1, "cards": []})
         out["tts_enabled"] = _as_bool(out.get("tts_enabled"), True)
         out["desktop_awareness"] = _as_bool(out["desktop_awareness"], False)
@@ -327,8 +342,9 @@ class SettingsStore:
                     raise ValueError("Enter a non-negative price or limit.")
                 self._data[key] = price
                 continue
-            if key == "tts_pitch" and not re.fullmatch(r"[+-](?:[0-9]|[1-4][0-9]|50)Hz", str(value)):
-                raise ValueError("Pitch must be between -50Hz and +50Hz.")
+            if key == "tts_rate" and value:
+                if not re.fullmatch(r"[+-]?\d{1,3}%", str(value)) or not -30 <= int(str(value)[:-1]) <= 75:
+                    raise ValueError("Speech speed must be between -30% and +75%.")
             if key in ("local_only", "tts_enabled", "desktop_awareness"):
                 self._data[key] = _as_bool(value, _DEFAULTS[key])
                 continue

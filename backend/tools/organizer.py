@@ -76,6 +76,12 @@ def change_timer(store, ident, action, seconds=None):
         if paused is None:
             raise ValueError("This timer is already running.")
         deadline, paused = now + paused, None
+    elif action == "reset_timer":
+        seconds = _seconds({"seconds": seconds})
+        if paused is None:
+            deadline = now + seconds
+        else:
+            paused = seconds
     elif action == "extend":
         seconds = _seconds({"seconds": seconds})
         if paused is None:
@@ -102,7 +108,7 @@ def _apply(data, store, memory):
     if action not in ("add_timer","add_task","add_reminder","note") and (type(ident) is not int or not 0 < ident < 2**63):
         raise ValueError("Choose an item first.")
     db = store.conn
-    if action in ("pause", "resume", "extend"):
+    if action in ("pause", "resume", "extend", "reset_timer"):
         change_timer(store, ident, action, data.get("seconds"))
     elif action == "note":
         memory.change_fact(None, _text(data))
@@ -160,6 +166,10 @@ def organize(data, store, memory):
     try:
         with store.conn:
             completed = _apply(data, store, memory)
+        if data.get("action") == "snooze_alert":
+            result["notice"] = "Reminder snoozed"
+        elif data.get("action") == "dismiss":
+            result["notice"] = "Reminder dismissed"
         if data.get("action") == "add_timer":
             result["created_timer"] = True
         if completed:

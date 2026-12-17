@@ -88,6 +88,7 @@ async def test_dispatch_library_search_and_switch(backend):
     await backend.handle_message(ws, {"type": "chat_library", "action": "create", "request": 10})
     assert ws.sent[-1]["request"] == 10
     assert ws.sent[-1]["active"] == 2
+    assert ws.frames("history")[-1]["thread"] == 2
     await backend.handle_message(ws, {"type": "chat_library", "action": "search", "query": "timer"})
     assert ws.sent[-1]["matches"][0]["thread"] == 1
     await backend.handle_message(ws, {"type": "chat_library", "action": "switch", "thread": 1})

@@ -66,14 +66,14 @@ async function snap(page,name,transparent=false){
     const dialog=document.querySelector('dialog[open]');
     const scope=dialog || document.querySelector('.app-container');
     if(!scope || document.querySelector('.error-boundary')) return ['App did not render'];
-    for(const el of [scope,...scope.querySelectorAll('button,select,input,nav,.messages-container,.settings-footer,.composer,.companion-strip,.message,.fw-chart,.routine-item,.settings-section')]){
+    for(const el of [scope,...scope.querySelectorAll('button,select,input,nav,.messages-container,.settings-footer,.composer,.composer-box,.composer-footer,.message,.fw-chart,.routine-item,.settings-section')]){
       if(!el.getClientRects().length || getComputedStyle(el).visibility==='hidden' || el.closest('.quick-reply[data-visible=false]'))continue;
       const r=el.getBoundingClientRect();
       const label=el.getAttribute('aria-label')||el.className||el.textContent.slice(0,30);
       if(r.left < -1 || r.right>innerWidth+1) result.push(label+' outside window');
       if(el.matches('nav,.composer,.messages-container,.companion-strip,.routine-item,.fw-chart,.settings-section') && el.scrollWidth>el.clientWidth+2)
         result.push(label+' horizontal overflow '+(el.scrollWidth-el.clientWidth)+'px');
-      if(el.matches('.composer,.companion-strip,.settings-footer,.call-hangup') && r.bottom>innerHeight+1) result.push(label+' below window');
+      if(el.matches('.composer,.composer-box,.composer-footer,.settings-footer,.call-hangup') && r.bottom>innerHeight+1) result.push(label+' below window');
     }
     // Bookmarks intentionally sit outside message boxes, inside the transcript.
     for (const el of scope.querySelectorAll('.keep-action')){
@@ -309,9 +309,9 @@ async function scenes(){
     assert.deepEqual((await saved()).outfit,{head:'ears',face:'glasses',pin:'flower'});
     assert.equal((await saved()).stars,15);
     await chat(p);
-    await p.locator('.composer input[type=text]').fill('Have some coffee');
+    await p.locator('.message-editor textarea').fill('Have some coffee');
     await button(p,'Send message');
-    await p.locator('.companion-strip [data-mood=happy]').waitFor();
+    await p.locator('.title-bar [data-mood=happy]').waitFor();
     assert.equal((await saved()).stock.coffee,character==='male'?1:2);
     await button(p,'Open companion');
     await p.locator('.pet-panel[open]').waitFor();

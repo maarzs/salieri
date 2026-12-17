@@ -1,5 +1,9 @@
 import type { Card, Library } from './utils/cards';
+export type FollowUp = { token: string; ttl: number; items: {label: string; reply: string}[] };
+
 export interface Message {
+  alertId?: number;
+  followup?: FollowUp & {expires: number};
   source?: 'ai' | 'local' | 'assisted';
   image?: string;
   failed?: boolean;
@@ -23,6 +27,7 @@ export type AppStatus =
   | 'error';
 
 export interface WSMessage {
+  followup?: FollowUp;
   source?: 'ai' | 'local' | 'assisted';
   failed?: boolean;
   type: string;
@@ -30,7 +35,6 @@ export interface WSMessage {
   emotion?: string;
   streamId?: string;
   audio?: string;
-  local_speech?: { text: string; lang: string; rate: number; pitch: number };
   segment?: boolean;
   memories?: Fact[];
   mood?: string;
@@ -50,7 +54,7 @@ export interface WSMessage {
   history?: HistoryEntry[];
   removed?: number;
   limit?: number;
-  reminder?: { kind?: string; id: number; message: string; time: number };
+  reminder?: { alert_id?: number; kind?: string; id: number; message: string; time: number };
 }
 
 /** One persisted exchange, as returned by the `load_history` endpoint. */
@@ -93,8 +97,7 @@ export interface Settings {
   mic_input: string;
   stt_model: string;
   stt_language: string;
-  tts_pitch: string;
-  tts_engine: 'edge' | 'local';
+  tts_language: 'en' | 'id';
   memory_model: string;
   context_turns: number;
   price_input: number;

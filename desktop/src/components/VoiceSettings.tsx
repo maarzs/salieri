@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { SettingsPatch } from '../types';
-import { playBase64Audio, playLocalSpeech, prepareAudio, stopCurrentAudio } from '../utils/audio';
+import { playBase64Audio, prepareAudio, stopCurrentAudio } from '../utils/audio';
 
 type Send = (message: Record<string, unknown>) => void;
 interface Notice {
@@ -14,7 +14,6 @@ interface Notice {
   level: number;
   peak: number;
   audio?: string;
-  local_speech?: Parameters<typeof playLocalSpeech>[0];
 }
 
 function useVoiceNotice(handler: (event: Notice) => void) {
@@ -134,7 +133,9 @@ export function InputTools({ send, values, change }: {
   </>;
 }
 
-export function VoicePreview({ send, values }: {send:Send; values:SettingsPatch}) {
+export function VoicePreview({ send, values, character }: {
+  send:Send; values:SettingsPatch; character:'female'|'male';
+}) {
   const [status,setStatus] = useState('');
   const pending = useRef(false);
   useEffect(() => () => {
@@ -149,17 +150,32 @@ export function VoicePreview({ send, values }: {send:Send; values:SettingsPatch}
       onEnd: () => finish(), onError: () => finish('Voice unavailable. Try another voice.')
     };
     if (msg.audio) playBase64Audio(msg.audio, callbacks);
-    else if (msg.local_speech) playLocalSpeech(msg.local_speech, callbacks);
     else finish(msg.error || 'No audio returned.');
   });
+  const preview = (voice: 'F4'|'M4') => {
+    if (pending.current) return;
+    prepareAudio();
+    pending.current = true;
+    setStatus('Preparing voice…');
+    send({type:'voice_tools', action:'preview', tts_voice:voice,
+      tts_rate:values.tts_rate, tts_language:values.tts_language});
+  };
   return <div className="settings-field">
-    <button type="button" className="settings-btn" disabled={pending.current} onClick={()=>{
-      prepareAudio();
-      pending.current = true;
-      setStatus('Preparing voice…');
-      send({type:'voice_tools', action:'preview', tts_engine:values.tts_engine, tts_voice:values.tts_voice,
-        tts_rate:values.tts_rate, tts_pitch:values.tts_pitch});
-    }}>Preview voice</button>
+    <span className="settings-field__hint">Both chibi voices work offline. Preview either voice without changing characters.</span>
+    <div className="character-voices">
+      {(['female','male'] as const).map(gender=>{
+        const female = gender === 'female';
+        const id = female ? 'F4' : 'M4';
+        return <button key={id} type="button" disabled={pending.current}
+          aria-label={'Preview '+gender+' voice'} aria-current={gender===character}
+          onClick={()=>preview(id)}>
+          <strong>{female ? 'Female' : 'Male'} · Chibi</strong>
+          <span>{female ? 'Bright and playful' : 'Soft and earnest'}</span>
+          <span className="voice-sample">▶ Preview{gender===character?' · Active':''}</span>
+        </button>;
+      })}
+    </div>
+    <span className="settings-field__hint">Supertonic 3 · Open RAIL-M license and use restrictions apply. See VOICE.md.</span>
     {status && <span role="status" className="settings-field__hint">{status}</span>}
   </div>;
 }

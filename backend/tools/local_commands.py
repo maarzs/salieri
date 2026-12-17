@@ -1,5 +1,5 @@
 """Deterministic chat and speech commands. Only None delegates to conversation."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 import math
 import re
@@ -105,15 +105,29 @@ def _remember_timer(store, ident):
 
 
 def _timer_followup(cmd, store, memory, ident):
-    extra = re.fullmatch(r"(?:give (?:it|that) (?:another |an extra )?|extend (?:it|that) by |add )(.+?)(?: to it)?", cmd)
+    reply = _correction(cmd).removesuffix(" instead")
+    # A duration replaces time left only with an explicit correction cue.
+    reset = re.fullmatch(r"(?:make (?:it|that)|(?:change|reset|set) (?:it|that) to) (.+)", reply)
+    remaining = duration(reset[1]) if reset else None
+    if not reset and (cmd.endswith(" instead") or re.match(r"^(?:actually|i meant|no,|on second thought)[, ]", cmd)):
+        remaining = duration(reply)
+    extra = re.fullmatch(r"(?:give (?:it|that) (?:another |an extra )?|extend (?:it|that) by |add (?:another |an extra )?)(.+?)(?: to it)?", reply)
     seconds = duration(extra[1]) if extra else None
-    change = re.fullmatch(r"(pause|resume|continue|cancel|stop) (?:it|that|that one)", cmd)
-    if not seconds and not change and cmd not in ("how much longer", "how long left", "how much longer on it",
+    change = re.fullmatch(r"(pause|resume|continue|cancel|stop) (?:it|that|that one)", reply)
+    if not remaining and not seconds and not change and cmd not in ("how much longer", "how long left", "how much longer on it",
                                   "how much time does it have left", "berapa lama lagi"):
         return None
     rows = [r for r in store.list_reminders() if r["kind"] == "timer" and r["id"] == ident]
     if not rows:
         return Result("That timer is no longer running.")
+    if remaining:
+        event = organize(dict(action="reset_timer", id=ident, seconds=remaining), store, memory)
+        if event.get("error"):
+            return Result(event["error"], event)
+        _remember_timer(store, ident)
+        label = rows[0]["label"] or f"Timer #{ident}"
+        state = " (still paused)" if rows[0]["paused"] is not None else ""
+        return Result(f"{label} reset to {describe(remaining)}{state}.", event)
     if seconds:
         return dispatch(f"extend timer #{ident} by {seconds} seconds", store, memory)
     if change:
@@ -137,25 +151,28 @@ def _focus(store, kind, ids, action="", lookup=False):
 
 def _resolve(text, store, memory, ref):
     """Resolve short replies against the exact ordered ids seen in this chat."""
-    cmd = re.sub(r"^(?:actually|no|wait|on second thought)[, ]+", "", text.lower())
-    cmd = cmd.removesuffix(" instead")
+    text = re.sub(r"^(?:actually|no|wait|on second thought)[, ]+", "", text, flags=re.I)
+    cmd = text.lower().removesuffix(" instead")
     other_day = re.fullmatch(r"(?:(?:what|how) about |and |for |kalau )?(today|tomorrow|hari ini|besok)", cmd)
     if ref.lookup and other_day and ref.kind in ("task", "reminder"):
         return dispatch(f"which {ref.kind}s are due {other_day[1]}", store, memory)
     if not ref.ids:
         return None
     select = re.search(r"\b(?:the )?(first|second|third|fourth|last)(?: one| task| reminder| note)?(?=$| (?:as |off|done|complete|to |for |in |at ))", cmd)
-    if select and not (select.start() == 0 or re.match(
+    if select and not (cmd[:select.start()] in ("", "rename ") or re.match(
         r"^(?:mark|finish|complete|check|reopen|move|shift|reschedule|cancel|remind me about) ", cmd
     )):
         select = None
     ident = None
     if select:
+        if select[0].endswith((" task", " reminder", " note")) and not select[0].endswith(" "+ref.kind):
+            return None
         pos = {"first": 0, "second": 1, "third": 2, "fourth": 3, "last": -1}[select[1]]
         if pos >= len(ref.ids):
             _focus(store, ref.kind, ref.ids, ref.action, ref.lookup)
             return Result("That wasn't in the list. Which item did you mean?")
         ident = ref.ids[pos]
+        text = text[:select.start()] + "it" + text[select.end():]
         cmd = cmd[:select.start()] + "it" + cmd[select.end():]
     elif re.fullmatch(r"(?:#|number )?\d{1,12}", cmd):
         ident = int(cmd.lstrip("#").removeprefix("number "))
@@ -166,7 +183,10 @@ def _resolve(text, store, memory, ref):
     elif len(ref.ids) == 1:
         ident = ref.ids[0]
     if cmd == "it" and ident is not None and ref.action:
-        cmd = ref.action
+        text = ref.action
+        cmd = text.lower()
+    rename = re.fullmatch(rf"(?:rename (?:it|that|this|(?:the|this|that) {ref.kind})|"
+                          r"(?:change|update) (?:its|the) (?:title|name)) to (.+)", text, re.I)
     subject = r"(?:it|that|this|that one|that task|that reminder|that note)"
     complete = re.fullmatch(rf"(?:mark {subject} (?:as )?(?:done|complete|finished)|"
                             rf"(?:complete|finish|check off) {subject}|check {subject} off|"
@@ -176,12 +196,12 @@ def _resolve(text, store, memory, ref):
     reminder = re.fullmatch(rf"(?:remind me (?:about|of)|nudge me about) {subject}((?: (?:in|at|tomorrow)\b.*)?)", cmd)
     convert = re.fullmatch(rf"(?:turn {subject} into a task|add {subject} to my (?:tasks|to-do list))(?: (?:for )?(today|tomorrow))?", cmd)
     cancel = re.fullmatch(rf"cancel {subject}", cmd)
-    if not (complete or move or reminder or convert or cancel or cmd == "it" and select):
+    if not (rename or complete or move or reminder or convert or cancel or cmd == "it" and select):
         return None
     if complete and ref.kind != "task" or cancel and ref.kind != "reminder":
         return None
     if not ident:
-        _focus(store, ref.kind, ref.ids, cmd)
+        _focus(store, ref.kind, ref.ids, text if rename else cmd)
         return Result(f"Which {ref.kind}? You can say the number or “the second one”.")
     rows = (tasks(store) if ref.kind == "task" else notes(memory) if ref.kind == "note"
             else [r for r in store.list_reminders() if r["kind"] == "reminder"])
@@ -189,6 +209,15 @@ def _resolve(text, store, memory, ref):
     if not item:
         return Result(f"That {ref.kind} is no longer available.")
     title = item[{"task":"title", "note":"content", "reminder":"message"}[ref.kind]]
+    if rename:
+        edit = dict(action="edit_"+ref.kind, id=ident, title=rename[1])
+        if ref.kind == "task":
+            edit["day"] = item["day"]
+        elif ref.kind == "reminder":
+            edit["when"] = item["fire_at"]
+        event = organize(edit, store, memory)
+        _focus(store, ref.kind, [ident])
+        return Result(event.get("error", f"Updated {ref.kind} #{ident} to “{rename[1]}”."), event)
     if reminder:
         when = reminder[1].strip()
         if not when:
@@ -237,14 +266,56 @@ def _schedule_topic(topic, when, store):
     return _ask(store, "when:"+topic, "What time? Try “tomorrow at 9am”.")
 
 
+def _correction(text):
+    if re.fullmatch(r"no, thank(?:s| you)", text, re.I):
+        return "no"
+    reply = re.sub(r"^(?:(?:actually|wait|on second thought|i meant)[, ]+|no, )", "", text, flags=re.I)
+    return re.sub(r",? instead$", "", reply, flags=re.I) if reply != text else text
+
+
+def _time_reply(text):
+    reply = text.lower().removesuffix(" instead").rstrip(",")
+    return re.sub(r"^(?:no )?(?:(?:make (?:it|that)|change it to) )?(?:for )?", "", reply)
+
+
+def _reminder_time(reply):
+    if reply == "tomorrow":
+        return "tomorrow at 9am"
+    if duration(reply):
+        return "in " + reply
+    if re.match(r"^(in |at |tomorrow|\d)", reply):
+        return "at " + reply if reply[0].isdigit() else reply
+
+
+def _revise(draft, text, store):
+    """Corrections replace a proposal. Only a subsequent confirmation commits it."""
+    reply = _time_reply(text)
+    rename = re.fullmatch(r"(?:rename it to|call it|change (?:the )?(?:title|name) to) (.+)", text, re.I)
+    if rename:
+        if len(rename[1]) > (80 if draft.kind == "timer" else 500) or not rename[1].isprintable():
+            return Result("I couldn't use that title. Nothing was saved.")
+        draft = replace(draft, title=rename[1])
+    elif draft.kind == "task" and reply in ("today", "tomorrow"):
+        when = date.today() + timedelta(days=int(reply == "tomorrow"))
+        draft = replace(draft, when=when.isoformat())
+    elif draft.kind == "timer" and (seconds := duration(reply.removeprefix("in "))):
+        draft = replace(draft, when=str(seconds))
+    elif draft.kind == "reminder" and (when := _reminder_time(reply)):
+        seconds = duration(when[3:]) if when.startswith("in ") else None
+        if seconds:
+            when = f"in {seconds} seconds"
+        deadline = parse_time(when)
+        if not deadline or not 0 < deadline - time.time() <= 366*86400:
+            return Result("I couldn't use that time. Nothing was scheduled.")
+        draft = replace(draft, when=when)
+    else:
+        return None
+    when = describe(int(draft.when)) if draft.kind == "timer" else draft.when
+    detail = " · ".join(filter(None, (draft.kind.title(), draft.title, when, draft.repeat)))
+    return _ask(store, draft, detail + "\nShould I add this?")
+
+
 def _confirm(draft, cmd, store, memory):
-    change = re.fullmatch(r"(?:(?:actually|no)[, ]+)?(?:make (?:it|that) )?(?:for )?(today|tomorrow)(?: instead)?", cmd)
-    if change and draft.kind == "task":
-        when = (date.today() + timedelta(days=int(change[1] == "tomorrow"))).isoformat()
-        store.pending = time.monotonic()+120, Draft("task", draft.title, when)
-        return Result(f"“{draft.title}” for {when}. Should I add it?")
-    if cmd in ("no", "nope", "no thanks", "no thank you", "cancel", "never mind", "nevermind", "jangan", "batal"):
-        return Result("Okay, nothing changed.")
     cmd = re.sub(r"^(?:yeah|yep|yes|sure)[, ]+", "", cmd) if "," in cmd else cmd
     if cmd not in ("yes", "yes please", "yeah", "yeah go ahead", "yes go ahead", "yep", "sure", "okay", "ok", "please do", "do it", "go ahead",
                    "sounds good", "confirm", "add it", "ya", "iya", "boleh", "lanjut"):
@@ -503,8 +574,25 @@ def dispatch(text, store, memory):
     pending, store.pending = store.pending, None
     if pending and time.monotonic() >= pending[0]:
         pending = None
+    if pending:
+        request = pending[1]
+        prompting = isinstance(request, Draft) or (isinstance(request, Reference) and request.action) or (
+            isinstance(request, str) and not request.startswith("timer-ref:"))
+        if prompting:
+            corrected = _correction(text)
+            if corrected != text:
+                text = normalize_request(corrected)
+            reply = text.lower().replace("’", "'")
+            if reply in ("no", "nope", "no thanks", "no thank you", "cancel", "cancel that", "cancel it",
+                         "never mind", "nevermind", "forget it", "forget that", "don't", "don't do that",
+                         "don't save it", "don't add it", "scratch that", "jangan", "batal"):
+                return Result("Okay, nothing changed." if isinstance(request, Draft) else "Cancelled.")
+            aside = _clock(reply)
+            if aside:
+                store.pending = pending
+                return aside
     if pending and isinstance(pending[1], Draft):
-        result = _confirm(pending[1], cmd, store, memory)
+        result = _confirm(pending[1], cmd, store, memory) or _revise(pending[1], text, store)
         if result:
             return result
         pending = None
@@ -520,23 +608,27 @@ def dispatch(text, store, memory):
         pending = None
     if pending:
         request = pending[1]
-        if cmd in ("never mind", "nevermind", "cancel", "forget it"):
-            return Result("Cancelled.")
-        aside = _clock(cmd)
-        if aside:
-            store.pending = pending
-            return aside
-        if request == "timer" and duration(cmd):
-            return dispatch("timer "+text, store, memory)
+        cmd = text.lower()
+        reply = _time_reply(text)
+        if request == "timer" and duration(reply.removeprefix("in ")):
+            return dispatch("timer "+reply.removeprefix("in "), store, memory)
         if request in ("note", "task", "reminder"):
+            # A fresh explicit command supersedes the open question.
+            command = _command(text, store, memory)
+            if command:
+                return command
             prefix = {"note":"note ", "task":"add task ", "reminder":"remind me to "}[request]
             return dispatch(prefix+text, store, memory)
-        if request.startswith("when:") and (duration(cmd) or re.match(r"^(in |at |tomorrow|\d)", cmd)):
-            when = ("in " if duration(cmd) else "at " if cmd[0].isdigit() else "")+text
+        if request.startswith("when:") and (when := _reminder_time(reply)):
             return _schedule_topic(request[5:], when, store)
         if re.fullmatch(r"#?\d+", cmd) and request not in ("timer",) and not request.startswith("when:"):
             base = request if "timer" in request.lower() or "reminder" in request.lower() else request+" to timer"
             return dispatch(base+" "+text, store, memory)
+    return _command(text, store, memory)
+
+
+def _command(text, store, memory):
+    cmd = text.lower()
     local = _planner(text, store, memory)
     if local:
         return local

@@ -13,7 +13,8 @@ _collect_packages = [
     "faster_whisper",
     "ctranslate2",
     "sentence_transformers",
-    "edge_tts",
+    "supertonic",
+    "onnxruntime",
     "sqlite_vec",
     "tokenizers",
     # NOTE: scipy & scikit-learn are intentionally NOT collect_all'd (it would
@@ -21,7 +22,7 @@ _collect_packages = [
     # their runtime modules automatically via the sentence_transformers chain.
 ]
 
-datas = []
+datas = [("speech_model", "speech_model"), ("../docs/VOICE.md", ".")]
 binaries = []
 hiddenimports = []
 

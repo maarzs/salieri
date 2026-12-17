@@ -1,5 +1,4 @@
 import { PetPanel } from './components/PetPanel';
-import { PetIcon } from './components/PetIcon';
 import { usePet } from './hooks/usePet';
 import { parsePetCommand } from './utils/petCommands';
 import React, { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
@@ -27,12 +26,36 @@ import { VoiceSession } from './utils/voiceSession';
 import { prepareAudio } from './utils/audio';
 import { showNotification, requestNotificationPermission } from './utils/notifications';
 import './styles/global.css';
+import './styles/conversation.css';
 
 export const App: React.FC = () => {
   const [actions,setActions] = useState(false);
   const [board, setBoard] = useState<Board>();
   const [clock, setClock] = useState(Date.now);
-  const [chatId,setChatId] = useState(0);
+  // Keep unsent text in this window only, never in history or model context.
+  const [{chatId, drafts}, setComposer] = useState({chatId: 0, drafts: new Map<number, string>()});
+  const draft = drafts.get(chatId) ?? '';
+  const setDraft = useCallback((next: React.SetStateAction<string>) => {
+    setComposer(({chatId, drafts}) => {
+      const text = typeof next === 'function' ? next(drafts.get(chatId) ?? '') : next;
+      const saved = new Map(drafts);
+      if (text) saved.set(chatId, text);
+      else saved.delete(chatId);
+      return {chatId, drafts:saved};
+    });
+  }, []);
+  const selectChat = useCallback((id: unknown) => {
+    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) return;
+    setComposer(state => {
+      if (state.chatId === id) return state;
+      const saved = new Map(state.drafts);
+      if (!state.chatId && saved.has(0)) {
+        saved.set(id, saved.get(0)!);
+        saved.delete(0);
+      }
+      return {chatId:id, drafts:saved};
+    });
+  }, []);
   const [reading,setReading] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [status, setStatus] = useState<AppStatus>('connecting');
@@ -57,7 +80,6 @@ export const App: React.FC = () => {
   const [bubbleMessage, setBubbleMessage] = useState<string | null>(null);
   const [bubbleVisible, setBubbleVisible] = useState(false);
   const [selectedCharacter, setSelectedCharacter] = useState<'male' | 'female'>('female');
-  const [draft, setDraft] = useState('');
   const [memory, setMemory] = useState<MemoryData>({ facts: [] });
   const [memoryLine, setMemoryLine] = useState('');
   const pendingNote = useRef(false);
@@ -243,7 +265,7 @@ export const App: React.FC = () => {
   const companionLabel = memoryLine || pokeLine || (voice.notice && voice.notice !== 'Microphone off' ? voice.notice : '')
     || (isSpeaking ? 'Speaking' : isRecording ? 'Listening' : quiet ? 'Do not disturb' : concentrating ? linkedTask?.title || 'Focusing together' : rest ? 'Resting' : status === 'thinking' ? 'Thinking'
       : !isConnected ? 'Reconnecting…' : desktop.quiet ? 'Quiet mode' : desktop.playing ? 'Listening along'
-      : 'Hold Ctrl + Space to talk');
+      : '');
 
   // Global error handlers for unhandled promise rejections
   useEffect(() => {
@@ -272,14 +294,13 @@ export const App: React.FC = () => {
           session.pause();
           setDraft(prev=>(prev+' '+(msg.content||'')).trim());
           setIsExpanded(true);
-          window.requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('.composer input[type=text]')?.focus());
+          window.requestAnimationFrame(()=>document.querySelector<HTMLTextAreaElement>('.message-editor textarea')?.focus());
           setMemoryLine('Review your transcript and press Enter to send.');
           setStatus('idle');
           break;
         case 'chat_library':
           if (!data.error && (data.action === 'switch' || data.action === 'create')) {
-            setChatId(Number(data.active));
-            setDraft('');
+            selectChat(data.active);
             setBubbleVisible(false);
           }
           window.dispatchEvent(new CustomEvent('chat-library',{detail:data}));
@@ -288,6 +309,7 @@ export const App: React.FC = () => {
           setBoard(data.board as Board);
           send({type:'list_reminders'});
           if (data.error) setMemoryLine(String(data.error));
+          else if (data.notice) setMemoryLine(String(data.notice));
           if (data.created_timer) requestNotificationPermission();
           if (data.completed) {
             setEmotion('happy');
@@ -317,13 +339,14 @@ export const App: React.FC = () => {
           setMemory(prev => ({facts: prev.facts, error: msg.message}));
           break;
         case 'chat_response': {
+          const followup = msg.followup && {...msg.followup, expires: Date.now() + msg.followup.ttl};
           const key = streamKey.current;
           streamKey.current = null;
           setHistoryOffset(n => n + 1);
           setMessages((prev) => {
             const full = (msg.content ?? '') as string;
             if (key && full && prev.some(m=>m.id===key)) {
-              return prev.map(m=>m.id===key ? {...m,content:full,source:msg.source} : m);
+              return prev.map(m=>m.id===key ? {...m,content:full,source:msg.source,followup} : m);
             }
             if (!full) return prev;
             return [
@@ -331,7 +354,7 @@ export const App: React.FC = () => {
               {
                 id: Date.now().toString(),
                 role: 'salieri',
-                content: full, source:msg.source,
+                content: full, source:msg.source, followup,
                 timestamp: Date.now(),
               },
             ];
@@ -451,6 +474,7 @@ export const App: React.FC = () => {
           break;
 
         case 'history': {
+          selectChat(data.thread);
           const entries = (msg.history ?? []) as HistoryEntry[];
           const loaded: Message[] = [];
           for (const entry of entries) {
@@ -501,10 +525,10 @@ export const App: React.FC = () => {
           setTimers(((data.reminders as Timer[]) || []).filter(t => t.kind === 'timer'));
           break;
         case 'reminder_cancelled':
-          send({type:'list_reminders'});
+          send({type:'organizer'});
           break;
         case 'reminder_set':
-          send({type:'list_reminders'});
+          send({type:'organizer'});
           requestNotificationPermission();
           break;
 
@@ -519,6 +543,7 @@ export const App: React.FC = () => {
             {
               id: Date.now().toString(),
               role: 'system',
+              alertId: msg.reminder?.alert_id,
               content: (isTimer ? '\u23F0 ' : '\u23F0 Reminder: ') + reminderMsg,
               timestamp: Date.now(),
             },
@@ -529,7 +554,7 @@ export const App: React.FC = () => {
         }
       }
     });
-  }, [onMessage, showBubble, session, send]);
+  }, [onMessage, showBubble, session, send, setDraft, selectChat]);
 
   useEffect(() => {
     if (isConnected) {
@@ -549,16 +574,6 @@ export const App: React.FC = () => {
       streamKey.current = null;
     }
   }, [isConnected, send, session]);
-
-  useEffect(() => {
-    const node = messagesEndRef.current?.parentElement;
-    if (node && scrollHeight.current) {
-      node.scrollTop += node.scrollHeight - scrollHeight.current;
-    } else {
-      messagesEndRef.current?.scrollIntoView({ block: 'end' });
-    }
-    scrollHeight.current = 0;
-  }, [messages, isExpanded, showSettings, isVoiceCall]);
 
   const scale = settings?.mascot_size || 184;
   const hovering = useCompanionWindow(companion.open || mismatch || isExpanded || showSettings || isVoiceCall, scale);
@@ -599,7 +614,7 @@ export const App: React.FC = () => {
     setIsExpanded(value => !value);
   };
 
-  const handleSendMessage = useCallback((text: string, image?: string) => {
+  const handleSendMessage = useCallback((text: string, image?: string, choice?: string) => {
     const action = !image && parsePetCommand(text);
     if (action === 'open') { openCompanion(); return; }
     if (action) {
@@ -610,6 +625,10 @@ export const App: React.FC = () => {
       return;
     }
     session.suspend();
+    if (!send({ type: 'chat', content: text, image, choice })) {
+      setMemoryLine('Disconnected. Try again when connected.');
+      return false;
+    }
     prepareAudio();
     setMessages((prev) => [
       ...prev,
@@ -624,7 +643,8 @@ export const App: React.FC = () => {
     setStatus('thinking');
     setBubbleMessage(null);
     dismissBubble();
-    send({ type: 'chat', content: text, image });
+    setPokeLine('');
+    return true;
   }, [send, dismissBubble, session, isExpanded, openCompanion, petAction, showBubble]);
 
   const stopReply = () => {
@@ -730,28 +750,7 @@ export const App: React.FC = () => {
     return (
       <div className="app-container app-container--expanded">
         {petPanel}
-        <TitleBar onSuspend={session.suspend} model={isConnected ? settings?.local_only ? 'Local Only' : settings?.model : 'Reconnecting...'} onBack={toggleExpand}
-          onOpenSettings={handleOpenSettings} onClearHistory={handleClearHistory}
-          profiles={settings?.local_only ? undefined : settings?.profiles} onSwitch={name=>handleSaveSettings({switch_profile:name})}
-          disabled={inputDisabled || isSaving} />
-        <Timers items={timers} cancel={cancelTimer} send={send} />
-        {focus?.phase==='break' && linkedTask && !linkedTask.done &&
-          <div className="finish-task"><span>Finished {linkedTask.title}?</span>
-            <button onClick={()=>send({type:'organizer',action:'finish_task',item_id:linkedTask.id})}>Mark done</button>
-          </div>}
-        <ChatArea card={card}
-          localOnly={!!settings?.local_only} onActions={()=>setActions(true)} send={chatSend} onSend={handleSendMessage} onStop={stopReply} disabled={inputDisabled} speaking={isSpeaking}
-          character={selectedCharacter} onStart={setDraft}
-          onKeep={text=>{pendingNote.current=true;sendMemory('save_memory',undefined,text);}}
-          connected={isConnected}
-          messages={messages}
-          messagesEndRef={messagesEndRef}
-          isThinking={status === 'thinking' || reading || (status === 'working' && !voiceBusy)}
-          hasMore={hasMoreHistory}
-          loadingMore={loadingHistory}
-          onLoadMore={loadMoreHistory}
-        />
-        <div className="companion-strip">
+        <TitleBar portrait={
         <Mascot
           character={selectedCharacter}
           emotion={faceEmotion}
@@ -761,16 +760,35 @@ export const App: React.FC = () => {
           onClick={toggleExpand}
           size="small"
         />
-        <div><button className="companion-open" onClick={openCompanion} aria-label="Open companion" title="Feed, play and dress up">
-          <span>{displayName}</span> <PetIcon name="paw" size={19}/></button><small role="status">{companionLabel}</small></div>
+        } onCompanion={openCompanion} status={companionLabel} characterName={displayName} onSuspend={session.suspend} model={isConnected ? settings?.local_only ? 'Local Only' : settings?.model : 'Reconnecting...'} onBack={toggleExpand}
+          onOpenSettings={handleOpenSettings}
+          profiles={settings?.local_only ? undefined : settings?.profiles} onSwitch={name=>handleSaveSettings({switch_profile:name})}
+          disabled={inputDisabled || isSaving} />
+        <Timers items={timers} cancel={cancelTimer} send={send} />
+        {focus?.phase==='break' && linkedTask && !linkedTask.done &&
+          <div className="finish-task"><span>Finished {linkedTask.title}?</span>
+            <button onClick={()=>send({type:'organizer',action:'finish_task',item_id:linkedTask.id})}>Mark done</button>
+          </div>}
+        <ChatArea onClearHistory={handleClearHistory} drafts={drafts} card={card} board={board} onChoice={(text,token)=>handleSendMessage(text,undefined,token)}
+          localOnly={!!settings?.local_only} onActions={()=>setActions(true)} send={chatSend} onSend={handleSendMessage} onStop={stopReply} disabled={inputDisabled} speaking={isSpeaking}
+          character={selectedCharacter} onStart={text=>setDraft(prev=>prev ? prev+'\n'+text : text)}
+          onKeep={text=>{pendingNote.current=true;sendMemory('save_memory',undefined,text);}}
+          connected={isConnected}
+          messages={messages}
+          messagesEndRef={messagesEndRef} scrollHeight={scrollHeight} chatId={chatId}
+          isThinking={status === 'thinking' || reading || (status === 'working' && !voiceBusy)}
+          hasMore={hasMoreHistory}
+          loadingMore={loadingHistory}
+          onLoadMore={loadMoreHistory}
+        />
+        <InputArea name={displayName} key={chatId} tools={<>
         {sleep && <button className="settings-link" onClick={()=>handleSendMessage('wake up')}>Wake</button>}
         <Organizer blocks={log.blocks} board={board} send={send} stats={stats} focus={focus}
           actions={actions} closeActions={()=>setActions(false)}
           localOnly={!!settings?.local_only} toggleLocal={()=>handleSaveSettings({local_only:!settings?.local_only})}
           onFocus={(taskId,minutes=25)=>setFocus({...beginFocus(minutes,Date.now()),taskId})}/>
         <FocusControl value={focus} change={setFocus} />
-        </div>
-        <InputArea name={displayName} key={chatId}
+        </>}
           imageTarget={settings && !settings.local_only ? settings.profile_name + ' · ' + settings.model : undefined}
           draft={draft} onDraft={setDraft}
           onSend={handleSendMessage}

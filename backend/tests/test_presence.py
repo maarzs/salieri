@@ -40,7 +40,7 @@ def test_profile_roundtrip(tmp_settings):
 
 
 def test_nonsensical_settings(tmp_settings):
-    for key, value in (("price_input", -2), ("price_output", "inf"), ("tts_pitch","-90Hz"),
+    for key, value in (("price_input", -2), ("price_output", "inf"), ("tts_rate","-90%"),
                        ("profile_name"," ")):
         with pytest.raises(ValueError):
             tmp_settings.preview({key:value})

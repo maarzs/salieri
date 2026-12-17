@@ -21,6 +21,10 @@ def add_runtime(archive, directory, destination):
         relative = path.relative_to(directory)
         if not path.is_file() or "__pycache__" in relative.parts:
             continue
+        # Embedded runtimes cached before 0.6.2 can still contain Edge TTS.
+        if any(part in {"edge_tts", "edge_playback", "edge-tts.exe", "edge-playback.exe"}
+               or part.startswith("edge_tts-") for part in relative.parts):
+            continue
         if path.name.startswith((".env", "settings.local.")) or path.name == "settings.json":
             continue
         if path.suffix.lower() in {".pyc", ".pyo", ".log", ".db", ".sqlite", ".sqlite3"}:
@@ -48,6 +52,17 @@ def main():
                         "--no-compile", "--only-binary=:all:", "--target", VOICE,
                         "faster-whisper>=1,<2", "pyaudio>=0.2.14,<1"], check=True)
 
+    # faster-whisper provides numpy, huggingface-hub and onnxruntime.
+    # Install only the additional TTS SDK and its soundfile dependencies.
+    if not all((VOICE / name).exists() for name in
+               ("supertonic-1.3.1.dist-info", "soundfile.py", "cffi", "pycparser", "_soundfile_data")):
+        subprocess.run([python, "-m", "pip", "install", "--disable-pip-version-check",
+                        "--no-compile", "--only-binary=:all:", "--target", VOICE, "--no-deps",
+                        "supertonic==1.3.1", "soundfile==0.14.0", "cffi==2.1.1", "pycparser==3.12"], check=True)
+    sys.path.insert(0, str(BACKEND / "scripts"))
+    from prepare_speech import prepare, MODEL, FILES
+    prepare()
+
     version = json.loads((DESKTOP / "package.json").read_text(encoding="utf-8"))["version"]
     output = ROOT / "release" / f"Salieri-AI-{version}-windows-x64.zip"
     output.parent.mkdir(exist_ok=True)
@@ -55,6 +70,9 @@ def main():
     with ZipFile(temporary, "w", compression=ZIP_DEFLATED, compresslevel=4) as archive:
         archive.write(executable, "Salieri AI.exe")
         archive.write(ROOT / "LICENSE", "LICENSE")
+        archive.write(ROOT / "docs/VOICE.md", "VOICE.md")
+        for name in FILES:
+            archive.write(MODEL / name, Path("backend/speech_model") / name)
         # Package live source, never the stale backend copy in dist or local user files.
         for pattern in ("*.py", "tools/*.py"):
             for path in sorted(BACKEND.glob(pattern)):

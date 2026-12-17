@@ -1,6 +1,10 @@
 import React from 'react';
 
 const paths = {
+  pen: 'M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M17 3a2.8 2.8 0 0 1 4 4L11 17l-5 1 1-5Z',
+  arrow: 'M5 12h14m-6-6 6 6-6 6',
+  sun: 'M3 18h18M6 15a6 6 0 0 1 12 0M12 3v2M4 7l1 1m14 0 1-1M6 21h12',
+  more: 'M4 12h1M11.5 12h1M19 12h1',
   bookmark: 'M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4z',
   timer: 'M9 2h6M12 6a8 8 0 1 1-8 8 8 8 0 0 1 8-8zm0 8 3-4m2-3 2-2',
   pause: 'M8 5v14m8-14v14',

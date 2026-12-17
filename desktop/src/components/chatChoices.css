@@ -1,0 +1,20 @@
+.title-bar__name { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.chat-choices { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:9px; }
+.chat-choices button {
+  min-width:0; max-width:100%; min-height:32px; padding:5px 12px;
+  font-size:13px; font-weight:550; line-height:1.3; border-radius:16px;
+  border:1px solid var(--line); color:var(--mint); background:var(--lift);
+}
+.chat-choices button span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.chat-choices button:hover:not(:disabled), .chat-choices button:focus-visible { border-color:var(--mint); }
+.chat-choices button:active:not(:disabled) { background:var(--mint); color:var(--on-accent); }
+.chat-alert-inline .chat-choices { justify-content:center; }
+.chat-alert { margin:4px 16px 0; padding:10px 14px; border-radius:12px; background:var(--lift); }
+.chat-alert-heading { display:flex; align-items:center; gap:7px; color:var(--mint); font-size:12px; }
+.chat-alert-heading time { margin-left:auto; color:var(--muted); }
+.chat-alert p { margin:4px 0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.chat-alert .chat-choices { margin-top:6px; }
+.chat-alert button { background:var(--surface); }
+.welcome .welcome-day { font-size:12px; font-weight:600; letter-spacing:.05em; margin-bottom:7px; color:var(--mint); }
+.welcome .welcome-question { overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; color:var(--muted); margin-bottom:12px; font-size:13px; }
+.welcome button .starter-label { font-size:14px; color:inherit; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }

@@ -3,10 +3,10 @@ Salieri AI - Desktop AI Companion Backend
 Inspired by the Amadeus system from Steins;Gate 0
 
 Architecture:
-- WebSocket server for real-time communication with Electron frontend
+- WebSocket server for real-time communication with the desktop client
 - Ollama LLM for local, free AI conversation
 - faster-whisper for local speech-to-text
-- Edge TTS for free, natural text-to-speech
+- Supertonic 3 for offline character speech
 - SQLite + vector embeddings for persistent memory
 - Personality system based on character cards
 """
@@ -83,7 +83,8 @@ from agent_state import AgentState, AgentStateManager
 from proactive import ProactiveEngine
 from tools.base import ToolRegistry
 from tools.reminders import ReminderStore, parse_time, reminder_scheduler
-from tools.local_commands import dispatch
+from tools.local_commands import Result, dispatch
+from tools.quick_replies import QuickReplies
 from tools.proposals import planning_kind, suggest
 from tools.reminder_tools import SetReminderTool, ListRemindersTool, CancelReminderTool
 
@@ -160,6 +161,7 @@ class SalieriBackend:
         self._voice_task: Optional[asyncio.Task] = None
         self._voice_id = None
         self._stop_recording = asyncio.Event()
+        self.quick_replies = QuickReplies()
         self.protocol_version = 0
         self.heartbeat_interval = 30
         # Apply the persisted voice/personality settings from the last session
@@ -185,10 +187,9 @@ class SalieriBackend:
         if hasattr(self.stt, "configure"):
             self.stt.configure(eff)
         self.stt.local_only = eff["local_only"]
-        self.tts.engine = "local" if eff["local_only"] else eff.get("tts_engine", "edge")
-        self.tts.pitch = eff.get("tts_pitch", "+0Hz")
+        self.tts.language = eff["tts_language"]
         self.tts.set_enabled(eff["tts_enabled"])
-        self.tts.set_voice(eff["tts_voice"] or self.personality.default_voice,
+        self.tts.set_voice(self.personality.default_voice,
                            eff["tts_rate"] or self.personality.default_rate)
 
         # Configure proactive behavior from settings.
@@ -289,8 +290,7 @@ class SalieriBackend:
                             "suggest_memory":"memory_error"}[msg_type]
                 await self.send_json(websocket, {"type":response, "ok":False, "message":reason})
                 return
-            if msg_type == "voice_tools" and (data.get("action") == "download" or
-                    (data.get("action") == "preview" and data.get("tts_engine") != "local")):
+            if msg_type == "voice_tools" and data.get("action") == "download":
                 await self.send_json(websocket, {"type":"voice_tools", "action":data["action"], "error":reason})
                 return
 
@@ -317,7 +317,7 @@ class SalieriBackend:
         elif msg_type == "get_usage":
             await self.send_json(websocket, {"type": "usage", "usage": self.llm.meter.public()})
         elif msg_type == "chat":
-            await self.handle_chat(websocket, data.get("content", ""), data.get("image"))
+            await self.handle_chat(websocket, data.get("content", ""), data.get("image"), data.get("choice"))
 
         elif msg_type == "voice_tools":
             await self.voice_tools.handle(websocket, data)
@@ -407,7 +407,7 @@ class SalieriBackend:
                 "type": "handshake_ack",
                 "protocol_version": self.protocol_version,
                 "heartbeat_interval": self.heartbeat_interval,
-                "server_version": "0.6.1",
+                "server_version": "0.6.2",
             }
             msg_id = data.get("id")
             if msg_id is not None:
@@ -428,7 +428,7 @@ class SalieriBackend:
                 "message": f"Unknown message type: {msg_type}"
             })
 
-    async def handle_chat(self, websocket, content: str, image=None):
+    async def handle_chat(self, websocket, content: str, image=None, choice=None):
         """Handle explicit commands locally before doing any model or retrieval work."""
         voice_turn = self._voice_id if asyncio.current_task() is self._voice_task else None
         narrator = copy(self.tts) if self.quiet() and not self.active_voice_call else self.tts
@@ -444,9 +444,14 @@ class SalieriBackend:
                 if not raw_image.startswith(b"\xff\xd8\xff") or not raw_image.endswith(b"\xff\xd9"):
                     raise ValueError("Cannot read this image.")
             await self.events.emit(Event(type="user.chat", data={"content": content}, source="user"))
-            if image:
+            if choice is not None and (image or not self.quick_replies.accept(
+                    self.reminders, self.memory, choice, content)):
+                local = Result("That choice is out of date. Nothing changed.")
+            elif image:
                 self.reminders.pending = None
-            local = None if image else dispatch(content, self.reminders, self.memory)
+                local = None
+            else:
+                local = dispatch(content, self.reminders, self.memory)
             if local:
                 if local.event:
                     kind = local.event["type"]
@@ -462,6 +467,7 @@ class SalieriBackend:
                     "type": "chat_response", "content": local.text, "local": True,
                     "emotion": "happy" if local.event and local.event.get("completed") else "neutral",
                     "source": "local",
+                    **self.quick_replies.offer(self.reminders, self.memory),
                 })
                 await self.state_manager.transition(AgentState.IDLE)
                 self.memory.store_conversation(content, local.text, source="local")
@@ -577,6 +583,7 @@ class SalieriBackend:
             await self.send_json(websocket, {
                 "type": "chat_response",
                 "content": response_text, "source": "assisted" if planning else "ai",
+                **self.quick_replies.offer(self.reminders, self.memory),
                 "emotion": emotion,
                 "mood": self.presence.mood(character),
                 "usage": getattr(self.llm, "meter", None) and self.llm.meter.public(),
@@ -627,6 +634,7 @@ class SalieriBackend:
             total = await asyncio.to_thread(self.memory.get_conversation_count)
             await self.send_json(websocket, {
                 "type": "history",
+                "thread": self.memory.active_thread,
                 "history": history,
                 "total": total,
                 "offset": offset,
@@ -738,12 +746,11 @@ class SalieriBackend:
                     raise ValueError("Finish voice input and model downloads before switching to Local Only.")
             switch_voice = patch.get("mascot_character") and (
                 patch["mascot_character"] != self.settings.get("mascot_character")
-                or "tts_voice" not in patch
+                or "tts_rate" not in patch
             )
             if switch_voice:
                 persona = PersonalityEngine()
                 persona.apply_settings(self.settings.preview(patch).effective())
-                patch.setdefault("tts_voice", persona.default_voice)
                 patch.setdefault("tts_rate", persona.default_rate)
             candidate = self.settings.preview(patch)
             client = LLMEngine(candidate.effective())
@@ -904,6 +911,7 @@ async def _fire_reminder(backend: "SalieriBackend", reminder: dict):
         "message": reminder["message"],
         "time": reminder["fire_at"],
         "kind": reminder.get("kind", "reminder"),
+        "alert_id": reminder.get("alert_id"),
         "fired_at": int(datetime.now().timestamp()),
     }
     if backend.websocket:

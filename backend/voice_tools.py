@@ -3,7 +3,7 @@ import asyncio
 from contextlib import asynccontextmanager
 import logging
 
-from stt import STTEngine
+from stt import MicrophoneError, STTEngine
 from tts import TTSEngine, tts_packet
 from voice_models import MODELS, inventory, ensure_model, progress
 
@@ -45,12 +45,15 @@ class VoiceTools:
                 await self.test(ws, data)
             elif action == "preview":
                 engine = TTSEngine()
-                engine.engine = "local" if data.get("tts_engine") == "local" else "edge"
                 engine.set_voice(data.get("tts_voice"), data.get("tts_rate"))
-                engine.pitch = data.get("tts_pitch", "+0Hz")
+                engine.language = "id" if data.get("tts_language") == "id" else "en"
                 engine.set_enabled(True)
-                text = ("Halo, saya Salieri. Ini contoh suara saya." if engine.voice.startswith("id-")
-                        else "Hi, I'm Salieri. This is how I sound.")
+                if engine.voice == "M4":
+                    text = ("Siap, Master! Kita mulai, ya?" if engine.language == "id"
+                            else "Ready, Master! Let's do this together!")
+                else:
+                    text = ("Hore! Kamu kembali! Mau mulai dari mana hari ini?"
+                            if engine.language == "id" else "Hey! You're back! I saved you a seat. What's first?")
                 packet = await asyncio.wait_for(tts_packet(engine, text), 15)
                 if not packet:
                     raise RuntimeError("Cannot play the selected voice. Check your speech engine.")
@@ -64,12 +67,14 @@ class VoiceTools:
                     async with self.watch(self.show_progress(ws, size)):
                         await asyncio.to_thread(ensure_model, size)
                 await self.send(ws, "inventory", models=await asyncio.to_thread(inventory))
+        except MicrophoneError as exc:
+            await self.send(ws, action, error=str(exc))
         except Exception as exc:
             log.warning("Voice %s failed: %s", action, exc)
             message = {"download": "Download failed. Check your connection and disk space, then retry.",
                        "inventory": "Cannot read the Whisper cache.",
                        "test": "Cannot test microphone. Check the input device and permissions.",
-                       "preview": "Voice preview failed. Check your voice and connection."}[action]
+                       "preview": "Voice preview failed. Check the local voice files."}[action]
             await self.send(ws, action, error=message)
 
     async def test(self, ws, data):
@@ -82,9 +87,9 @@ class VoiceTools:
             await asyncio.shield(opening)
             peak = 0.
             for _ in range(60):
+                level = round(engine.level, 3)
                 if not engine.recording:
                     raise RuntimeError("Input disconnected")
-                level = round(engine.level, 3)
                 peak = max(peak, level)
                 await self.send(ws, "meter", level=level)
                 await asyncio.sleep(.1)

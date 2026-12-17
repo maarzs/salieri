@@ -22,7 +22,7 @@ interface UseBackendReturn {
   protocolVersion: number;
   serverVersion: string;
   lastPong: number | null;
-  send: (msg: Record<string, unknown>) => void;
+  send: (msg: Record<string, unknown>) => boolean;
   onMessage: (handler: (data: Record<string, unknown>) => void) => void;
 }
 
@@ -198,8 +198,10 @@ export function useBackend(): UseBackendReturn {
         envelope.id = 'msg-' + (++msgIdRef.current);
       }
       wsRef.current.send(JSON.stringify(envelope));
+      return true;
     } else {
       console.warn('[WS] Cannot send - not connected');
+      return false;
     }
   }, [protocolVersion]);
 

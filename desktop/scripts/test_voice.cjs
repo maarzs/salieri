@@ -173,6 +173,54 @@ test('a quick push-to-talk release sends stop once the microphone opens', () => 
   assert.equal(sent.length, 2);
 });
 
+test('stalled playback fails once, even before play resolves, and frees the audio device', () => {
+  let media, tick;
+  const errors = [];
+  const api = compile('audio', {
+    Audio: class {
+      constructor() { media = this; this.currentTime = 0; }
+      play() { return new Promise(() => {}); }
+      pause() { this.paused = true; }
+      removeAttribute() {}
+    },
+    setInterval(fn, ms) { assert.equal(ms, 1000); return tick = fn; },
+    clearInterval(id) { if (tick === id) tick = undefined; },
+  });
+  const callbacks = { onStart() {}, onLevel() {}, onEnd: assert.fail, onError: reason => errors.push(reason) };
+  api.playBase64Audio('first', callbacks);
+  const stale = tick;
+  for (let i = 0; i < 12; i++) tick();
+  assert.equal(tick, undefined);
+  assert.equal(media.paused, true);
+  assert.equal(media.onended, null);
+  assert.match(errors[0], /stalled/);
+  api.playBase64Audio('second', callbacks);
+  media.onplaying();
+  stale();
+  for (let i = 0; i < 40; i++) { media.currentTime += .9; tick(); }
+  assert.equal(errors.length, 1, 'progressing speech has no hard timeout');
+  for (let i = 0; i < 12; i++) tick();
+  assert.equal(errors.length, 2);
+  assert.equal(media.paused, true);
+  assert.equal(tick, undefined);
+});
+
+test('playback failure pauses hands-free and discards queued speech', () => {
+  const { session, receive, playback, sent, state, tick } = setup();
+  session.open();
+  session.start(true);
+  receive('tts_audio', { audio: 'first', segment: true });
+  playback().onStart();
+  receive('tts_audio', { audio: 'second', segment: true });
+  receive('tts_done');
+  playback().onError('Playback stalled');
+  tick();
+  assert.equal(state().notice, 'Playback stalled');
+  assert.equal(state().phase, 'paused');
+  assert.equal(playback(), undefined);
+  assert.equal(sent.at(-1).type, 'stt_cancel');
+});
+
 test('stream playback waits through gaps and drains each queued sentence in order', () => {
   const { session, receive, playback, state, tick, sent } = setup();
   session.open();
@@ -228,29 +276,20 @@ test('interruption listening is opt-in and releases pending audio when hidden', 
   assert.equal(sent.at(-1).type, 'stt_cancel');
 });
 
-test('speech synthesis never selects a remote voice or silently falls back', () => {
-  let spoken, timeout, error;
-  const voices = [{ lang: 'id-ID', localService: false }, { lang: 'en-US', localService: true }];
+test('bundled voice data uses a WAV source without a remote fallback', () => {
+  let src;
   const api = compile('audio', {
-    window: { speechSynthesis: {
-      getVoices: () => voices, speak: utterance => { spoken = utterance; },
-      addEventListener() {}, removeEventListener() {}, cancel() {},
-    } },
-    SpeechSynthesisUtterance: class {},
-    setTimeout: fn => timeout = fn,
-    clearTimeout: () => { timeout = undefined; },
+    Audio: class {
+      constructor(url) { src = url; }
+      play() { return Promise.resolve(); }
+      pause() {}
+      removeAttribute() {}
+    },
+    setInterval: () => 1, clearInterval() {},
   });
-  const spec = { lang: 'id-ID', text: 'Hai', rate: 1, pitch: 1 };
-  const callbacks = { onStart() {}, onEnd() {}, onError: msg => { error = msg; } };
-  api.playLocalSpeech(spec, callbacks);
-  timeout();
-  assert.match(error, /id-ID/);
-  assert.equal(spoken, undefined);
-  voices.push({ lang: 'id-ID', localService: true });
-  api.playLocalSpeech(spec, callbacks);
-  assert.equal(spoken.voice, voices[2]);
-  spoken.onend();
-  assert.equal(timeout, undefined);
+  api.playBase64Audio('UklGRg==', {onStart() {}, onLevel() {}, onEnd() {}, onError: assert.fail});
+  assert.equal(src, 'data:audio/wav;base64,UklGRg==');
+  api.stopCurrentAudio();
 });
 
 test('echo cancellation must be active before the interruption mic is accepted', async () => {

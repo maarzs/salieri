@@ -1,15 +1,25 @@
-# Salieri AI for Windows · 0.6.1
-
-Upgrading from 0.6.0 or earlier? Quit Salieri from the Windows tray and back up your profile in `%APPDATA%\Salieri` before opening 0.6.1. Both versions use the same profile.
+# Salieri AI for Windows · 0.6.2
 
 If you have a local build, open `release/win-unpacked/Salieri AI.exe` directly. Leave its companion files in place.
 
 ## Start the portable app
 
-1. Extract the entire `Salieri-AI-0.6.1-windows-x64.zip` archive on Windows 10 or 11 x64 with WebView2. Keep the `backend` folder beside `Salieri AI.exe`.
-2. Close any earlier Salieri instance. Both versions use local port 9876. Run `Salieri AI.exe` and wait for Settings.
+1. Extract the entire `Salieri-AI-0.6.2-windows-x64.zip` archive on Windows 10 or 11 x64 with WebView2. Keep the `backend` folder beside `Salieri AI.exe`.
+2. Close any earlier Salieri instance. Run `Salieri AI.exe` and wait for Settings.
 3. For an OpenAI-compatible API, enter your provider's base URL, key and model ID. A blank base URL selects the OpenAI API. **Load models** requests the endpoint's model list. You can always type the ID yourself. For Ollama, select the local provider, enter the host and choose an installed model.
 4. **Test** sends a short prompt to the entered endpoint and may be billed by your provider. **Save** applies the form. Close Settings and click the mascot to chat.
+
+## Chat and Planner in 0.6.2
+
+- Press **Enter** to send or **Shift+Enter** for a new line. Each chat keeps its unsent text in this window until you quit. Use the down arrow to jump back to the latest message after scrolling up.
+- Open **Planner** below the message box. Combine a search with **Overdue**, **Due today** or **Done** to find tasks. In **Reminders**, filter by date, recurring reminders or recent alerts.
+- After “start a five-minute timer,” try “actually make it 30 seconds instead.” You can change the time left on a paused timer and resume it later.
+- After “show my tasks,” try “rename the first task to Walk Milo.” This also works for notes and reminders.
+
+- Say “set a timer” and pick **30 sec**, **5 min** or **25 min**, or type your own duration. Clicking a suggestion leaves any unsent text in the composer.
+- Try “show my tasks” followed by “mark that done.” If several tasks match, choose one by name. Use **Undo** to reopen it.
+- When Salieri proposes a task, say “actually, tomorrow” or “call it Bring extra chairs.” Check the revised draft before choosing **Add it**. Say “never mind” to drop it. Suggestions expire after a few minutes.
+- When a reminder fires, **Snooze 10 min** or **Dismiss** it in chat. After a restart, the newest outstanding alert appears above the conversation. Salieri keeps up to five alerts from the last 24 hours. A recurring reminder that missed several dates fires once on return and resumes its normal schedule.
 
 ## Character cards in 0.6.1
 
@@ -17,7 +27,7 @@ Open **Settings → Character**. Choose **Edit a copy** to adapt Salieri, **New 
 
 - Put defining traits at the beginning. **Preview prompt** shows the text and estimated cost in tokens for the character portion of chat and voice. Preview runs locally without an API call. Description, scenario and example dialogue share the remaining space. Voice omits dialogue examples.
 - **Alternate greetings and reactions** supports up to eight lines per field. Try `{{char}}` for the card name and `{{user}}` for “you”. Start a new chat to see the greeting. Pat, poke, feed and play lines run locally.
-- Both mascots and all cards share existing chats, memories, planner data and companion progress. Switching leaves the current chat in place. The TTS voice can be changed in **Voice**.
+- Both mascots and all cards share existing chats, memories, planner data and companion progress. Switching leaves the current chat in place. The voice follows the selected avatar. Preview both in **Settings → Voice**.
 - JSON imports accept V2 and simple legacy cards. PNG imports read the V2 `chara` text chunk. Export uses the selected mascot’s portrait. Custom artwork, lorebooks, arbitrary macros, external instructions and unknown extensions are omitted. Only the supported text fields and Salieri traits, reactions and avatar are exported. Check creator notes and other text before sharing.
 - The library holds up to 12 custom cards within a shared size limit. Review imported personality text before saving. Parts of it will be included in model requests.
 
@@ -26,7 +36,7 @@ Open **Settings → Character**. Choose **Edit a copy** to adapt Salieri, **New 
 - Press **Ctrl+K** with Salieri focused or choose **Actions** in chat. Type a task name, use ↑ or ↓, then Enter. The search stays on your machine. Esc goes back. You can also create a timer, note, reminder or task from this menu.
 - Open **Planner → Today** to see your completed focus minutes and the next open task. **Focus** on a task starts 25 minutes. Use Actions to choose a custom duration. When the block ends you can mark the task done during the five-minute break. Finishing a block never automatically checks off a task.
 - Ask **Brief me** or type **/today** for your next task, next reminder today and active timers. This runs locally.
-- Choose **Local Only** in Actions to block chat providers (including Ollama), model tests, memory suggestions, Edge speech and new model downloads. The switch applies to all profiles and persists across restarts. Use a cached Whisper model and an installed voice. This is an application preference, not a network firewall. Chat history and notes remain saved and may enter future prompts once you turn model access back on.
+- Choose **Local Only** in Actions to block chat providers (including Ollama), model tests, memory suggestions and new model downloads. The switch applies to all profiles and persists across restarts. Use a cached Whisper model for input. Both speaking voices are bundled. This is an application preference, not a network firewall. Chat history and notes remain saved and may enter future prompts once you turn model access back on.
 
 ### Spend time with Salieri
 
@@ -58,9 +68,9 @@ Try “add routine Stretch weekdays”, “list routines”, “check routine St
 
 ## Planner and conversations
 
-Open **Planner** beside the character to see today’s tasks, overdue work, reminders and notes. You can check off a task, edit a reminder, snooze a recent alert or search notes. The planner is shared across chats. Notes use the same storage as Memory and may enter model context.
+Open **Planner** in the chat composer to see today’s tasks, overdue work, reminders and notes. You can check off a task, edit a reminder, snooze a recent alert or search notes. The planner is shared across chats. Notes use the same storage as Memory and may enter model context.
 
-**Chats** searches conversation history and exports the current conversation as a plain text file in Downloads. **New chat** starts a separate conversation with its own history. Saved facts, preferences and the planner remain shared. Clearing history clears only the active conversation. Use **•••** on a message to copy, read aloud, edit and resend, or regenerate an AI reply. Resending keeps the earlier exchange. The selected voice engine processes the text for read-aloud.
+**Chats** searches conversation history and exports the current conversation as a plain text file in Downloads. **New chat** starts a separate conversation with its own history. Saved facts, preferences and the planner remain shared. **Chats → Clear chat** clears only the active conversation. Use **•••** on a message to copy, read aloud, edit and resend, or regenerate an AI reply. Resending keeps the earlier exchange. The selected voice engine processes the text for read-aloud.
 
 **Settings → Desktop** lets you choose global shortcuts, enable sign-in launch and schedule quiet hours. Start with Windows and global push-to-talk are off by default. Quiet hours suppress check-ins and automatic narration. Timers and reminder notifications still appear. Leave Salieri running for alerts.
 
@@ -116,7 +126,7 @@ Usage shows successful requests and estimated token totals per profile and calen
 
 Hold Ctrl+Space with Salieri focused for one voice message and release to transcribe. Review the draft and press Enter to send. Turn off transcript review for immediate submission. This shortcut works in character mode or chat. With an active call, use the on-screen controls.
 
-Settings → Voice offers English and Indonesian voices with rate and pitch controls. Edge speech sends reply text to Microsoft. Installed voice uses a Windows voice for the chosen language when the WebView can access it. If unavailable, it falls back to text. Voice turns can play sentence by sentence while later words arrive. The character estimates mouth shapes from Edge audio and uses timed motion for installed voices.
+In **Settings → Voice → Speaking voice**, preview the female (F4) and male (M4) chibi voices, choose English or Bahasa Indonesia and adjust speaking speed. The current character selects the voice, including for imported cards. Both run on your CPU using the same bundled Supertonic 3 model. No speech key or network connection is needed. [Voice setup and model license](../docs/VOICE.md).
 
 Both characters blink, breathe and react to the reply, with distinct expressions for listening, thinking and speaking. Mouth movement follows the volume of the reply when Web Audio is available. The Windows reduced motion setting disables the animated poses and mouth movement.
 
@@ -127,11 +137,11 @@ Both characters blink, breathe and react to the reply, with distinct expressions
 
 - **Interrupt by speaking** · In a hands-free call, opt in to microphone monitoring during replies. Use headphones. The WebView asks for microphone access and checks echo cancellation. Say “Hey” and wait for Listening before your question. The trigger sound is discarded and may clip the first word. Pause or end the call to turn monitoring off. The Interrupt button remains available without monitoring.
 
-In **Settings → Voice**, select a microphone, test its signal, set spoken language and preview a voice. Adjust speech sensitivity, the noise gate and the hands-free pause. Whisper defaults to Small. You can download another model ahead of time and check its disk usage. Each new model needs a connection to download once. Live captions use recent speech and can change during final transcription. Recordings are processed locally in memory. Transcripts go to your configured chat provider and become part of chat history. For local conversations with Ollama, choose an installed voice or turn voice output off after downloading the models.
+In **Settings → Voice**, select a microphone, test its signal, set spoken language and preview a voice. Adjust speech sensitivity, the noise gate and the hands-free pause. Whisper defaults to Small. You can download another model ahead of time and check its disk usage. Each new model needs a connection to download once. Live captions use recent speech and can change during final transcription. Recordings are processed locally in memory. Transcripts go to your configured chat provider and become part of chat history.
 
 ## Daily chat test
 
-With an up-to-date Windows build in `release/win-unpacked`, run `npm.cmd run vite:build` and `npm.cmd run test:daily` from `desktop`. The test opens the production interface in headless Edge on localhost port 5174. It starts the packaged backend with a temporary Local Only profile and uses the real clock and database. It checks the visible answers, follows a timer through pause, resume, cancellation and a separate expiry, then reloads the chat and checks the history, reminder and saved note. It needs no API key. Native window controls, speech and model responses are outside this check.
+With an up-to-date Windows build in `release/win-unpacked`, run `npm.cmd run vite:build` and `npm.cmd run test:daily` from `desktop`. The test opens the production interface in headless Edge on localhost port 5174. It starts the packaged backend with a temporary Local Only profile and uses the real clock and database. It checks the visible answers, follows a timer through pause, resume, cancellation and a separate expiry, then reloads the chat and checks the history, reminder and saved note. It needs no API key. Set `$env:SALIERI_VOICE_TEST="1"` to also play both offline previews. The test replaces native window controls and uses no chat provider.
 
 ## Data and keys
 
@@ -163,14 +173,16 @@ npm test
 npm run dev
 ~~~
 
-For optional development voice and semantic dependencies install `backend/requirements-optional.txt` into that virtual environment. The release packages its own voice runtime independently.
+For optional development voice and semantic dependencies install `backend/requirements-optional.txt` into that virtual environment. From the project root, run `python backend/scripts/prepare_speech.py` once for the two speech presets and shared weights. The release packages its own voice runtime independently.
 
 From `desktop`, run the following to type-check, build and verify a portable archive. The first build downloads embedded Python and dependencies. Later builds reuse `backend/dist/python` and `src-tauri/target/voice`. The smoke test uses a temporary profile and a local API fixture.
 
 ~~~powershell
 npm run build
-python -m zipfile -e ../release/Salieri-AI-0.6.1-windows-x64.zip src-tauri/target/verify
+python -m zipfile -e ../release/Salieri-AI-0.6.2-windows-x64.zip src-tauri/target/verify
 ../backend/.venv/Scripts/python.exe scripts/smoke_windows.py src-tauri/target/verify
 ~~~
+
+To check the built chat against the unpacked backend, run `npm run test:daily` from `desktop` with Edge installed. The test uses an empty Local Only profile and replaces native window controls. Set `$env:SALIERI_SCREENSHOTS='1'` to save screenshots in `desktop/visual-results`.
 
 This build is unsigned. Distribution and automatic updates are separate from local packaging.

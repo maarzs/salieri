@@ -10,6 +10,8 @@ type Result = {
 };
 
 export type LibraryProps = {
+  onClearHistory: () => void;
+  drafts: ReadonlyMap<number, string>;
   onActions:()=>void;
   localOnly:boolean;
   send: (data: Record<string, unknown>) => void;
@@ -19,7 +21,7 @@ export type LibraryProps = {
   onStop: () => void;
 };
 
-export function ChatLibrary({onActions,localOnly,send, disabled, speaking, isThinking, onStop, onJump}: LibraryProps & {onJump: (id:string) => void}) {
+export function ChatLibrary({onClearHistory, drafts, onActions,send, disabled, speaking, isThinking, onStop, onJump}: LibraryProps & {onJump: (id:string) => void}) {
   const modal = useRef<HTMLDialogElement>(null);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [active, setActive] = useState<number>();
@@ -30,6 +32,7 @@ export function ChatLibrary({onActions,localOnly,send, disabled, speaking, isThi
   const [notice, setNotice] = useState('');
   const latest = useRef(0);
   const jump = useRef('');
+  const search = useRef<HTMLInputElement>(null);
   const locked = disabled || speaking || isThinking || busy;
 
   function request(action: string, extra: Record<string, unknown> = {}) {
@@ -49,6 +52,7 @@ export function ChatLibrary({onActions,localOnly,send, disabled, speaking, isThi
       if (result.error) { setNotice(result.error); return; }
       setActive(result.active);
       if (result.threads) setThreads(result.threads);
+      if (result.action === 'list') requestAnimationFrame(() => search.current?.focus());
       if (result.matches) {
         const matches = result.matches;
         setMore(matches.length === 30);
@@ -74,6 +78,7 @@ export function ChatLibrary({onActions,localOnly,send, disabled, speaking, isThi
   }, [busy]);
 
   const open = (create = false) => {
+    setMore(false);
     setQuery('');
     setHits([]);
     setThreads([]);
@@ -86,9 +91,9 @@ export function ChatLibrary({onActions,localOnly,send, disabled, speaking, isThi
       <button disabled={locked} onClick={() => open()} title="Search and export conversations">
         <Icon name="chat" size={15}/> Chats
       </button>
-      <button disabled={locked} onClick={() => open(true)}>＋ New chat</button>
+      <button disabled={locked} onClick={() => open(true)}><Icon name="pen" size={15}/> New chat</button>
       {!speaking && !isThinking && <button className="action-key" disabled={locked} onClick={onActions} title="Actions · Ctrl+K">
-        {localOnly?'Local Only':'Actions'} <kbd>Ctrl K</kbd>
+        Actions <kbd>Ctrl K</kbd>
       </button>}
       {(isThinking || speaking) && <button className="chat-stop" onClick={onStop}>
         <Icon name="stop" size={14}/>{speaking ? 'Stop reading' : 'Stop'}
@@ -107,7 +112,7 @@ export function ChatLibrary({onActions,localOnly,send, disabled, speaking, isThi
           request('search', {query});
         }
       }}>
-        <input className="settings-field__input" type="search" placeholder="Search all messages"
+        <input ref={search} className="settings-field__input" type="search" placeholder="Search all messages"
           aria-label="Search all messages" maxLength={200} value={query}
           disabled={busy} onChange={event => {
             setQuery(event.target.value);
@@ -121,7 +126,7 @@ export function ChatLibrary({onActions,localOnly,send, disabled, speaking, isThi
         {!query.trim() && threads.map(thread =>
           <button key={thread.id} disabled={locked} aria-current={thread.id === active}
             onClick={() => thread.id === active ? modal.current?.close() : request('switch',{thread:thread.id})}>
-            <strong>{thread.title}</strong>
+            <strong>{drafts.get(thread.id)?.trim() && <em>Draft · </em>}{thread.title}</strong>
             <span>{thread.id === active ? 'Current · ' : ''}{thread.count} {thread.count === 1 ? 'exchange' : 'exchanges'}</span>
           </button>)}
         {hits.map(hit => <button key={hit.id} disabled={locked} title="Open this chat"
@@ -136,6 +141,13 @@ export function ChatLibrary({onActions,localOnly,send, disabled, speaking, isThi
       <p role="status">{busy ? 'Working…' : notice || 'Saved memories are shared across chats.'}</p>
       <button className="settings-btn" disabled={locked || !threads.find(t=>t.id === active)?.count}
         onClick={() => request('export')}>Export current chat to Downloads (.txt)</button>
+      <button className="clear-chat" disabled={locked || !threads.find(t=>t.id === active)?.count}
+        onClick={() => {
+          if (window.confirm('Clear the messages in this conversation?')) {
+            modal.current?.close();
+            onClearHistory();
+          }
+        }}><Icon name="clear" size={15}/> Clear chat</button>
     </dialog>
   </>;
 }

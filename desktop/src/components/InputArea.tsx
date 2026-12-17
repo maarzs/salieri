@@ -8,7 +8,8 @@ interface InputAreaProps {
   name?:string;
   draft: string;
   onDraft: (value: string) => void;
-  onSend: (content: string, image?: string) => void;
+  onSend: (content: string, image?: string) => boolean | void;
+  tools?: React.ReactNode;
   imageTarget?: string;
   onVoiceRecord: () => void;
   onVoiceCall?: () => void;
@@ -22,7 +23,7 @@ interface InputAreaProps {
 }
 
 export function InputArea({
-  name="Salieri", draft, onDraft, onSend, imageTarget, onVoiceRecord, onVoiceCall, onOpenSettings, onToggleChat,
+  name="Salieri", draft, onDraft, onSend, tools, imageTarget, onVoiceRecord, onVoiceCall, onOpenSettings, onToggleChat,
   isRecording, disabled, visible, voice, onCancel,
 }: InputAreaProps) {
   const [image, setImage] = React.useState('');
@@ -42,6 +43,20 @@ export function InputArea({
   const canSend = !disabled && !isRecording && (image ? image.startsWith('data:image/') : !!draft.trim());
   const compact = !!onToggleChat;
   const partial = usePartialTranscript(voice.phase);
+  const editor = React.useRef<HTMLTextAreaElement>(null);
+  const formId = React.useId();
+  React.useLayoutEffect(() => {
+    const area = editor.current;
+    if (!area || compact) return;
+    // Keep the editor's footprint while measuring. A temporary one-line
+    // editor otherwise expands the transcript and clamps its scroll position.
+    const form = area.form;
+    if (!form) return;
+    form.style.height = area.offsetHeight + 'px';
+    area.style.height = 'auto';
+    area.style.height = Math.min(108, area.scrollHeight) + 'px';
+    form.style.removeProperty('height');
+  }, [draft, partial, compact, voice.phase]);
   const micLabel = isRecording ? 'Stop and transcribe' : 'Voice input';
   const speaking = voice.phase === 'speaking';
   const capturing = ['starting', 'listening', 'transcribing'].includes(voice.phase);
@@ -54,21 +69,34 @@ export function InputArea({
         clear={()=>{selecting.current++;setImage('');}}/>}
       {imageTarget && <input type="file" hidden ref={chooser} accept="image/png,image/jpeg,image/webp"
         onChange={e=>{void choose(e.target.files?.[0]);e.target.value='';}}/>}
-      <form className={compact ? 'composer compact-input' : 'composer'} onSubmit={event => {
+      <div className={compact ? 'composer compact-input' : 'composer-box'}>
+      <form id={formId} className="message-editor" onSubmit={event => {
         event.preventDefault();
         if (!canSend) return;
-        onSend(draft.trim() || 'Describe this image.', image || undefined);
+        if (onSend(draft.trim() || 'Describe this image.', image || undefined) === false) return;
         setImage('');
         onDraft('');
+        editor.current?.focus();
       }}>
-        {imageTarget && !capturing && <button type="button" aria-label="Attach image" title="Attach or paste an image"
-          onClick={()=>chooser.current?.click()}><Icon name="photo"/></button>}
-        <input type="text" onPaste={event=>{
+        <textarea ref={editor} rows={1} enterKeyHint="send"
+          title="Enter to send · Shift+Enter for a new line"
+          onKeyDown={event=>{
+            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
+            event.preventDefault();
+            if (!event.repeat) event.currentTarget.form?.requestSubmit();
+          }}
+          onPaste={event=>{
           const file = event.clipboardData.files[0];
           if (imageTarget && file) {event.preventDefault(); void choose(file);}
         }} value={capturing ? partial : draft} onChange={event => onDraft(event.target.value)}
           placeholder={hint} aria-label={'Message '+name}
           autoFocus={!compact} disabled={capturing} />
+      </form>
+      <div className="composer-footer">
+        {tools}
+        <div className="composer-buttons">
+        {imageTarget && !capturing && <button type="button" aria-label="Attach image" title="Attach or paste an image"
+          onClick={()=>chooser.current?.click()}><Icon name="photo"/></button>}
         {(speaking || capturing) && (
           <button type="button" title={speaking ? 'Stop playback' : 'Cancel voice input'}
             aria-label={speaking ? 'Stop playback' : 'Cancel voice input'} onClick={onCancel}>
@@ -88,9 +116,11 @@ export function InputArea({
           onClick={onOpenSettings}><Icon name="settings" /></button>}
         {onToggleChat && <button type="button" title="Open chat" aria-label="Open chat"
           onClick={onToggleChat}><Icon name="chat" /></button>}
-        {!capturing && <button type="submit" className="send" aria-label="Send message" title="Send message"
+        {!capturing && <button type="submit" form={formId} className="send" aria-label="Send message" title="Send message"
           disabled={!canSend}><Icon name="send" /></button>}
-      </form>
+        </div>
+      </div>
+      </div>
     </div>
   );
 }

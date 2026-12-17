@@ -25,15 +25,17 @@ export function stopCurrentAudio() {
 export function playBase64Audio(data: string, callbacks: PlaybackCallbacks) {
   stopCurrentAudio();
   prepareAudio();
-  const audio = new Audio('data:audio/mpeg;base64,' + data);
+  const audio = new Audio('data:audio/wav;base64,' + data);
   let source: MediaElementAudioSourceNode | undefined;
   let analyser: AnalyserNode | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
+  let watchdog: ReturnType<typeof setInterval> | undefined;
   let active = true;
   const cleanup = () => {
     active = false;
     release = undefined;
     clearInterval(timer);
+    clearInterval(watchdog);
     audio.onplaying = audio.onended = audio.onerror = null;
     audio.pause();
     source?.disconnect();
@@ -41,10 +43,10 @@ export function playBase64Audio(data: string, callbacks: PlaybackCallbacks) {
     audio.removeAttribute('src');
   };
   release = cleanup;
-  const finish = (failed: boolean) => {
+  const finish = (failed: boolean, reason?: string) => {
     if (!active) return;
     cleanup();
-    if (failed) callbacks.onError();
+    if (failed) callbacks.onError(reason);
     else callbacks.onEnd();
   };
   audio.onplaying = () => {
@@ -92,63 +94,17 @@ export function playBase64Audio(data: string, callbacks: PlaybackCallbacks) {
   };
   audio.onended = () => finish(false);
   audio.onerror = () => finish(true);
-  void audio.play().catch(() => finish(true));
-}
-
-interface LocalSpeech {
-  text: string;
-  lang: string;
-  rate: number;
-  pitch: number;
-}
-
-/** Never use the browser default. It can be a network voice. */
-export function playLocalSpeech(spec: LocalSpeech, callbacks: PlaybackCallbacks) {
-  stopCurrentAudio();
-  const synth = window.speechSynthesis;
-  if (!synth || typeof SpeechSynthesisUtterance === 'undefined') {
-    callbacks.onError('Local speech is unavailable in this WebView. Read the reply in chat.');
-    return;
-  }
-  const utterance = new SpeechSynthesisUtterance(spec.text);
-  let active = true, started = false;
-  let timeout: ReturnType<typeof setTimeout>;
-  const cleanup = () => {
-    active = false;
-    release = undefined;
-    clearTimeout(timeout);
-    synth.removeEventListener('voiceschanged', speak);
-    utterance.onstart = utterance.onend = utterance.onerror = null;
-  };
-  const fail = () => {
+  // A lost output device can leave play() pending or stop progress without
+  // an error event. A failed reply must pause hands-free, never reopen the mic.
+  let position = audio.currentTime;
+  let stalled = 0;
+  watchdog = setInterval(() => {
     if (!active) return;
-    cleanup();
-    if (started) synth.cancel();
-    callbacks.onError('Local voice unavailable. Install a Windows speech voice for ' + spec.lang + '.');
-  };
-  const speak = () => {
-    if (!active || started) return;
-    const lang = spec.lang.toLowerCase();
-    const voices = synth.getVoices().filter(v => v.localService);
-    const voice = voices.find(v => v.lang.toLowerCase() === lang) ??
-      voices.find(v => v.lang.toLowerCase().split('-')[0] === lang.split('-')[0]);
-    if (!voice) return; // Wait briefly for asynchronous Windows voice enumeration.
-    started = true;
-    clearTimeout(timeout);
-    timeout = setTimeout(fail, 12000 + spec.text.length * 250);
-    utterance.lang = voice.lang;
-    utterance.voice = voice;
-    utterance.rate = spec.rate;
-    utterance.pitch = spec.pitch;
-    utterance.onstart = callbacks.onStart;
-    utterance.onerror = fail;
-    utterance.onend = () => { if (active) { cleanup(); callbacks.onEnd(); } };
-    try { synth.speak(utterance); } catch { fail(); }
-  };
-  release = () => { cleanup(); if (started) synth.cancel(); };
-  timeout = setTimeout(fail, 1800);
-  synth.addEventListener('voiceschanged', speak);
-  speak();
+    stalled = audio.currentTime > position ? 0 : stalled + 1;
+    position = audio.currentTime;
+    if (stalled >= 12) finish(true, 'Playback stalled. Check your audio output and try again.');
+  }, 1000);
+  void audio.play().catch(() => finish(true));
 }
 
 /** Optional interruption detector. Samples never leave the analyser. */

@@ -11,8 +11,8 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/maarzs/salieri/releases/download/v0.6.1/Salieri-AI-0.6.1-windows-x64.zip">Download for Windows x64</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/maarzs/salieri/releases/tag/v0.6.1">Release notes &amp; checksum</a>
+  <strong><a href="https://github.com/maarzs/salieri/releases/download/v0.6.2/Salieri-AI-0.6.2-windows-x64.zip">Download for Windows x64</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/maarzs/salieri/releases/tag/v0.6.2">Release notes &amp; checksum</a>
   &nbsp; · &nbsp; <a href="desktop/README.md">Setup guide</a>
 </p>
 
@@ -21,11 +21,15 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-347d64" alt="MIT license"></a>
 </p>
 
-## What’s new in 0.6.1
+## What’s new in 0.6.2
 
-Ask Salieri for an opening question for your book club. Then say “save that as a note” and “turn that into a task for tomorrow.” Ask what’s due tomorrow, then “how about today?” Salieri keeps track of the list you’re looking at and asks which item you mean when there’s more than one match.
+Type “set a timer” and pick a duration right in the conversation. Change your mind? Say “actually, make it 30 seconds.” When a reminder fires, snooze it for ten minutes or dismiss it without opening the planner.
 
-Time checks, timer changes, and common planner requests run on your device. For less familiar wording, a model with tool support can draft an item for you to review. You can change the day of a proposed task or decline it before anything is saved.
+Write a reply, switch chats to look something up, and come back to your draft. Salieri keeps unsent text in each chat until you quit. In **Planner**, combine a search with **Overdue** or **Due today** to find the task you need.
+
+Both characters now speak offline in English and Bahasa Indonesia. Hear the two chibi voices in **Settings → Voice → Speaking voice** and adjust their speed.
+
+## Make Salieri your own
 
 Create a personality in **Settings → Character** or bring a Character Card V2 JSON or PNG. Preview the compact chat and voice prompts locally, give the character custom greetings and pet reactions, and see an estimated input breakdown after a request. [Read the card guide](desktop/README.md#character-cards-in-061).
 
@@ -39,7 +43,7 @@ Right-click Salieri to open **Companion**. Drag a treat over, try on cat ears or
   <img src="docs/screenshots/week.png" width="31%" alt="Review seven days of focus sessions and routines">
 </p>
 
-Press **Ctrl+K** for quick actions, start a focus session from a task, or check off a daily routine. Open **Planner → Week** to see your last seven days. Type **/today** for a local briefing. **Local Only** pauses chat providers, online speech and new model downloads.
+Press **Ctrl+K** for quick actions, start a focus session from a task, or check off a daily routine. Open **Planner → Week** to see your last seven days. Type **/today** for a local briefing. **Local Only** pauses chat providers and new model downloads.
 
 ## Meet Salieri
 
@@ -57,7 +61,7 @@ The two characters have different voices and personalities. One is sharp-tongued
 
 ## Get started
 
-The [portable ZIP](https://github.com/maarzs/salieri/releases/download/v0.6.1/Salieri-AI-0.6.1-windows-x64.zip) includes the app, Python runtime and voice dependencies. You need Windows 10 or 11 x64 with WebView2. Local commands work without a chat model. The Windows build is unsigned.
+The [portable ZIP](https://github.com/maarzs/salieri/releases/download/v0.6.2/Salieri-AI-0.6.2-windows-x64.zip) includes the app, Python runtime and voice dependencies. You need Windows 10 or 11 x64 with WebView2. Local commands work without a chat model. The Windows build is unsigned.
 
 1. **Extract the entire ZIP** and run `Salieri AI.exe`. Keep the `backend` folder beside it. If you’re upgrading, quit the previous version from the tray first.
 2. **Choose a provider** in Settings. Bring your own API key or run an installed model on your PC.
@@ -74,7 +78,7 @@ Testing a connection sends a short prompt. Your API provider may charge for that
 
 - **Microphone** · Opening a call leaves the mic off. Start it explicitly. Hands-free mode listens again after each reply and pauses after 12 seconds without speech. Hiding or minimizing the window pauses capture.
 - **Transcription** · Whisper downloads its model on first use and processes microphone audio locally in memory. Your chat provider receives the transcript and relevant conversation context.
-- **Spoken replies** · With voice output enabled, Microsoft Edge TTS receives reply text. For local conversations, use a local Ollama model and turn off **Voice output (TTS)** after downloading any models you need.
+- **Spoken replies** · The [two character voices](docs/VOICE.md) run on your CPU. The Windows download includes the shared speech model, so playback works without a speech API key or an extra download.
 - **Saved data** · The portable app keeps settings, conversations, remembered facts and reminders in `%APPDATA%\Salieri`. Windows protects saved API keys for your account. Clearing chat history leaves remembered facts and reminders intact.
 
 See the [desktop guide](desktop/README.md) for microphone controls, key removal and profile storage.
@@ -91,4 +95,4 @@ The root Electron project is the legacy client. For that version, see the [0.3.1
 
 ---
 
-Inspired by the Amadeus system in *Steins;Gate 0*. Released under the [MIT License](LICENSE).
+Inspired by the Amadeus system in *Steins;Gate 0*. Salieri’s code uses the [MIT License](LICENSE). The bundled speech model has [separate terms](docs/VOICE.md#model-terms).

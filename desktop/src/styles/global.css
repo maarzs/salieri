@@ -128,19 +128,19 @@ button:hover:not(:disabled) { color: var(--ink); background: color-mix(in srgb, 
 }
 .compact-input { background: var(--surface); box-shadow: 0 3px 10px #0003; }
 .composer:focus-within { border-color: var(--mint); }
-.composer input { min-width: 0; flex: 1; outline: none; }
-.composer button, .title-bar__btn {
+
+.composer-buttons button, .title-bar__btn {
   width: 32px;
   height: 32px;
   flex: none;
   border-radius: 50%;
   color: var(--muted);
 }
-.composer .send, .settings-btn--primary, .error-boundary__btn {
+.composer-buttons .send, .settings-btn--primary, .error-boundary__btn {
   color: var(--on-accent);
   background: var(--mint);
 }
-.composer .send:hover:not(:disabled), .settings-btn--primary:hover:not(:disabled), .error-boundary__btn:hover:not(:disabled) {
+.composer-buttons .send:hover:not(:disabled), .settings-btn--primary:hover:not(:disabled), .error-boundary__btn:hover:not(:disabled) {
   background: color-mix(in srgb, var(--mint) 90%, var(--ink));
   color: var(--on-accent);
 }
@@ -212,11 +212,7 @@ button:hover:not(:disabled) { color: var(--ink); background: color-mix(in srgb, 
 .settings-btn, .error-boundary__btn { flex: 1; padding: 8px 14px; font-weight: 600; border: 1px solid var(--line); }
 .settings-panel__loading { padding: 20px; color: var(--muted); }
 
-/* The companion stays attached to the composer while the transcript scrolls. */
-.companion-strip { display: flex; align-items: center; gap: 6px; margin: 0 16px; flex: none; }
-.companion-strip > div:nth-child(2) { min-width: 0; }
-.companion-strip small, .profiles small { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.companion-strip small { max-height: 38px; overflow-y: auto; }
+.profiles small { display:block; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
 .quick-model { font-size: 12px; color: var(--mint); max-width: 100%; display: block; cursor: pointer; }
 .quick-model option { background: var(--surface); }
 .welcome { margin: auto 0; display: grid; gap: 4px; padding: 12px; }
@@ -259,7 +255,6 @@ button:hover:not(:disabled) { color: var(--ink); background: color-mix(in srgb, 
 .fact small { text-transform: capitalize; }
 .fact button { padding: 8px; color: var(--muted); font-size: 13px; }
 @media (max-height: 500px) {
-  .companion-strip .mascot { width: 48px; }
   .messages-container { padding: 10px 15px; }
   .settings-footer { padding: 6px 12px; }
 }
@@ -292,8 +287,6 @@ button:hover:not(:disabled) { color: var(--ink); background: color-mix(in srgb, 
 .floating-timer .active-timer { padding: 0 5px 4px 10px; }
 .floating-timer .active-timer button { min-height: 26px; }
 @media (max-width: 365px) {
-  .companion-strip { margin: 0 8px; }
-  .companion-strip .mascot { width: 50px; }
   .input-area { padding-inline: 6px; }
 }
 /* Voice and recovery */

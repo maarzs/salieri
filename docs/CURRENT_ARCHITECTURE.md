@@ -36,7 +36,7 @@
 │  │  ├─────────┤ ├──────────┤ ├───────────────┤  │   │
 │  │  │ TTS     │ │ Settings │ │ Reminders     │  │   │
 │  │  │ tts.py  │ │settings. │ │ tools/        │  │   │
-│  │  │Edge TTS │ │   py     │ │reminders.py   │  │   │
+│  │  │ONNX TTS │ │   py     │ │reminders.py   │  │   │
 │  │  ├─────────┤ └──────────┘ └───────────────┘  │   │
 │  │  │ STT     │                                  │   │
 │  │  │ stt.py  │  faster-whisper + pyaudio        │   │
@@ -120,9 +120,8 @@ User types message
 - apply_settings(): runtime switch between variants, style notes, response length
 
 ### tts.py
-- Primary: edge-tts (Microsoft Edge free TTS), async streaming to base64
-- Fallback: SAPI mentioned in docstring but not implemented
-- Runtime voice/rate/enabled toggles
+- Supertonic 3 runs locally on CPU and returns base64 WAV audio.
+- Avatar-linked F4 and M4 voices share one model and support English and Indonesian output.
 
 ### stt.py
 - faster-whisper + pyaudio

@@ -29,8 +29,8 @@ FEMALE_CHARACTER = {
         "Avoid medical, legal or financial advice."
     ),
     "greeting": "It’s Salieri. I saved you a seat. What are we working on?",
-    "voice_style": "dry, measured, slightly sardonic",
-    "default_voice": "en-US-AriaNeural",
+    "voice_style": "bright, playful chibi with a teasing lilt",
+    "default_voice": "F4",
     "default_rate": "-5%",
 }
 
@@ -46,8 +46,8 @@ MALE_CHARACTER = {
         "Stay honest about being AI. Avoid medical, legal or financial advice."
     ),
     "greeting": "Standing by, Master.",
-    "voice_style": "flat, low, mechanical, deliberate",
-    "default_voice": "en-US-GuyNeural",
+    "voice_style": "soft chibi with a determined, matter-of-fact delivery",
+    "default_voice": "M4",
     "default_rate": "-10%",
 }
 
@@ -252,7 +252,7 @@ class PersonalityEngine:
     @property
     def default_voice(self) -> str:
         """TTS voice name that matches this character's default."""
-        return self.character.get("default_voice", "en-US-AriaNeural")
+        return self.character.get("default_voice", "F4")
 
     @property
     def default_rate(self) -> str:

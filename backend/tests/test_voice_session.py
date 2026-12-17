@@ -188,26 +188,25 @@ async def test_hangup_releases_pending_synthesis(voice):
     assert not voice.voice_busy
 
 
-async def test_local_voice_does_not_use_edge(voice):
-    from tts import TTSEngine
-
-    voice.tts = TTSEngine()
-    voice.tts.engine = "local"
+async def test_voice_call_uses_bundled_wav(voice, monkeypatch):
+    import base64
+    import tts
+    voice.tts = tts.TTSEngine()
     voice.tts.set_enabled(True)
-    voice.tts.set_voice("id-ID-GadisNeural", "-10%")
-    voice.tts.pitch = "+25Hz"
+    voice.tts.set_voice("M4", "-10%")
+    seen = []
 
-    async def forbidden(text):
-        pytest.fail("local voice must never request network speech")
+    def render(text, style, speed, language):
+        seen.append((text, style, speed, language))
+        return bytes(640), 16000
 
-    voice.tts._edge_tts = forbidden
+    monkeypatch.setattr(tts, "_render", render)
     ws = await start(voice)
     await asyncio.wait_for(voice._voice_task, 2)
     packet = ws.frames("tts_audio")[0]
-    assert packet["local_speech"] == {
-        "text": "Hello there!", "lang": "id-ID", "rate": .9, "pitch": 1.25,
-    }
-    assert "audio" not in packet
+    assert seen == [("Hello there!", "M4", .9, "en")]
+    assert base64.b64decode(packet["audio"])[:4] == b"RIFF"
+    assert "local_speech" not in packet
 
 
 async def test_code_is_not_spoken_midstream(voice):

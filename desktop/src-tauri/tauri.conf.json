@@ -1,6 +1,6 @@
 {
   "productName": "Salieri AI",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "identifier": "com.salieri.app",
   "build": {
     "frontendDist": "../dist",

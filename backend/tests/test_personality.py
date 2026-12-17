@@ -147,11 +147,11 @@ def test_invalid_variant_falls_back_to_female():
 def test_default_voice_per_character():
     engine = PersonalityEngine()
     engine.apply_settings({"mascot_character": "female"})
-    assert engine.default_voice == "en-US-AriaNeural"
+    assert engine.default_voice == "F4"
     assert engine.default_rate == "-5%"
 
     engine.apply_settings({"mascot_character": "male"})
-    assert engine.default_voice == "en-US-GuyNeural"
+    assert engine.default_voice == "M4"
     assert engine.default_rate == "-10%"
 
 

@@ -245,6 +245,22 @@ def parse_reminder_intent(text: str) -> Optional[dict]:
     return None
 
 
+def _next_occurrence(fire_at, recurrence, now):
+    """Coalesce missed alerts. Preserve the local clock time across DST changes."""
+    if recurrence not in ("daily", "weekdays", "weekly"):
+        return None
+    start = datetime.fromtimestamp(fire_at)
+    today = datetime.fromtimestamp(now).date()
+    interval = 7 if recurrence == "weekly" else 1
+    days = max(0, (today - start.date()).days)
+    target = start + timedelta(days=(days // interval) * interval)
+    if target.timestamp() <= now:
+        target += timedelta(days=interval)
+    if recurrence == "weekdays" and target.weekday() >= 5:
+        target += timedelta(days=7 - target.weekday())
+    return target.timestamp()
+
+
 async def reminder_scheduler(store: ReminderStore, on_fire, interval: float = 5.0):
     """Scheduler loop: every ``interval`` seconds fire due reminders.
 
@@ -271,33 +287,23 @@ async def reminder_scheduler(store: ReminderStore, on_fire, interval: float = 5.
             for reminder in store.get_due_reminders():
                 # Another connected client can share this SQLite database.
                 # Claim this deadline before yielding to any delivery callback.
-                if reminder["recurring"]:
-                    next_fire = None
-                    if reminder["recurring"] == "daily":
-                        next_fire = reminder["fire_at"] + 86400
-                    elif reminder["recurring"] == "weekdays":
-                        dt = datetime.fromtimestamp(reminder["fire_at"])
-                        while True:
-                            dt = dt + timedelta(days=1)
-                            if dt.weekday() < 5:
-                                break
-                        next_fire = int(dt.timestamp())
-                    elif reminder["recurring"] == "weekly":
-                        next_fire = reminder["fire_at"] + 7 * 86400
-
-                    if next_fire:
-                        result = store.conn.execute("UPDATE reminders SET fire_at=? WHERE id=? AND fire_at=? AND paused IS NULL",
-                                                    (next_fire, reminder["id"], reminder["fire_at"]))
+                deadline = reminder["fire_at"]
+                next_fire = _next_occurrence(deadline, reminder["recurring"], time.time())
+                with store.conn:
+                    if next_fire is None:
+                        result = store.conn.execute(
+                            "DELETE FROM reminders WHERE id=? AND fire_at=? AND paused IS NULL",
+                            (reminder["id"], deadline))
                     else:
-                        result = store.conn.execute("DELETE FROM reminders WHERE id=?", (reminder["id"],))
-                else:
-                    result = store.conn.execute("DELETE FROM reminders WHERE id=? AND fire_at=? AND paused IS NULL",
-                                                (reminder["id"], reminder["fire_at"]))
-                if result.rowcount and reminder["kind"] == "reminder":
-                    store.conn.execute("INSERT INTO recent_alerts (message,fired_at) VALUES (?,?)",
-                                       (reminder["message"], int(time.time())))
-                    store.conn.execute("DELETE FROM recent_alerts WHERE id NOT IN (SELECT id FROM recent_alerts ORDER BY id DESC LIMIT 5)")
-                store.conn.commit()
+                        result = store.conn.execute(
+                            "UPDATE reminders SET fire_at=? WHERE id=? AND fire_at=? AND paused IS NULL",
+                            (next_fire, reminder["id"], deadline))
+                    if result.rowcount and reminder["kind"] == "reminder":
+                        reminder["alert_id"] = store.conn.execute(
+                            "INSERT INTO recent_alerts (message,fired_at) VALUES (?,?)",
+                            (reminder["message"], int(time.time()))).lastrowid
+                        store.conn.execute("DELETE FROM recent_alerts WHERE id NOT IN "
+                                           "(SELECT id FROM recent_alerts ORDER BY id DESC LIMIT 5)")
                 if not result.rowcount:
                     continue
 

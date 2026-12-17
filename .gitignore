@@ -12,6 +12,7 @@ __pycache__/
 backend/memory/*.db
 backend/venv/
 backend/py_modules/
+backend/speech_model/
 .venv/
 
 # IDE

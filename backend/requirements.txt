@@ -6,10 +6,6 @@ ollama>=0.2.0,<1.0.0           # Local model provider
 python-dotenv>=1.0.0,<2.0.0    # Loads backend/.env
 aiohttp>=3.9.0,<4.0.0          # Used to probe provider endpoints / list models
 
-# --- Voice (optional) ---
-# Text-to-speech. Without this, TTS is disabled but chat still works.
-edge-tts>=6.1.0,<8.0.0
-
 # --- Optional extras ---
 # Everything below degrades gracefully: the backend logs a warning and
 # disables just the corresponding feature if the package is absent.

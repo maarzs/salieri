@@ -36,7 +36,7 @@ try {
     preview: { host: 'localhost', port: 5174, strictPort: true } });
   browser = await chromium.launch({ headless: true, channel: 'msedge' });
   const page = await browser.newPage({ viewport: { width: 420, height: 680 }, deviceScaleFactor: 1.25 });
-  page.setDefaultTimeout(35000);
+  page.setDefaultTimeout(15000);
   // Only native window management is stubbed. Keep the real useBackend and WebSocket.
   await page.addInitScript(port => {
     let id = 0;
@@ -53,7 +53,7 @@ try {
     };
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
   }, port);
-  const box = page.locator('.input-area input[type=text]');
+  const box = page.locator('.input-area .message-editor textarea');
   const replies = page.locator('.message--salieri');
   async function open() {
     await page.goto('http://localhost:5174/');
@@ -71,7 +71,23 @@ try {
     console.log('PASS', text);
     return actual;
   }
+  const suggested = page.getByRole('group', {name:'Suggested replies'});
+  async function choose(name, pattern) {
+    const index = await replies.count();
+    await suggested.getByRole('button', {name, exact:true}).click({timeout:5000});
+    const reply = replies.nth(index);
+    await reply.getByText('Local', {exact:true}).waitFor({timeout:5000});
+    assert.match(await reply.innerText(), pattern);
+    console.log('PASS button', name);
+  }
+  async function snapshot(name) {
+    if (process.env.SALIERI_SCREENSHOTS === '1') {
+      await wait(350);
+      await page.screenshot({path:path.join(root,'visual-results',name+'-062.png')});
+    }
+  }
   await open();
+  await snapshot('welcome');
   const time = () => new Date().toTimeString().slice(0, 5);
   const before = time();
   const answer = await ask('what time is it now', /\d\d:\d\d/);
@@ -103,12 +119,109 @@ try {
   await ask('Put check the links on my list for today', /check the links/);
   await ask('Which tasks are due today?', /check the links/);
   await ask('mark that as done', /Which task/);
-  await ask('the second one', /Completed.*check the links/);
+  await snapshot('pick-task');
+  await choose(/check the links/i, /Completed.*check the links/);
   await ask('remind me to call Sam', /When/);
   await ask('what time is it now?', /\d\d:\d\d/);
   await ask('in half an hour', /call Sam/);
   await ask('actually make it in 45 minutes instead', /Moved.*Sam/);
   await ask('Have I got any reminders about Sam?', /Reminder #.*Sam/);
+  await ask('set a timer', /how long/i);
+  await box.fill('draft to keep');
+  await choose('5 min', /5 minutes/);
+  assert.equal(await box.inputValue(), 'draft to keep');
+  await ask('actually make it 30 seconds instead', /30 seconds/);
+  await ask('cancel it', /Cancelled/);
+  await ask('remind me in 3 seconds to water fern', /water fern/);
+  const actions = page.getByRole('group', {name:'Reminder actions'});
+  await actions.waitFor({timeout:9000});
+  await snapshot('alert');
+  assert(await actions.evaluate(group => {
+    const bounds = group.closest('.messages-container').getBoundingClientRect();
+    const box = group.getBoundingClientRect();
+    return box.top >= bounds.top && box.bottom <= bounds.bottom;
+  }), 'Both reminder actions should be fully visible without scrolling');
+  await open();
+  await page.locator('.chat-alert').filter({hasText:/water fern/}).waitFor({timeout:5000});
+  await snapshot('recovered');
+  await actions.getByRole('button', {name:'Snooze 10 min'}).click();
+  await actions.waitFor({state:'hidden',timeout:5000});
+  await ask('list reminders', /water fern/);
+  await ask('remind me in 3 seconds to check the oven', /check the oven/);
+  await page.goto('about:blank');
+  await wait(4000);
+  await open();
+  const recovered = page.locator('.chat-alert').filter({hasText:/check the oven/});
+  await recovered.getByRole('button', {name:'Dismiss'}).click({timeout:5000});
+  await recovered.waitFor({state:'hidden',timeout:5000});
+  await open();
+  await ask('list reminders', /water fern/);
+  assert.equal(await actions.count(), 0);
+  const button = name => page.getByRole('button', {name, exact:true});
+  await button('Planner').click({timeout:4000});
+  const planner = page.getByRole('dialog', {name:'Planner'});
+  await snapshot('planner');
+  await planner.getByRole('button',{name:'Tasks',exact:true}).click();
+  await planner.getByLabel('Filter Tasks').selectOption({label:'Done'});
+  await planner.getByLabel('Search Tasks').fill('links');
+  assert.match(await planner.innerText(), /check the links/);
+  assert.doesNotMatch(await planner.innerText(), /finish the slides/);
+  await snapshot('filtered');
+  await button('Close planner').click();
+  await box.fill('Bring chairs');
+  await box.press('Shift+Enter');
+  await box.pressSequentially('Check projector');
+  const unsent = 'Bring chairs\nCheck projector';
+  assert.equal(await box.inputValue(),unsent);
+  await snapshot('draft');
+  const transcript = page.locator('.messages-container');
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.messages-container');
+    return el.scrollHeight - el.scrollTop - el.clientHeight < 3;
+  }, undefined, {timeout:2000});
+  await transcript.evaluate(el => { el.scrollTop = 150; });
+  const jump = button('Jump to latest message');
+  await jump.waitFor();
+  await box.press('Shift+Enter');
+  await page.waitForFunction(() => document.querySelector('.message-editor textarea').clientHeight >= 60);
+  assert(await transcript.evaluate(el => el.scrollTop < 175));
+  await box.press('Backspace');
+  await jump.click();
+  await jump.waitFor({state:'hidden'});
+  await button('New chat').click();
+  await page.locator('.welcome').waitFor({timeout:5000});
+  assert.equal(await box.inputValue(),'');
+  await box.fill('second draft');
+  await button('Chats').click();
+  const original = page.locator('.chat-results button').filter({hasText:'what time is it now'});
+  await original.waitFor({timeout:5000});
+  await snapshot('chats');
+  await original.click();
+  await replies.first().waitFor({timeout:5000});
+  assert.equal(await box.inputValue(),unsent);
+  await button('Settings').click();
+  await snapshot('settings');
+  await button('Voice').click();
+  await button('Speaking voice').click();
+  await page.locator('#speaking-voice:focus').waitFor({timeout:4000});
+  if (process.env.SALIERI_VOICE_TEST === '1') {
+    assert.equal(await page.locator('.character-voices button').count(), 2);
+    for (const name of ['female','male']) {
+      const sample = button('Preview '+name+' voice');
+      await sample.click();
+      await page.getByText('Playing…',{exact:true}).waitFor({timeout:20000});
+      await snapshot('preview-'+name);
+      await page.waitForFunction(() => !document.querySelector('.character-voices button').disabled);
+    }
+    console.log('PASS Offline voice previews played to completion.');
+  }
+  await button('Character').click();
+  await button('Appearance').click();
+  await page.locator('#character-appearance:focus').waitFor({timeout:4000});
+  await snapshot('appearance');
+  await button('Close settings').click();
+  assert.equal(await box.inputValue(),unsent);
+  console.log('PASS Planner filters, multiline drafts across conversations and settings.');
   assert(!log.includes('HTTP Request: POST'));
   console.log('PASS Daily chat, timer firing, history, note and reminder recovery. Local Only.');
 } finally {

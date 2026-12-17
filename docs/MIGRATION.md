@@ -84,7 +84,7 @@ Implementation notes:
 
 ### Stage 4 — Voice Migration
 - STT: microphone capture -> faster-whisper -> transcription
-- TTS: edge-tts -> audio playback in WebView
+- TTS: Supertonic 3 -> WAV playback in WebView
 - Voice call mode
 - Benchmark latency: target < 500ms STT, < 1s TTS
 

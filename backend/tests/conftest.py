@@ -97,7 +97,7 @@ class FakeTTS:
     def __init__(self, audio=None):
         self.audio = audio
         self.enabled = True
-        self.voice = "en-US-AriaNeural"
+        self.voice = "F4"
         self.rate = "+10%"
         self.generate_calls = []
 

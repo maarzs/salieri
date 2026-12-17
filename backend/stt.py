@@ -30,9 +30,17 @@ MAX_SECONDS = 60
 WAIT_SECONDS = 12
 
 
+class MicrophoneError(RuntimeError):
+    """A capture error with a message suitable for the input test."""
+
+
+class MicrophoneTimeout(MicrophoneError):
+    """The driver stopped delivering samples without reporting a disconnect."""
+
+
 def _inputs(audio):
-    # DirectSound exposes full endpoint names and converts to 16 kHz.
-    # Windows also lists the same devices under MME and WASAPI.
+    # Keep the full Windows endpoint names used in saved settings. Some
+    # DirectSound drivers return unpaced blocks for blocking PyAudio reads.
     devices = {}
     for index in range(audio.get_device_count()):
         info = audio.get_device_info_by_index(index)
@@ -43,7 +51,24 @@ def _inputs(audio):
         if name in ("Primary Sound Capture Driver", "Microsoft Sound Mapper - Input"):
             continue
         devices.setdefault(host, []).append((name, index))
-    return devices.get("Windows DirectSound") or devices.get("MME") or next(iter(devices.values()), [])
+    full = devices.get("Windows DirectSound")
+    mme = devices.get("MME")
+    if not full or not mme:
+        return full or mme or next(iter(devices.values()), [])
+
+    # MME limits a device label to 31 characters. Only remap one-to-one
+    # matches; shared prefixes must never redirect a user to a different mic.
+    def mme_label(name):
+        return name[:31].strip()
+
+    inputs = []
+    for name, index in full:
+        label = mme_label(name)
+        matches = [i for short, i in mme if short in (name, label)]
+        if len(matches) == 1 and sum(mme_label(n) == label for n, _ in full) == 1:
+            index = matches[0]
+        inputs.append((name, index))
+    return inputs
 
 
 def list_microphones():
@@ -111,10 +136,16 @@ class _Capture:
 
     def read(self, audio, stream):
         try:
-            self.last_read = time.monotonic()
+            started = self.last_read = time.monotonic()
             while not self.stop.is_set():
                 data = stream.read(BLOCK, exception_on_overflow=False)
                 self.last_read = time.monotonic()
+                # Allow a full second of queued input, but reject a broken
+                # driver racing to the one-minute cap with invalid samples.
+                if self.activity.total > RATE * (self.last_read - started + 1):
+                    raise MicrophoneError(
+                        "Invalid microphone timing. Try Windows default input or another input in Settings > Voice."
+                    )
                 reason = self.activity.feed(data)
                 if self.suppress:
                     # Soft gate between words. Never attenuate a speech onset,
@@ -142,8 +173,16 @@ class _Capture:
             self.done.set()
 
     def check(self):
+        if isinstance(self.error, MicrophoneError):
+            raise self.error
         if self.error:
             raise RuntimeError("Microphone disconnected. Check your input device and retry.") from self.error
+        # Both the settings meter and normal capture need a wall-clock bound.
+        # A frozen driver can leave the last good meter reading in place.
+        if (not self.done.is_set() and not self.stop.is_set() and self.last_read is not None
+                and time.monotonic() - self.last_read > 3):
+            self.stop.set()
+            raise MicrophoneTimeout("Microphone stopped responding. Reconnect it and retry.")
 
 
 class STTEngine:
@@ -168,7 +207,7 @@ class STTEngine:
 
     async def partial(self):
         capture = self._capture
-        if not capture or not capture.activity.heard_voice or self._inference.locked():
+        if not capture or not self.recording or not capture.activity.heard_voice or self._inference.locked():
             return None
         # Bound speculative work for long utterances. Only final decoding may
         # download a model. Partial text never enters chat or persisted memory.
@@ -185,7 +224,12 @@ class STTEngine:
     @property
     def level(self):
         capture = self._capture
-        return capture.activity.level if capture and not capture.done.is_set() else 0.0
+        if not capture:
+            return 0.0
+        capture.check()
+        if capture.done.is_set() or capture.stop.is_set():
+            return 0.0
+        return capture.activity.level
 
     def start_listening(self):
         """Open the microphone. Call via asyncio.to_thread from async code."""
@@ -229,11 +273,7 @@ class STTEngine:
             return "cancelled"
         capture.hands_free = hands_free
         while not capture.done.is_set() and capture is self._capture:
-            # Some drivers hang on read after unplugging. A sample-count
-            # limit alone cannot release a waiter when no frames arrive.
-            if capture.last_read is not None and time.monotonic() - capture.last_read > 3:
-                capture.stop.set()
-                raise RuntimeError("Microphone stopped responding. Reconnect it and retry.")
+            capture.check()
             await asyncio.sleep(.04)
         if capture is not self._capture:
             return "cancelled"

@@ -164,7 +164,7 @@ async def test_update_settings_persists_and_applies(chat_backend):
     frames = ws.frames("settings")
     assert len(frames) == 1
     assert frames[0]["saved"] is True
-    assert frames[0]["settings"]["tts_voice"] == "en-GB-RyanNeural"
+    assert frames[0]["settings"]["tts_voice"] == "M4"
     assert "not_a_real_key" not in frames[0]["settings"]
 
     # Persisted to the isolated settings file.
@@ -173,16 +173,15 @@ async def test_update_settings_persists_and_applies(chat_backend):
     assert "not_a_real_key" not in on_disk
 
     # Applied to the engines immediately, no restart needed. The selected
-    # persona owns its name. Explicit voice choices must agree with the saved
-    # profile immediately, including a character change in the same update.
+    # persona owns its voice even if an old client sends a retired voice ID.
     assert chat_backend.personality.character["name"] == "Salieri"
     assert chat_backend.personality.character["variant"] == "male"
     assert chat_backend.personality.character["style_notes"] == "Extra dramatic."
     assert chat_backend.personality.character["response_length"] == "concise"
-    assert chat_backend.tts.voice == frames[0]["settings"]["tts_voice"] == "en-GB-RyanNeural"
+    assert chat_backend.tts.voice == frames[0]["settings"]["tts_voice"] == "M4"
     assert chat_backend.tts.rate == frames[0]["settings"]["tts_rate"] == "-5%"
     chat_backend._apply_user_settings()
-    assert chat_backend.tts.voice == "en-GB-RyanNeural"
+    assert chat_backend.tts.voice == "M4"
 
 
 async def test_character_selector_switches_persona_and_voice_immediately(chat_backend):
@@ -195,7 +194,7 @@ async def test_character_selector_switches_persona_and_voice_immediately(chat_ba
         "settings": {"mascot_character": "female"},
     })
     assert "sharp and prickly" in chat_backend.personality.system_prompt
-    assert chat_backend.tts.voice == "en-US-AriaNeural"
+    assert chat_backend.tts.voice == "F4"
     assert chat_backend.tts.rate == "-5%"
 
     await chat_backend.handle_message(ws, {
@@ -204,7 +203,7 @@ async def test_character_selector_switches_persona_and_voice_immediately(chat_ba
     })
     assert "Machine-like" in chat_backend.personality.system_prompt
     assert "Master" in chat_backend.personality.system_prompt
-    assert chat_backend.tts.voice == "en-US-GuyNeural"
+    assert chat_backend.tts.voice == "M4"
     assert chat_backend.tts.rate == "-10%"
 
 

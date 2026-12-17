@@ -117,7 +117,7 @@ Every major AI subsystem must be replaceable via explicit interfaces:
 |-----------|----------------------|-----------|
 | LLM | Ollama / OpenAI | chat(), chat_stream(), list_models() |
 | STT | faster-whisper | start_listening(), stop_and_transcribe() |
-| TTS | edge-tts | generate(text) → audio bytes |
+| TTS | Supertonic 3 | generate(text) → audio bytes |
 | Embeddings | sentence-transformers | encode(text) → vector |
 | Vector search | in-memory cosine | search(query, limit) → results |
 | Memory storage | SQLite | store/retrieve/search conversations and facts |

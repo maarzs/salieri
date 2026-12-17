@@ -1,59 +1,28 @@
-# Voice System
+# Salieri voice guide
 
-## Text-to-Speech (TTS)
+## Speaking voices
 
-### Current: edge-tts
-- Free Microsoft Edge TTS service (requires internet)
-- Async streaming: text → audio chunks → base64 concatenation
-- Configurable voice (default: en-US-AriaNeural) and rate (default: +10%)
-- Character-specific defaults: female → AriaNeural/-5%, male → GuyNeural/+0%
-- Runtime toggle via Settings panel
-- Graceful degradation: if edge-tts not installed, TTS silently disabled
-- 30-second timeout on generation to prevent blocking chat
+Salieri pairs a voice with the selected avatar. Open **Settings → Voice → Speaking voice** to hear either sample without switching characters. Choose English or Bahasa Indonesia and adjust the speaking speed there. **Voice output** controls automatic narration. You can still use **Read aloud** on a message while narration is off.
 
-### SAPI Fallback
-- Mentioned in docstrings but not implemented
-- Would provide offline TTS via Windows Speech API
+| Character | Supertonic 3 preset | Delivery |
+| --- | --- | --- |
+| Female | F4 | Bright, playful chibi with a teasing lilt |
+| Male | M4 | Soft chibi with a determined, matter-of-fact delivery |
 
-### Audio Delivery
-- Generated audio sent as base64 in WebSocket frame (`tts_audio`)
-- Frontend plays via `new Audio('data:audio/wav;base64,...')`
-- `tts_done` frame always sent as end-of-turn marker regardless of TTS success/failure
+Character cards follow the chosen avatar. Both voices share one local model. Salieri adjusts pitch and pacing locally for the chibi delivery. The first utterance loads it into memory. Chat, reminders, calls, read-aloud and previews use the same offline synthesis path. If the model is missing, Salieri keeps the text and does not contact a speech provider. Chat requests can still use your configured model provider.
 
-## Speech-to-Text (STT)
+## Model terms
 
-### Current: faster-whisper
-- Local offline transcription via CTranslate2 Whisper implementation
-- Model sizes: configurable via SALIERI_STT_MODEL (default: small)
-- CUDA auto-detection with CPU/int8 fallback
-- Lazy model loading at startup (if faster-whisper installed)
+The [Supertonic 3 weights and voice styles](https://huggingface.co/Supertone/supertonic-3) are distributed separately from Salieri’s MIT-licensed code. **Use and distribution of the model and its derivatives are subject to the BigScience Open RAIL-M license, including paragraph 5 and the use restrictions in Attachment A. You must comply with those restrictions.** The unmodified license is included at `backend/speech_model/LICENSE` in the Windows package and [available from Supertone](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE). Keep the license and these notices with any redistributed copy. The [Supertonic SDK](https://pypi.org/project/supertonic/) is MIT licensed.
 
-### Audio Capture
-- pyaudio: opens mic at 16kHz, 16-bit, mono
-- Recording on background daemon thread
-- Frames buffered in memory (list of byte chunks)
-- On stop: write to temp WAV file, transcribe, delete temp file
+## Microphone
 
-### Flow
-```
-User clicks mic → stt_start → PyAudio opens mic → recording thread starts
-User clicks mic again → stt_stop → thread joins → WAV written → whisper transcribes
-  → stt_result sent to frontend
-  → auto-triggers handle_chat() with transcribed text
-```
+Choose and test your input in **Settings → Voice**. A mic check shows levels without sending speech to a provider. Hold **Ctrl+Space** to talk, or tap the mic and tap again to finish. With transcript review on, you can edit the result before sending. Calls can listen hands-free after you start them. Cancel or hide the window to pause.
 
-## Voice Call Mode
-- Frontend sends voice_call_start/end
-- Backend sets active_voice_call flag
-- UI switches to full-screen VoiceCall component (Avatar + End button)
-- No special audio handling — same STT/TTS pipeline
+Whisper transcribes audio locally. Download the desired recognition model before enabling Local Only. The speech synthesis model is separate and already included in the Windows build.
 
-## Risks for Migration
+## Building from source
 
-- edge-tts requires internet; no offline fallback currently
-- pyaudio has notoriously difficult Windows installation (C extension)
-- Audio device changes while recording not handled
-- No echo cancellation or noise suppression
-- Voice call mode is UI-only; no continuous listening loop
-- Base64 audio encoding doubles bandwidth; consider binary WebSocket frames
-- WebView2 audio playback requires user gesture in some configurations
+Install `backend/requirements-optional.txt` into your development environment and run `python backend/scripts/prepare_speech.py` from the repository root. It verifies SHA-256 hashes for the pinned ONNX assets, F4, M4 and the license. The Windows build runs this step automatically. The assets take about 398 MB on disk.
+
+The backend loads Supertonic with automatic downloads disabled and sends mono PCM WAV audio to the desktop. The desktop uses the waveform for mouth movement. In a development checkout, use `npm run test:daily` in `desktop` with `SALIERI_VOICE_TEST=1` to exercise both previews against the unpacked Windows backend.

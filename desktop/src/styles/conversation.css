@@ -1,0 +1,86 @@
+/* Expanded chat. Keep the compact reply at its fixed desktop height. */
+.title-bar:has(.companion-portrait) { padding:9px 12px 6px 8px; border:0; }
+.companion-portrait {
+  flex:none; position:relative; width:44px; height:44px; overflow:hidden;
+  border-radius:50%; background:color-mix(in srgb,var(--mint) 17%,var(--lift));
+}
+.companion-portrait .mascot--small { width:106px; margin:-5px 0 0 -31px; }
+.companion-portrait:focus-within { outline:2px solid var(--mint); outline-offset:2px; }
+.title-bar .companion-open { color:var(--ink); font-size:16px; gap:6px; max-width:100%; }
+.title-bar .companion-open span { max-width:none; min-width:0; }
+.title-bar .companion-open svg { flex:none; color:var(--mint); }
+.title-bar__label small, .title-bar__label .quick-model { color:var(--muted); font-size:12px; }
+.title-bar__label .live-status { color:var(--mint); }
+.chat-area .chat-nav { gap:4px; margin:0 16px; padding:2px 0 7px; border-bottom:1px solid color-mix(in srgb,var(--line) 65%,transparent); }
+.chat-area .chat-nav button { font-weight:500; font-size:12.5px; padding:6px 8px; gap:6px; }
+.chat-area .chat-nav .action-key { color:inherit; background:none; }
+.chat-area .chat-nav button:hover:not(:disabled) { color:var(--ink); background:var(--lift); }
+.chat-nav .action-key kbd { font-size:10px; }
+.chat-library .clear-chat { align-self:center; padding:5px 12px; gap:6px; color:var(--muted); font-size:13px; }
+.chat-library .clear-chat:hover:not(:disabled) { color:var(--danger); }
+.chat-results em { color:var(--mint); font-style:normal; }
+
+/* Reading order stays intact when the action menu expands. */
+.app-container .chat-area { position:relative; }
+.chat-area .to-latest {
+  position:absolute; bottom:10px; right:18px; width:34px; height:34px;
+  border-radius:50%; background:var(--lift); border:1px solid var(--line);
+  color:var(--mint); box-shadow:0 2px 9px #0002;
+}
+.chat-area .to-latest:hover { background:var(--user); color:white; }
+.chat-area .messages-container { overflow-anchor:none; padding:15px 20px 12px; gap:12px; }
+.chat-area .message--user { background:none; padding:0; color:var(--ink); }
+.bubble-text {
+  padding:9px 14px; border-radius:17px 17px 4px 17px;
+  background:var(--user); color:#f7fff9; width:fit-content; margin-left:auto;
+}
+.chat-area .message--salieri { line-height:1.55; padding:1px 0; max-width:calc(100% - 19px); }
+.agenda-reply { display:grid; gap:7px; }
+.agenda-reply > div { padding-left:10px; border-left:2px solid color-mix(in srgb,var(--mint) 52%,var(--line)); }
+.agenda-reply span { color:var(--mint); margin-right:4px; font-size:12px; font-weight:600; }
+.agenda-reply small { display:block; color:var(--muted); font-variant-numeric:tabular-nums; }
+.chat-area .message-info { font-size:11px; margin-top:3px; gap:6px; line-height:1.25; }
+.chat-area .message-info span { color:var(--muted); font-weight:600; }
+.chat-area .message-info time { color:color-mix(in srgb,var(--muted) 84%,var(--surface)); font-variant-numeric:tabular-nums; }
+.chat-area .message-info button { padding:0 3px; min-height:18px; }
+.chat-area .message--user :is(.message-info,.message-actions) { color:var(--muted); }
+.chat-area .message--user :is(.message-info,.message-actions) button:hover { color:var(--ink); background:var(--lift); }
+.chat-area .message-actions button { color:var(--mint); min-height:28px; }
+.chat-area .chat-choices { margin-top:7px; }
+.chat-area .chat-choices button { border-radius:10px; font-weight:500; background:color-mix(in srgb,var(--mint) 6%,var(--surface)); }
+.chat-area .chat-choices button:hover:not(:disabled) { background:var(--lift); }
+.chat-area .welcome { padding:6px 10px; grid-template-columns:minmax(0,1fr); }
+.chat-area .welcome-day { font-size:12px; letter-spacing:.04em; }
+.chat-area .welcome h2 { line-height:1.2; }
+.chat-area .welcome button { gap:12px; color:var(--ink); }
+.chat-area .welcome button svg { color:var(--mint); flex:none; }
+.chat-area .welcome button svg:last-child { margin-left:auto; color:var(--muted); }
+
+/* Editor and utility row are siblings so planner forms don't nest inside chat. */
+.composer-box {
+  padding:11px 10px 8px; border-radius:19px; border:1px solid var(--line);
+  background:color-mix(in srgb,var(--lift) 78%,var(--surface));
+}
+.composer-box:has(textarea:focus) { border-color:color-mix(in srgb,var(--mint) 50%,var(--line)); }
+.message-editor { flex:1; min-width:0; }
+.message-editor textarea {
+  display:block; width:100%; height:22px; line-height:22px; resize:none;
+  border:0; outline:none; overflow-y:auto; padding:0; font-size:14px;
+}
+.composer-box .message-editor { margin:0 5px 9px; }
+.composer-footer, .composer-buttons { display:flex; align-items:center; gap:2px; }
+.composer-buttons { margin-left:auto; }
+.composer-box .composer-footer { flex-wrap:wrap; }
+.composer-box .composer-footer > :is(.planner-open,.focus-start) {
+  font-size:12px; font-weight:500; color:var(--muted); margin-left:0; padding:7px 6px;
+}
+.composer-box .composer-footer > :is(.planner-open,.focus-start):hover { color:var(--mint); }
+.composer-buttons .send { margin-left:3px; }
+.composer-buttons .send:disabled { background:var(--line); color:var(--muted); opacity:1; }
+.composer-buttons [aria-pressed="true"] { color:var(--danger); background:var(--lift); }
+@media (max-width:375px) {
+  .composer-box { padding-inline:6px; }
+  .composer-box .composer-buttons button { width:29px; }
+  .chat-area .chat-nav { margin-inline:9px; }
+  .chat-area .chat-nav button { padding-inline:6px; }
+}

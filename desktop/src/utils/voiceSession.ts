@@ -1,4 +1,4 @@
-import { playBase64Audio, playLocalSpeech, monitorInterruption, prepareAudio, stopCurrentAudio,
+import { playBase64Audio, monitorInterruption, prepareAudio, stopCurrentAudio,
   type SpeechShape, type PlaybackCallbacks } from './audio';
 import type { WSMessage } from '../types';
 
@@ -168,8 +168,7 @@ export class VoiceSession {
         this.drain();
       },
     };
-    if (packet.local_speech) playLocalSpeech(packet.local_speech, callbacks);
-    else if (packet.audio) playBase64Audio(packet.audio, callbacks);
+    if (packet.audio) playBase64Audio(packet.audio, callbacks);
   }
 
   private complete() {
@@ -210,7 +209,7 @@ export class VoiceSession {
           caption: msg.content ?? '' });
         break;
       case 'tts_audio':
-        if ((!msg.audio && !msg.local_speech) || (!mine && (this.turn || this.state.call))) break;
+        if (!msg.audio || (!mine && (this.turn || this.state.call))) break;
         if (this.failed) break;
         this.more = mine && !!msg.segment;
         this.queue.push(msg);

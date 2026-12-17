@@ -1,5 +1,6 @@
 """Check an extracted release against a local OpenAI-compatible test server."""
 import asyncio
+import base64
 import json
 import os
 import subprocess
@@ -107,7 +108,7 @@ print("PASS: packaged voice imports and silence detection")
         assert usage["parts"]["history"] == 0
         assert (await exchange("load_history", "history"))["history"][0]["user_message"] == "Hello"
         await exchange("update_settings", "settings", settings=dict(profile_name="Device", provider="ollama",
-                       api_key=None, base_url="", model="local", tts_engine="local", theme="paper"))
+                       api_key=None, base_url="", model="local", tts_language="en", theme="paper"))
         config = (Path(profile) / "Salieri/settings.json").read_text()
         assert "test-only-1234" not in config and "api_key_dpapi" in config
         restored = (await exchange("update_settings", "settings", settings={"switch_profile":"Default"}))["settings"]
@@ -117,7 +118,14 @@ print("PASS: packaged voice imports and silence detection")
         inventory = await exchange("voice_tools","voice_tools",action="inventory")
         assert "small" in inventory["models"]
         read = await exchange("read_aloud", "tts_audio", content="Local preview")
-        assert "Local preview" in read["local_speech"]["text"]
+        def is_wav(frame):
+            raw = base64.b64decode(frame["audio"])
+            return raw[:4] == b"RIFF" and raw[8:12] == b"WAVE" and len(raw) > 10000
+        assert is_wav(read)
+        assert {p.stem for p in (backend / "speech_model/voice_styles").glob("*.json")} == {"F4", "M4"}
+        for style in ("F4", "M4"):
+            preview = await exchange("voice_tools", "voice_tools", action="preview", tts_voice=style)
+            assert is_wav(preview)
         added = await exchange("save_memory","memories",content="Keep this note")
         fact_id = added["memories"][0]["id"]
         assert (await exchange("save_memory","memories",id_memory=fact_id,content="Revised note"))["memories"][0]["content"] == "Revised note"

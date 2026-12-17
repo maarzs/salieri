@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Icon } from './Icon';
 import { Message } from '../types';
 
 export type Resend = (text: string, image?: string) => void;
@@ -46,7 +47,7 @@ export const MessageActions = ({message, prompt, disabled, onSend, onRead}: Prop
       {isError && message.failed && canRepeat &&
         <button type="button" disabled={disabled} onClick={resend}>Retry</button>}
       {!isError && <button type="button" aria-expanded={expanded}
-        onClick={() => {setExpanded(!expanded); setCopied('');}} aria-label="Message actions" title="Message actions">•••</button>}
+        onClick={() => {setExpanded(!expanded); setCopied('');}} aria-label="Message actions" title="Message actions"><Icon name="more" size={16}/></button>}
     </div>
     {expanded && <div className="message-actions">
       <button type="button" onClick={async () => {

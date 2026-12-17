@@ -6,8 +6,34 @@
 .planner header { justify-content:space-between; font-size:17px; }
 .planner header span, .planner small, .planner p { color:var(--muted); font-size:12px; }
 .planner p { padding:8px 0; }
-.planner nav { overflow-x:auto; margin:12px 0; gap:2px; padding:3px; border-radius:12px; background:var(--lift); }
-.planner nav button { flex:1; padding-inline:3px; font-size:11px; }
+.agenda[open] { display:flex; flex-direction:column; overflow:hidden; padding:16px 20px 0; }
+.agenda > header strong { font-weight:600; font-size:20px; letter-spacing:-.5px; }
+.agenda > header span { margin-right:auto; margin-left:4px; }
+.agenda > header button:last-child { color:var(--muted); }
+.agenda > header .agenda-add { background:var(--mint); color:var(--on-accent); font-weight:600; padding:6px 12px; }
+.agenda nav { flex:none; justify-content:space-between; margin:10px 0 14px; border-bottom:1px solid var(--line); }
+.agenda nav button:focus-visible { outline-offset:-2px; }
+.agenda nav button { padding:7px 2px; border-radius:0; color:var(--muted); font-weight:500; font-size:13px; }
+.agenda nav button[aria-pressed=true] { background:none; color:var(--mint); box-shadow:0 2px var(--mint); }
+.agenda .planner-tools { flex:none; gap:8px; margin-bottom:8px; }
+.agenda .planner-tools select { font-size:13px; background:var(--lift); padding:9px 7px; border-radius:8px; }
+.agenda-list { overflow-y:auto; margin:0 -16px; padding:4px 16px 18px; scrollbar-gutter:stable; }
+.agenda .agenda-list > h3, .agenda-list .routines .routine-head h3 { color:var(--muted); font-size:13px; }
+.agenda .agenda-list article { border-color:color-mix(in srgb,var(--line) 65%,transparent); padding:11px 0; }
+.agenda-list article > span { line-height:1.4; }
+.agenda-list article small { margin-top:3px; }
+.agenda-list article input[type=checkbox] { margin-right:4px; }
+.agenda-list article button:last-child { color:var(--muted); }
+.agenda .agenda-list .routines .routine-head button.routine-add { background:none; color:var(--mint); font-weight:500; }
+.agenda-list .routines .routine-item { border:0; border-bottom:1px solid var(--line); padding-inline:0; border-radius:0; box-shadow:none; }
+.agenda-list .routines .routine-item > button { color:var(--muted); border:0; }
+.agenda-list .routines .routine-item > button:nth-of-type(2) { color:var(--danger); }
+@media (max-width:390px) {
+  .agenda[open] { padding-inline:14px; }
+  .planner.agenda nav { gap:2px; }
+  .agenda nav button { font-size:12px; }
+  .agenda-list { margin-inline:-10px; padding-inline:10px; }
+}
 .planner button { color:var(--mint); padding:7px; font-size:12px; white-space:nowrap; }
 .planner button[aria-pressed=true] { background:var(--mint); color:var(--on-accent); font-weight:600; }
 .planner :is(textarea,input:not([type=checkbox])) { min-width:0; width:100%; background:var(--lift); padding:8px; border-radius:8px; }
@@ -35,14 +61,13 @@
 .actions label { display:grid; gap:5px; color:var(--muted); font-size:13px; min-width:0; }
 .actions select { background:var(--lift); width:100%; min-width:0; padding:9px; border-radius:8px; color:var(--ink); }
 .actions p { padding:0; font-size:14px; }
-.day-card { background:linear-gradient(120deg,var(--lift),color-mix(in srgb,var(--mint) 12%,var(--surface))); padding:14px; border-radius:14px; display:grid; grid-template-columns:1fr 1fr; gap:12px; }
-.day-card strong { font-size:21px; font-weight:600; letter-spacing:-.5px; }
-.day-card progress { grid-column:1/-1; width:100%; height:5px; border:0; appearance:none; }
+.day-card { display:grid; gap:9px; margin-bottom:6px; overflow-wrap:anywhere; }
+.day-summary { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.day-summary strong { font-size:18px; font-weight:600; letter-spacing:-.45px; }
+.day-summary span { display:flex; align-items:center; gap:5px; font-size:12px; color:var(--muted); }
+.day-card progress { width:100%; height:4px; border:0; appearance:none; }
 .day-card progress::-webkit-progress-bar { background:var(--line); border-radius:6px; }
 .day-card progress::-webkit-progress-value { background:var(--mint); border-radius:6px; }
-.day-next { grid-column:1/-1; display:flex; align-items:center; gap:5px; }
-.day-next span { min-width:0; flex:1; font-size:11px; color:var(--muted); }
 .finish-task { margin:5px 12px; display:flex; align-items:center; padding:6px 10px; gap:8px; background:var(--lift); border-radius:10px; }
 .finish-task span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; }
 .finish-task button { padding:5px; color:var(--mint); }
-.day-next b { display:block; font-size:14px; color:var(--ink); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }

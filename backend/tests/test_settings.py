@@ -46,8 +46,8 @@ def store(tmp_path):
 def test_defaults_without_file(store):
     assert store.get("provider") == "ollama"
     assert store.get("tts_enabled") is True
-    assert store.get("tts_voice") == "en-US-AriaNeural"
-    assert store.get("tts_rate") == "+10%"
+    assert store.get("tts_voice") == "F4"
+    assert store.get("tts_rate") == "-5%"
     assert store.get("response_length") == "normal"
     assert store.get("personality_name") == ""
     assert store.get("mascot_character") == "female"
@@ -76,9 +76,9 @@ def test_effective_contains_all_fields(store):
 # ---------------------------------------------------------------------------
 
 def test_update_persists_to_disk(store):
-    store.update({"tts_voice": "en-GB-SoniaNeural", "personality_name": "Mozart"})
+    store.update({"tts_language": "id", "personality_name": "Mozart"})
     on_disk = json.loads(store.path.read_text(encoding="utf-8"))
-    assert on_disk["tts_voice"] == "en-GB-SoniaNeural"
+    assert on_disk["tts_language"] == "id"
     assert on_disk["personality_name"] == "Mozart"
 
 
@@ -199,16 +199,28 @@ def test_mascot_character_enum_validated(store):
 # ---------------------------------------------------------------------------
 
 def test_env_fallback(monkeypatch, tmp_path):
-    monkeypatch.setenv("SALIERI_TTS_VOICE", "en-AU-NatashaNeural")
+    monkeypatch.setenv("SALIERI_TTS_LANGUAGE", "id")
     store = SettingsStore(tmp_path / "settings.json")
-    assert store.get("tts_voice") == "en-AU-NatashaNeural"
+    assert store.get("tts_language") == "id"
 
 
 def test_file_beats_env(monkeypatch, tmp_path):
-    monkeypatch.setenv("SALIERI_TTS_VOICE", "en-AU-NatashaNeural")
+    monkeypatch.setenv("SALIERI_TTS_LANGUAGE", "id")
     store = SettingsStore(tmp_path / "settings.json")
-    store.update({"tts_voice": "en-US-GuyNeural"})
-    assert store.get("tts_voice") == "en-US-GuyNeural"
+    store.update({"tts_language": "en"})
+    assert store.get("tts_language") == "en"
+
+
+def test_old_speech_profile_keeps_language_and_follows_avatar(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"tts_voice":"id-ID-GadisNeural", "tts_engine":"edge",
+                                "tts_enabled":False, "mascot_character":"male"}))
+    store = SettingsStore(path)
+    assert store.public()["tts_voice"] == "M4"
+    assert store.get("tts_language") == "id" and not store.get("tts_enabled")
+    store.update({"mascot_character":"female", "tts_voice":"arbitrary", "tts_engine":"local"})
+    assert store.public()["tts_voice"] == "F4"
+    assert "tts_engine" not in json.loads(path.read_text())
 
 
 # ---------------------------------------------------------------------------

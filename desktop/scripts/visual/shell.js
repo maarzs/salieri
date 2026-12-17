@@ -11,7 +11,7 @@ const config = {
   memory_model:'',mascot_character:character,theme:params.get('theme')||'forest',motion:params.has('animate')?'full':'still',
   mascot_size:184,personality_style:'',response_length:'normal',proactivity_level:'off',
   stt_model:'small',stt_language:'auto',stt_review:true,stt_denoise:true,stt_silence:900,stt_sensitivity:50,
-  tts_enabled:true,tts_engine:'local',tts_voice:'en-US-AriaNeural',tts_pitch:'+0Hz',tts_rate:'+10%',
+  tts_enabled:true,tts_language:'en',tts_voice:'F4',tts_rate:'-5%',
   builtin_cards:{female:{name:'Salieri',avatar:'female',personality:'Dry wit, quietly caring.',traits:{},reactions:{}}},
   card_library:{active:-1,cards:[]},
   mic_input:'',desktop_awareness:false,quiet_start:'',quiet_end:'',local_only:false,
@@ -48,6 +48,7 @@ const send = msg=>{
     voice_tools:{type:'voice_tools',action:'inventory',models:{small:486000000}},
   };
   if (responses[msg.type]) queueMicrotask(()=>emit(responses[msg.type]));
+  return true;
 };
 window.visual = {emit,schedule,theme:theme=>emit({type:'settings',settings:{...config,theme}})};
 export const useBackend=()=>({connectionState:'connected',serverVersion:version,send,onMessage,lastPong:null});

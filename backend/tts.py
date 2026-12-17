@@ -1,25 +1,19 @@
-"""
-TTS Engine - Text-to-Speech using Edge TTS (free, natural voices).
-
-Uses Microsoft Edge's online TTS service.
-Set SALIERI_TTS_ENABLED=false to disable TTS entirely.
-"""
-
+"""Local character speech. Model assets are installed at build time only."""
 import asyncio
 import base64
+from functools import lru_cache
+import io
 import logging
-import re
 import os
-
+from pathlib import Path
+import re
+import textwrap
+import threading
+import wave
 
 logger = logging.getLogger("salieri.tts")
-
-try:
-    import edge_tts
-    HAS_EDGE_TTS = True
-except ImportError:
-    HAS_EDGE_TTS = False
-    logger.warning("edge-tts not installed, TTS will be limited")
+MODEL_DIR = Path(__file__).resolve().parent / "speech_model"
+_inference = threading.Lock()
 
 
 def spoken_text(text: str) -> str:
@@ -32,109 +26,109 @@ def spoken_text(text: str) -> str:
     return re.sub(r'\s+', ' ', text).strip()
 
 
+@lru_cache(maxsize=1)
+def _load_synth():
+    from supertonic import TTS
+
+    return TTS(model="supertonic-3", model_dir=MODEL_DIR, auto_download=False,
+               intra_op_num_threads=3, inter_op_num_threads=1)
+
+
+@lru_cache(maxsize=2)
+def _style(voice):
+    return _load_synth().get_voice_style(voice)
+
+
+def _chibi_delivery(voice, speed):
+    # Give each character a different register and rhythm. Slow the model
+    # before resampling so the higher pitch doesn't rush the words.
+    pitch, pace = (1.48, 1.38) if voice == "M4" else (1.35, 1.21)
+    target = speed * pace
+    # At the bottom of the slider the model can't go below 0.7x. Ease
+    # the pitch shift there so slower settings still slow down speech.
+    model_speed = max(.7, target / pitch)
+    return model_speed, target / model_speed
+
+
+def _raise_pitch(data, ratio):
+    import numpy as np
+
+    samples = data.reshape(-1)
+    if not samples.size:
+        return samples
+    # Low-pass before downsampling, retaining the original WAV sample rate.
+    taps = np.sinc(np.arange(-15, 16) / ratio) * np.hanning(31)
+    filtered = np.convolve(samples, (taps / taps.sum()).astype(np.float32), mode="full")
+    filtered = filtered[15:15 + samples.size]
+    return np.interp(np.arange(0, samples.size, ratio), np.arange(samples.size), filtered)
+
+
+def _render(text, voice, speed, language):
+    import numpy as np
+
+    # One session shared by chat, reminders, previews and calls.
+    with _inference:
+        synth = _load_synth()
+        _, unsupported = synth.model.text_processor.validate_text(text)
+        if unsupported:
+            text = text.translate({ord(c): " " for c in unsupported}).strip()
+        if not text:
+            return b"", synth.sample_rate
+        model_speed, pitch = _chibi_delivery(voice, speed)
+        data, _ = synth.synthesize(text, _style(voice), lang=language, total_steps=6, speed=model_speed)
+        data = _raise_pitch(data, pitch)
+        return (np.clip(data, -1, 1) * 32767).astype("<i2").tobytes(), synth.sample_rate
+
+
 class TTSEngine:
-    """Text-to-speech engine for Edge TTS."""
-
     def __init__(self):
-        self.engine = "edge"
-        self.voice = os.getenv("SALIERI_TTS_VOICE", "en-US-AriaNeural")
-        self.rate = os.getenv("SALIERI_TTS_RATE", "+10%")
-        self.pitch = os.getenv("SALIERI_TTS_PITCH", "+0Hz")
-
-        tts_disabled = os.getenv("SALIERI_TTS_ENABLED", "true").lower() in ("false", "0", "no")
-        self.enabled = HAS_EDGE_TTS and not tts_disabled
-        if tts_disabled:
-            logger.info("TTS disabled via SALIERI_TTS_ENABLED=false")
-        elif not self.enabled:
-            logger.warning("TTS disabled: edge-tts not installed")
+        self.voice = "F4"
+        self.rate = "-5%"
+        self.language = "en"
+        self.enabled = os.getenv("SALIERI_TTS_ENABLED", "true").lower() not in ("false", "0", "no")
 
     def set_enabled(self, enabled: bool) -> bool:
-        """Local speech is synthesized by the desktop, without Edge TTS."""
-        self.enabled = bool(enabled) and (self.engine == "local" or HAS_EDGE_TTS)
-        if enabled and not self.enabled:
-            logger.warning("TTS requested but edge-tts is not installed")
+        self.enabled = bool(enabled)
         return self.enabled
 
     def set_voice(self, voice: str = "", rate: str = "") -> None:
-        """Apply voice/rate overrides from the Settings panel at runtime.
-
-        Empty values leave the current setting untouched, so callers can pass
-        the raw effective-settings dict unconditionally.
-        """
-        if voice and voice.strip():
-            self.voice = voice.strip()
-        if rate and rate.strip():
-            self.rate = rate.strip()
+        # Only packaged styles can be selected, never an arbitrary file path.
+        self.voice = "M4" if voice == "M4" else "F4"
+        if rate and re.fullmatch(r"[+-]?\d{1,3}%", str(rate)):
+            self.rate = rate
 
     async def generate(self, text: str) -> str | None:
-        """Generate speech audio and return as base64-encoded audio."""
-        if not self.enabled or self.engine == "local" or not text.strip():
+        if not self.enabled or not text.strip():
             return None
-
+        speed = max(.7, min(1.75, 1 + int(self.rate[:-1]) / 100))
+        voice, language = self.voice, self.language
         try:
-            return await self._edge_tts(spoken_text(text))
-        except Exception as e:
-            logger.error(f"Edge TTS failed: {e}")
+            # Bound each inference so cancelled turns stop queuing work quickly.
+            with io.BytesIO() as stream:
+                with wave.open(stream, "wb") as wav:
+                    wav.setnchannels(1)
+                    wav.setsampwidth(2)
+                    wav.setframerate(44100)
+                    for part in textwrap.wrap(spoken_text(text), width=220, break_on_hyphens=False):
+                        pcm, rate = await asyncio.to_thread(_render, part, voice, speed, language)
+                        if not pcm:
+                            continue
+                        if not wav.getnframes():
+                            wav.setframerate(rate)
+                        else:
+                            wav.writeframesraw(bytes(int(rate * .15) * 2))
+                        wav.writeframesraw(pcm)
+                    if not wav.getnframes():
+                        return None
+                return base64.b64encode(stream.getvalue()).decode("ascii")
+        except Exception as exc:
+            logger.warning("Local speech unavailable (%s)", type(exc).__name__)
             return None
-
-    async def _edge_tts(self, text: str) -> str | None:
-        """Generate speech using Edge TTS."""
-        communicate = edge_tts.Communicate(
-            text=text,
-            voice=self.voice,
-            rate=self.rate,
-            pitch=self.pitch,
-        )
-
-        audio_data = bytearray()
-        async for chunk in communicate.stream():
-            if chunk["type"] == "audio":
-                audio_data.extend(chunk["data"])
-
-        if not audio_data:
-            return None
-
-        return base64.b64encode(bytes(audio_data)).decode("utf-8")
-
-    async def generate_to_file(self, text: str, output_path: str) -> bool:
-        """Generate speech and save to a file."""
-        if not self.enabled or self.engine == "local":
-            return False
-
-        try:
-            communicate = edge_tts.Communicate(
-                text=text,
-                voice=self.voice,
-                rate=self.rate,
-                pitch=self.pitch,
-            )
-            await communicate.save(output_path)
-            return True
-        except Exception as e:
-            logger.error(f"TTS file generation failed: {e}")
-            return False
-
-
-def _number(value, unit):
-    try:
-        return int(value.removesuffix(unit))
-    except (AttributeError, ValueError):
-        return 0
 
 
 async def tts_packet(engine, text: str):
-    """One desktop audio frame. Local mode never contacts an online voice."""
     if not engine.enabled:
         return None
-    if getattr(engine, "engine", "edge") == "local":
-        clean = spoken_text(text)
-        if not clean:
-            return None
-        return {"type": "tts_audio", "local_speech": {
-            "text": clean, "lang": "-".join(engine.voice.split("-")[:2]),
-            "rate": max(.5, min(2, 1 + _number(engine.rate, "%") / 100)),
-            "pitch": max(.5, min(1.5, 1 + _number(engine.pitch, "Hz") / 100)),
-        }}
     audio = await engine.generate(text)
     return {"type": "tts_audio", "audio": audio} if audio else None
 

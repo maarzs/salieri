@@ -5,11 +5,11 @@ from conftest import FakeWebSocket
 from tools.organizer import organize
 
 
-async def test_local_only_rejects_fallback_and_network_features(backend):
+async def test_local_only_rejects_fallback_and_network_features(backend, monkeypatch):
     ws = FakeWebSocket()
     await backend.handle_message(ws, {"type":"update_settings","settings":{"local_only":True}})
     assert ws.frames("settings")[-1]["settings"]["local_only"]
-    assert backend.stt.local_only and backend.tts.engine == "local"
+    assert backend.stt.local_only and backend.tts.voice == "F4"
 
     class Block:
         def __getattr__(self, name):
@@ -21,15 +21,18 @@ async def test_local_only_rejects_fallback_and_network_features(backend):
     for kind, expected in [("list_models","models"), ("test_connection","test_result"), ("suggest_memory","memory_error")]:
         await backend.handle_message(ws, {"type":kind})
         assert "Local Only" in ws.frames(expected)[-1]["message"]
-    for action in ("download","preview"):
-        await backend.handle_message(ws, {"type":"voice_tools","action":action})
-        assert "Local Only" in ws.frames("voice_tools")[-1]["error"]
+    await backend.handle_message(ws, {"type":"voice_tools","action":"download"})
+    assert "Local Only" in ws.frames("voice_tools")[-1]["error"]
+    monkeypatch.setattr("tts._render", lambda *args: (bytes(640), 16000))
+    await backend.handle_message(ws, {"type":"voice_tools","action":"preview","tts_voice":"M4"})
+    await backend.voice_tools.tasks["preview"]
+    assert ws.frames("voice_tools")[-1]["audio"].startswith("UklG")
     await backend.handle_chat(ws, "add task Review slides")
     await backend.handle_chat(ws, "Brief me.")
     assert "Review slides" in ws.frames("chat_response")[-1]["content"]
     assert ws.frames("chat_response")[-1]["source"] == "local"
     await backend.handle_message(ws, {"type":"update_settings","settings":{"local_only":False}})
-    assert not backend.stt.local_only and backend.tts.engine == "edge"
+    assert not backend.stt.local_only and backend.tts.voice == "F4"
 
 
 def test_actions_create_timer_and_explicit_finish_is_idempotent(backend):
