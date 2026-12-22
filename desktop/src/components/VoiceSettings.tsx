@@ -158,8 +158,12 @@ export function VoicePreview({ send, values, character }: {
     pending.current = true;
     setStatus('Preparing voice…');
     send({type:'voice_tools', action:'preview', tts_voice:voice,
-      tts_rate:values.tts_rate, tts_language:values.tts_language});
+      tts_rate:values.tts_rate, tts_language:values.tts_language, tts_engine:values.tts_engine, tts_speaker:values.tts_speaker});
   };
+  if(values.tts_engine && values.tts_engine!=='bundled') return <div className="settings-field">
+    <button type="button" className="settings-btn" disabled={pending.current} onClick={()=>preview('F4')}>Preview local engine</button>
+    {status && <span role="status">{status}</span>}
+  </div>;
   return <div className="settings-field">
     <span className="settings-field__hint">Both chibi voices work offline. Preview either voice without changing characters.</span>
     <div className="character-voices">

@@ -1,6 +1,8 @@
 import React from 'react';
 
 const paths = {
+  volume: 'M3 9h4l5-4v14l-5-4H3z M16 8a6 6 0 0 1 0 8 M19 5a10 10 0 0 1 0 14',
+  muted: 'M3 9h4l5-4v14l-5-4H3z M16 9l6 6m-6 0 6-6',
   pen: 'M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M17 3a2.8 2.8 0 0 1 4 4L11 17l-5 1 1-5Z',
   arrow: 'M5 12h14m-6-6 6 6-6 6',
   sun: 'M3 18h18M6 15a6 6 0 0 1 12 0M12 3v2M4 7l1 1m14 0 1-1M6 21h12',

@@ -109,6 +109,45 @@ def companion(backend):
     return backend
 
 
+def test_local_voice_and_pack_persist(tmp_settings):
+    patch = dict(tts_engine="aivis", tts_speaker=888753760, pack_id="1"*36,
+                 pack_voice="M4", mascot_character="female", utility_model="tiny")
+    tmp_settings.update(patch)
+    store = SettingsStore(tmp_settings.path)
+    assert all(store.get(k) == v for k, v in patch.items())
+    assert store.public()["tts_voice"] == "M4"
+    store.update({"mascot_character":"male"})
+    assert not store.get("pack_id") and not store.get("pack_voice")
+
+
+async def test_clipboard_utility_isolated(companion, monkeypatch):
+    ws = FakeWebSocket()
+    model = FakeLLM(reply="Short result")
+    seen = []
+
+    def create(config):
+        seen.append(config["model"])
+        return model
+
+    monkeypatch.setattr("server.LLMEngine", create)
+    companion.settings.update({"utility_model":"small", "local_only":False})
+    data = dict(type="clipboard_tool", id="job", action="summarize", language="English",
+                content="Sample text")
+    await companion.handle_message(ws, data)
+    assert ws.frames("clipboard_result")[-1]["content"] == "Short result"
+    assert len(model.messages_seen) == 2
+    assert model.messages_seen[1] == {"role":"user", "content":"Sample text"}
+    assert model.meter is companion.llm.meter and companion.llm.messages_seen is None
+    for patch in ({"content":" "}, {"action":"other"}, {"language":"bad"}, {"content":"a"*12001}):
+        await companion.handle_message(ws, {**data, **patch})
+        assert ws.frames("clipboard_result")[-1]["error"]
+    companion.settings.update({"local_only":True})
+    await companion.handle_message(ws, data)
+    assert "Local Only" in ws.frames("clipboard_result")[-1]["error"]
+    assert seen == ["small"]
+    assert all(f["type"] == "clipboard_result" for f in ws.sent)
+
+
 async def test_memory_editor_and_draft(companion,monkeypatch):
     ws = FakeWebSocket()
     await companion.handle_message(ws,{"type":"save_memory","content":"Prefers short replies"})

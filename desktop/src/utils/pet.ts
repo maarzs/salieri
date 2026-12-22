@@ -166,14 +166,14 @@ function pick<T>(list: T[], seed: number): T {
   return list[Math.abs(Math.floor(seed)) % list.length];
 }
 
-export function act(p: Pet, a: Action, now: number, male: boolean): { pet: Pet; message: string; activity?: Activity } {
+export function act(p: Pet, a: Action, now: number, male: boolean, preferred?: Food): { pet: Pet; message: string; activity?: Activity } {
   const safeNow = Number.isFinite(now) ? now : p.updated;
   const cur = settle(p, safeNow);
   switch (a.type) {
     case 'feed': {
       if (!isFood(a.item)) return { pet: cur, message: 'That is not something I can eat.' };
       if (cur.stock[a.item] <= 0) return { pet: cur, message: `I am out of ${items[a.item].name.toLowerCase()} right now — no worries!` };
-      const favorite: Food = male ? 'coffee' : 'tea';
+      const favorite: Food = preferred ?? (male ? 'coffee' : 'tea');
       const favNow = a.item !== favorite || cur.favorites.includes(favorite) ? cur.favorites : [...cur.favorites, favorite];
       const line = pick(reactions[a.item], safeNow + cur.bond);
       const favLine = a.item === favorite ? ' My favorite!' : '';

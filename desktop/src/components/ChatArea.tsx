@@ -42,7 +42,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const latest = [...messages].reverse().find(m => m.role !== 'system');
   const due = board?.tasks.filter(t => !t.done && t.day <= board.today) ?? [];
   const active = board?.reminders.some(r => r.kind === 'timer');
-  const day = new Date().toLocaleDateString([], {weekday:'long', month:'short', day:'numeric'});
+  const today = new Date();
+  const day = today.toLocaleDateString([], {weekday:'long', month:'short', day:'numeric'});
   const starters = [
     due.length ? 'Show my agenda' : 'Brief me.',
     active ? 'How much time is left?' : 'Start a 30 second timer.',
@@ -136,6 +137,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         )}
         {messages.length === 0 && (
           <div className="welcome">
+            {connected && <div className="welcome-landscape" aria-hidden="true" data-night={today.getHours()<6 || today.getHours()>=18}/>}
             {connected && <div className="welcome-day">{day}</div>}
             {connected && card ? <h2 className="card-greeting">{renderLine(card.first_mes || card.alternate_greetings[0] || 'Hello.',card.name)}</h2> :
               <h2>{connected ? character === 'female' ? 'What’s on your mind?' : 'Standing by.' : 'Connecting…'}</h2>}

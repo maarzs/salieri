@@ -1,3 +1,4 @@
+import { PackStudio } from './PackStudio';
 import { CharacterCards } from './CharacterCards';
 import type { Library } from '../utils/cards';
 import {DesktopSettings} from './DesktopSettings';
@@ -7,8 +8,8 @@ import { Settings, SettingsPatch } from '../types';
 
 import { MemoryPanel, type MemoryData, type MemorySend } from './MemoryPanel';
 import type { Usage } from '../types';
-import maleNeutral from '../assets/mascots/male/neutral.png';
-import femaleNeutral from '../assets/mascots/female/neutral.png';
+import maleNeutral from '../assets/mascots/male/portrait.png';
+import femaleNeutral from '../assets/mascots/female/portrait.png';
 import './settingsPanel.css';
 
 const sectionIcons = {
@@ -31,6 +32,7 @@ function SectionHeading({title, jump, target}: {title: string; jump: string; tar
 }
 
 interface SettingsPanelProps {
+  packError?:string;
   settings: Settings | null;
   memory: MemoryData;
   sendMemory: MemorySend;
@@ -49,7 +51,7 @@ interface SettingsPanelProps {
 }
 
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
-  settings, memory, sendMemory, usage, onTheme,
+  packError, settings, memory, sendMemory, usage, onTheme,
   models, inputs, send, connection,
   testResult,
   isSaving,
@@ -58,6 +60,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onTest,
   selectedCharacter,
 }) => {
+  const [studio,openStudio]=useState(false);
   const [tab, setTab] = useState('Models');
   useEffect(() => {
     if (tab === 'Voice') send({ type: 'list_microphones' });
@@ -81,7 +84,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   useEffect(() => {
     if (!settings) return;
     setNewProfile(false);
-    setExtra({ quiet_start:settings.quiet_start, quiet_end:settings.quiet_end, profile_name: settings.profile_name, memory_model: settings.memory_model,
+    setExtra({ quiet_start:settings.quiet_start, quiet_end:settings.quiet_end, profile_name: settings.profile_name, memory_model: settings.memory_model, utility_model:settings.utility_model,
+      tts_engine:settings.tts_engine, tts_speaker:settings.tts_speaker,
       context_turns: settings.context_turns, monthly_budget: settings.monthly_budget,
       price_input: settings.price_input, price_output: settings.price_output,
       stt_review: settings.stt_review, stt_denoise: settings.stt_denoise,
@@ -129,7 +133,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     }
     if (!model.trim() && tab !== 'Models') {
       // Local preferences can be saved before a chat provider has been set up.
-      for (const key of ['profile_name','provider','model','base_url','ollama_host','memory_model',
+      for (const key of ['profile_name','provider','model','base_url','ollama_host','memory_model','utility_model',
         'price_input','price_output','monthly_budget','context_turns'] as const) delete patch[key];
       return patch;
     }
@@ -185,7 +189,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             <h2>Connections</h2>
             {!newProfile && <button type="button" className="settings-link" onClick={() => {
               setNewProfile(true); setApiKey(''); setBaseUrl(''); setProvider('openai'); setModel('');
-              setClearKey(false); setExtra({...extra, profile_name: '', memory_model: '', price_input: 0, price_output: 0, monthly_budget: 0});
+              setClearKey(false); setExtra({...extra, profile_name: '', memory_model: '', utility_model: '', price_input: 0, price_output: 0, monthly_budget: 0});
             }}>+ New connection</button>}
           </div>}
           {!settings.first_run && <div className="profiles">
@@ -294,6 +298,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         </div>
         <div className="settings-section">
           <h2>Conversation context</h2>
+          <label className="settings-field">Clipboard model · optional
+            <input className="settings-field__input" value={extra.utility_model || ''} list="model-list"
+              placeholder="Use chat model" onChange={e=>setExtra({...extra,utility_model:e.target.value})}/>
+            <span className="settings-field__hint">Translation, summaries and explanations use this model on the same connection.</span>
+          </label>
           <label className="settings-field"><span className="settings-field__label">Memory model · optional</span>
             <input className="settings-field__input" value={extra.memory_model || ''} list="model-list"
               placeholder="Use chat model for memory drafts" onChange={e=>setExtra({...extra,memory_model:e.target.value})}/></label>
@@ -372,15 +381,29 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             <span className="settings-field__label">Voice output (TTS)</span>
           </label>
 
-          <VoicePreview send={send} character={character} values={{...extra,tts_rate:ttsRate}}/>
-          <label className="settings-field">
+          <label className="settings-field">Speech engine
+            <select className="settings-field__input" value={extra.tts_engine || 'bundled'}
+              onChange={e=>setExtra({...extra,tts_engine:e.target.value as Settings['tts_engine'],
+                tts_speaker:e.target.value==='aivis'?888753760:1})}>
+              <option value="bundled">Salieri · bundled chibi voices</option>
+              <option value="voicevox">VOICEVOX · local</option>
+              <option value="aivis">AivisSpeech · local</option>
+            </select>
+          </label>
+          {extra.tts_engine && extra.tts_engine!=='bundled' && <label className="settings-field">Speaker style ID
+            <input className="settings-field__input" type="number" min={0} max={2147483647}
+              value={extra.tts_speaker??1} onChange={e=>setExtra({...extra,tts_speaker:Number(e.target.value)})}/>
+            <span className="settings-field__hint">Start the engine on this PC at port {extra.tts_engine==='aivis'?10101:50021}. Check the style ID in its speaker list. Speech text goes to that local engine.</span>
+          </label>}
+          <VoicePreview send={send} character={settings.pack_id && settings.pack_voice && settings.mascot_character===character ? settings.pack_voice==='F4'?'female':'male' : character} values={{...extra,tts_rate:ttsRate}}/>
+          {(!extra.tts_engine || extra.tts_engine==='bundled') && <label className="settings-field">
             <span className="settings-field__label">Spoken language</span>
             <select className="settings-field__input" value={extra.tts_language ?? 'en'}
               onChange={e=>setExtra({...extra,tts_language:e.target.value as Settings['tts_language']})}>
               <option value="en">English</option>
               <option value="id">Bahasa Indonesia</option>
             </select>
-          </label>
+          </label>}
           <label className="settings-field">Speed · {ttsRate}
             <input type="range" value={parseInt(ttsRate) || 0} min="-30" max="75" step="5"
               onChange={e=>setTtsRate((Number(e.target.value)>=0?'+':'')+e.target.value+'%')}/></label>
@@ -420,7 +443,15 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             send={send} length={responseLength} style={personalityStyle}/>
         </div>
         <div className="settings-section">
-          <h2 id="character-appearance" tabIndex={-1}>Appearance</h2>
+          <h2>Character pack</h2>
+          <span className="settings-field__hint">{packError || 'Edit expressions, motion, colors and sounds. Import or export a pack to keep a copy before replacing it.'}</span>
+          <div className="studio-launch">
+            <button type="button" disabled={isSaving} className="pack-launch" onClick={()=>openStudio(true)}>Character studio</button>
+            {settings.pack_id && <button type="button" disabled={isSaving} className="pack-launch" onClick={()=>onSave({...formValues(),pack_id:'',pack_voice:''})}>Restore built-in art and voice</button>}
+          </div>
+        </div>
+        <div className="settings-section">
+          <h2 id="character-appearance"  tabIndex={-1}>Appearance</h2>
           <label className="settings-field">Desktop size · {extra.mascot_size} px
             <input type="range" min="120" max="300" step="4" value={extra.mascot_size ?? 184}
               onChange={e=>setExtra({...extra,mascot_size:Number(e.target.value)})}/></label>
@@ -432,6 +463,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               <option value="still">Still · expressions only</option>
             </select>
           </label>
+          {settings.pack_id && <span className="settings-field__hint">Character studio colors override these presets while the pack is active. Export before switching avatars to keep your artwork.</span>}
           <div className="swatches">{(['forest','paper','twilight','character'] as const).map(t =>
             <button key={t} type="button" data-palette={t} aria-pressed={t===extra.theme}
               onClick={()=>{setExtra({...extra,theme:t});onTheme(t);}}>{t==='character'?'Match':t[0].toUpperCase()+t.slice(1)}</button>)}</div>
@@ -503,6 +535,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           </button>
         </div>
         </footer>}
+        {studio && <PackStudio avatar={character} library={library} close={()=>openStudio(false)}
+          save={patch=>onSave({...formValues(),...patch})}/>}
     </div>
   );
 };

@@ -1,6 +1,6 @@
 import type { Action, Food, Wear } from './pet';
 
-export type PetCommand = Action | 'open';
+export type PetCommand = Action | 'open' | 'Room' | 'Stickers' | 'Diary' | 'Life' | 'walk' | 'perch' | 'together';
 
 
 type Noun = {kind: 'food'; item: Food} | {kind: 'wear'; item: Wear};
@@ -28,6 +28,13 @@ export function parsePetCommand(text: string): PetCommand | null {
   const s = text.normalize('NFKC').toLowerCase().trim().replace(/[.!]+$/, '')
     .replace(/\s+/g, ' ').replace(/^(?:salieri,? )?(?:please,? )?/, '').replace(/,? please$/, '');
 
+  const direct=s.replace(/^(?:can|could|would) you (?:please )?/, '').replace(/\?$/, '');
+  if (/^(?:open|show)(?: me)? (?:the |your |our |my )?(?:companion |pet )?room$/.test(direct)) return 'Room';
+  if (/^(?:open|show)(?: me)? (?:the |your |our |my )?(?:companion |pet )?(?:diary|sticker book)$/.test(direct)) return direct.endsWith('sticker book')?'Stickers':'Diary';
+  if (/^(?:open|show)(?: me)? (?:the )?(?:companion|pet) settings$/.test(direct)) return 'Life';
+  if (/^(?:take a walk|go for a walk|walk around)(?: (?:on |across )?(?:my |the )?desktop)?$/.test(direct)) return 'walk';
+  if (/^(?:sit|perch) on (?:the |my |this |a )?(?:window|window ledge|window edge)$/.test(direct)) return 'perch';
+  if (/^(?:work|focus|study) (?:with me|beside me|together)(?: for 25 minutes)?$/.test(direct)) return 'together';
   if (/^(open|show) (?:the |your )?(wardrobe|companion|pet menu)$/.test(s)) return 'open';
   if (/^(?:pet|pat|head ?pat)(?: salieri| you| your head)?$/.test(s)) return {type:'play',activity:'pat'};
   if (/^poke(?: salieri| you| (?:your )?cheek)?$/.test(s)) return {type:'play',activity:'poke'};

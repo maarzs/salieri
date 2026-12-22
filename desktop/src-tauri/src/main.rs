@@ -279,6 +279,41 @@ fn minimize_window(window: tauri::Window) {
     let _ = window.minimize();
 }
 
+// The companion needs only geometry. Never read titles, process names or pixels.
+#[tauri::command]
+fn companion_bounds(window: tauri::Window, perch: bool) -> Option<serde_json::Value> {
+    let monitor = window.current_monitor().ok()??;
+    let work = monitor.work_area();
+    let pos = window.outer_position().ok()?;
+    let size = window.outer_size().ok()?;
+    let mut ledge: Option<[i32; 3]> = None;
+    #[cfg(target_os = "windows")]
+    if perch {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+        };
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            let mut pid = 0;
+            let mut rect = windows::Win32::Foundation::RECT::default();
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid != 0
+                && pid != std::process::id()
+                && IsWindowVisible(hwnd).as_bool()
+                && !IsIconic(hwnd).as_bool()
+                && GetWindowRect(hwnd, &mut rect).is_ok()
+            {
+                ledge = Some([rect.left, rect.top, rect.right]);
+            }
+        }
+    }
+    Some(serde_json::json!({
+        "x": pos.x, "y": pos.y, "w": size.width, "h": size.height,
+        "left": work.position.x, "top": work.position.y,
+        "width": work.size.width, "height": work.size.height, "ledge": ledge
+    }))
+}
+
 /// Hide the window (to tray).
 #[tauri::command]
 fn hide_window(window: tauri::Window) {
@@ -324,50 +359,82 @@ fn launch_at_login(app: AppHandle, enabled: Option<bool>) -> Result<bool, String
     use tauri_plugin_autostart::ManagerExt;
     let launcher = app.autolaunch();
     if let Some(enabled) = enabled {
-        if enabled { launcher.enable() } else { launcher.disable() }
-            .map_err(|err| err.to_string())?;
+        if enabled {
+            launcher.enable()
+        } else {
+            launcher.disable()
+        }
+        .map_err(|err| err.to_string())?;
     }
     launcher.is_enabled().map_err(|err| err.to_string())
 }
 
 #[tauri::command]
-fn desktop_shortcuts(app: AppHandle, toggle: String, talk: String) -> Result<(), String> {
+fn desktop_shortcuts(app: AppHandle, toggle: String, talk: String, clipboard: String) -> Result<(), String> {
     use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
     let manager = app.global_shortcut();
     let parse = |value: &str| -> Result<Option<Shortcut>, String> {
-        if value.is_empty() { return Ok(None); }
+        if value.is_empty() {
+            return Ok(None);
+        }
         if !value.starts_with("Alt+Shift+") && !value.starts_with("Ctrl+Shift+") {
             return Err("Choose a modified shortcut.".into());
         }
-        value.parse::<Shortcut>().map(Some).map_err(|e| e.to_string())
+        value
+            .parse::<Shortcut>()
+            .map(Some)
+            .map_err(|e| e.to_string())
     };
     let show = parse(&toggle)?;
     let mic = parse(&talk)?;
-    if mic.is_some() && mic == show { return Err("Choose two different shortcuts.".into()); }
+    let clip = parse(&clipboard)?;
+    if (mic.is_some() && mic == show) || (clip.is_some() && (clip == mic || clip == show)) {
+        return Err("Choose different shortcuts.".into());
+    }
     manager.unregister_all().map_err(|e| e.to_string())?;
-    for (key, is_mic) in [(show, false), (mic, true)] {
+    for (key, action) in [(show, "toggle"), (mic, "talk"), (clip, "clipboard")] {
         if let Some(shortcut) = key {
-            manager.on_shortcut(shortcut, move |app, _, event| {
-                let pressed = event.state == ShortcutState::Pressed;
-                if let Some(win) = app.get_webview_window("main") {
-                    if is_mic {
-                        if pressed {
-                            let _ = win.unminimize();
-                            let _ = win.show();
-                        }
-                        let _ = win.emit("global-talk", pressed);
-                    } else if pressed {
-                        if win.is_visible().unwrap_or(false) && !win.is_minimized().unwrap_or(false) {
-                            let _ = win.emit("suspend-voice", ());
-                            let _ = win.hide();
-                        } else {
-                            let _ = win.unminimize();
-                            let _ = win.show();
-                            let _ = win.set_focus();
+            manager
+                .on_shortcut(shortcut, move |app, _, event| {
+                    let pressed = event.state == ShortcutState::Pressed;
+                    if let Some(win) = app.get_webview_window("main") {
+                        if action == "clipboard" {
+                            if pressed {
+                                let _ = win.unminimize();
+                                let _ = win.show();
+                                let _ = win.set_focus();
+                                let _ = win.emit("global-clipboard", ());
+                            }
+                        } else if action == "talk" {
+                            if pressed {
+                                let _ = win.unminimize();
+                                let _ = win.show();
+                            }
+                            let _ = win.emit("global-talk", pressed);
+                        } else if pressed {
+                            if win.is_visible().unwrap_or(false)
+                                && !win.is_minimized().unwrap_or(false)
+                            {
+                                let _ = win.emit("suspend-voice", ());
+                                let _ = win.hide();
+                            } else {
+                                let _ = win.unminimize();
+                                let _ = win.show();
+                                let _ = win.set_focus();
+                            }
                         }
                     }
-                }
-            }).map_err(|_| format!("{} is unavailable. Choose a different shortcut.", if is_mic { &talk } else { &toggle }))?;
+                })
+                .map_err(|_| {
+                    format!(
+                        "{} is unavailable. Choose a different shortcut.",
+                        match action {
+                            "talk" => &talk,
+                            "clipboard" => &clipboard,
+                            _ => &toggle,
+                        }
+                    )
+                })?;
         }
     }
     Ok(())
@@ -382,6 +449,7 @@ fn main() {
         .manage(Arc::new(Mutex::new(PythonProcess::new(PYTHON_PORT))) as SharedPython)
         .invoke_handler(tauri::generate_handler![
             desktop_context,
+            companion_bounds,
             launch_at_login,
             desktop_shortcuts,
             set_clickthrough,

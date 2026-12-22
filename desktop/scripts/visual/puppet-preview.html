@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Salieri · Puppet studio</title>
+<style>
+*{box-sizing:border-box}
+body{background:#0c1b1c;color:#f3f4e9;font:15px system-ui;margin:auto;padding:26px;max-width:1080px}
+header,footer,nav,label{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between;margin:0 0 20px}
+h1{margin:0;font:normal 32px Georgia;color:#ffdfa0}
+h2{color:#a5d6c8;font:600 13px system-ui;letter-spacing:.15em;text-transform:uppercase;margin:16px 0 0 20px}
+main{display:grid;grid-template-columns:5fr 6fr;gap:12px}
+section{border:1px solid #30504f;background:radial-gradient(#32534f,#1a3333 70%);border-radius:18px}
+section+section{background:radial-gradient(#43615b 1px,transparent 1px) 0 0/18px 18px,#203737}
+canvas{width:100%;display:block}
+nav{gap:10px}
+label{gap:6px}
+button,select{color:#f8fcf5;background:#193534;border:1px solid #476460;border-radius:10px;font:inherit;padding:9px 14px;cursor:pointer}
+button{min-width:90px;color:#0a2625;font-weight:600;background:#88e3c1}
+footer{margin:18px 0}
+input{accent-color:#88e3c1;cursor:pointer}
+input[type=range]{flex:1}
+input[type=checkbox]{width:17px;height:17px}
+output{font-variant-numeric:tabular-nums;color:#b1d7cb}
+@media(max-width:700px){main{grid-template-columns:1fr}body{padding:14px}section{max-width:480px;margin:auto;width:100%}}
+</style>
+<header>
+<h1>Salieri · Puppet studio</h1>
+<nav>
+<select id="model" aria-label="Character"><option value="female">Botanist</option><option value="male">Gentleman</option></select>
+<select id="action" aria-label="Motion"><option value="wave">Wave</option><option value="walk">Walk</option><option value="tea">Drink tea</option><option value="read">Read</option><option value="stretch">Stretch</option><option value="perch">Perch</option><option value="idle">Idle</option></select>
+<label><input type="checkbox" id="bones"> Show joints</label>
+</nav>
+</header>
+<main>
+<section><h2>Live pose</h2><canvas id="character" width="500" height="500"></canvas></section>
+<section><h2>Cutout parts</h2><canvas id="parts" width="600" height="500"></canvas></section>
+</main>
+<footer><button id="toggle">Pause</button><input id="scrub" type="range" min="0" max="4" step=".01" aria-label="Playback position"><output id="clock"></output></footer>
+<script>/* PREVIEW */</script>
+</html>

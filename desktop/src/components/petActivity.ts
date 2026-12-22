@@ -1,9 +1,10 @@
 import type {Activity} from '../utils/pet';
 
 type Ctx = CanvasRenderingContext2D;
+type PaintItem = typeof import('./careArt').paintItem;
 
 const TAU = Math.PI * 2;
-const HAND = {x: 330, y: 262};
+type Point = { x:number; y:number };
 const OUTLINE = '#3b2a20';
 
 /** Small helpers ------------------------------------------------------- */
@@ -104,161 +105,55 @@ function phase(t: number, start: number, dur: number) {
   return u - Math.floor(u);
 }
 
-/** burst of crumbs / sparkles behind a point */
-function burst(
-  ctx: Ctx,
-  x: number,
-  y: number,
-  p: number,
-  color: string,
-  count: number,
-  seed: number,
-) {
-  const a = 1 - p;
-  if (a <= 0) return;
-  ctx.save();
-  ctx.globalAlpha *= a;
-  for (let i = 0; i < count; i++) {
-    const ang = rnd(seed + i) * TAU;
-    const dist = (16 + rnd(seed + i * 3.3) * 26) * p;
-    const px = x + Math.cos(ang) * dist;
-    const py = y + Math.sin(ang) * dist - p * 8;
-    if (i % 2 === 0) dot(ctx, px, py, 2.6 + rnd(seed + i) * 2, color);
-    else star(ctx, px, py, 5 + rnd(seed + i) * 3, color, rnd(i) * 2);
+/** ballistic crumb / sip burst with staggered launches, trails and soft fade */
+function burst(ctx: Ctx, x: number, y: number, p: number, kind: keyof typeof FOOD_COLOR) {
+  if (p <= 0 || p >= 1) return;
+  const drink = kind === 'tea' || kind === 'coffee';
+  const seed = drink ? 7.1 : 3.6;
+  const color = FOOD_COLOR[kind];
+  for (let i = 0; i < 8; i++) {
+    const delay = i * .038;
+    const u = (p - delay) / (1 - delay);
+    if (u <= 0) continue;
+    const side = i % 2 ? -1 : 1;
+    const vx = side * (45 + rnd(seed + i) * 65);
+    const vy = -(56 + rnd(seed + i * 3.3) * 64);
+    // Steam curls up and away. Solid crumbs follow an arc back down.
+    const dx = (t: number) => vx * t + (drink ? Math.sin(t * 7) * 7 : 0);
+    const dy = (t: number) => vy * t + (drink ? 0 : 185 * t * t);
+    const px = x + dx(u), py = y + dy(u);
+    const tail = Math.max(0, u - .08);
+    ctx.save();
+    ctx.globalAlpha *= Math.min(1, u * 7, (1 - u) * 2.5);
+    ctx.beginPath();
+    ctx.moveTo(x + dx(tail), y + dy(tail));
+    ctx.lineTo(px, py);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = drink ? '#fff3d590' : color + '99';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    if (i % 3 === 0) {
+      star(ctx, px, py, 6 + Math.sin(u * Math.PI) * 4, '#ffeb9a', side * u * 2);
+    } else if (drink) {
+      const r = 3 + rnd(i) * 4;
+      dot(ctx, px, py, r, '#fff1c98a', false);
+      dot(ctx, px - 1, py - 2, r * .48, '#fff', false);
+    } else {
+      ctx.translate(px, py);
+      ctx.rotate(rnd(i) * TAU + u * 5 * side);
+      ctx.fillStyle = color;
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = OUTLINE;
+      ctx.beginPath();
+      ctx.roundRect(-5, -4, 10, 8, 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
   }
-  ctx.restore();
 }
 
 /** Vignettes ---------------------------------------------------------- */
-
-function drawCup(ctx: Ctx, kind: 'tea' | 'coffee') {
-  const warm = kind === 'tea' ? '#f4b475' : '#b9794a';
-  const steam = kind === 'tea' ? '#8ec9a8' : '#c9a486';
-  // saucer
-  blob(ctx, 0, 20, 30, 8, '#efe4d3');
-  // cup body
-  ctx.beginPath();
-  ctx.moveTo(-22, -14);
-  ctx.lineTo(22, -14);
-  ctx.quadraticCurveTo(20, 22, 0, 22);
-  ctx.quadraticCurveTo(-20, 22, -22, -14);
-  ctx.closePath();
-  ctx.fillStyle = '#fffaf2';
-  ctx.fill();
-  ctx.lineWidth = 3.2;
-  ctx.strokeStyle = OUTLINE;
-  ctx.stroke();
-  // drink surface
-  blob(ctx, 0, -13, 21, 6.5, warm);
-  // handle
-  ctx.beginPath();
-  ctx.arc(24, -2, 11, -1.4, 1.5);
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 8;
-  ctx.lineCap = 'round';
-  ctx.stroke();
-  ctx.strokeStyle = '#fffaf2';
-  ctx.lineWidth = 4.4;
-  ctx.stroke();
-  // stripe + highlight
-  ellipse(ctx, -8, 6, 4, 9, 0.3);
-  ctx.fillStyle = '#ffffff';
-  ctx.globalAlpha *= 0.75;
-  ctx.fill();
-  ctx.globalAlpha /= 0.75;
-  // steam
-  ctx.beginPath();
-  for (let i = 0; i < 2; i++) {
-    ctx.moveTo(-8 + i * 16, -22);
-    ctx.quadraticCurveTo(-14 + i * 16, -32, -6 + i * 16, -40);
-    ctx.quadraticCurveTo(0 + i * 16, -47, -7 + i * 16, -54);
-  }
-  ctx.strokeStyle = steam;
-  ctx.lineWidth = 4;
-  ctx.globalAlpha *= 0.85;
-  ctx.stroke();
-  ctx.globalAlpha /= 0.85;
-}
-
-function drawCake(ctx: Ctx) {
-  // plate
-  blob(ctx, 0, 22, 34, 8, '#f2e7d8');
-  // slice body
-  ctx.beginPath();
-  ctx.moveTo(-24, 20);
-  ctx.lineTo(-14, -10);
-  ctx.lineTo(20, -10);
-  ctx.lineTo(22, 20);
-  ctx.closePath();
-  ctx.fillStyle = '#fbd9a0';
-  ctx.fill();
-  ctx.lineWidth = 3.2;
-  ctx.strokeStyle = OUTLINE;
-  ctx.stroke();
-  // cream band
-  ctx.beginPath();
-  ctx.moveTo(-18, 3);
-  ctx.quadraticCurveTo(0, 10, 19, 2);
-  ctx.lineTo(20, -6);
-  ctx.quadraticCurveTo(0, 2, -16, -5);
-  ctx.closePath();
-  ctx.fillStyle = '#fff4e2';
-  ctx.fill();
-  ctx.lineWidth = 2.4;
-  ctx.strokeStyle = OUTLINE;
-  ctx.stroke();
-  // frosting swirl
-  blob(ctx, -1, -16, 21, 9, '#ffb3c7');
-  blob(ctx, 3, -26, 10, 6, '#ffc8d6');
-  // strawberry
-  blob(ctx, 12, -32, 8, 7.5, '#ef4a5e');
-  ctx.beginPath();
-  ctx.moveTo(6, -38);
-  ctx.lineTo(12, -45);
-  ctx.lineTo(18, -38);
-  ctx.closePath();
-  ctx.fillStyle = '#63b96a';
-  ctx.fill();
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 2.2;
-  ctx.stroke();
-}
-
-function drawBerry(ctx: Ctx) {
-  blob(ctx, 0, 4, 24, 26, '#ef4a5e');
-  // seeds
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * TAU + 0.4;
-    dot(ctx, Math.cos(a) * 12, 5 + Math.sin(a) * 14, 1.9, '#ffe9a6', false);
-  }
-  // leaves
-  ctx.beginPath();
-  for (let i = -2; i <= 2; i++) {
-    ctx.moveTo(0, -20);
-    ctx.quadraticCurveTo(i * 9 - 3, -34, i * 12, -22);
-  }
-  ctx.closePath();
-  ctx.fillStyle = '#63b96a';
-  ctx.fill();
-  ctx.lineWidth = 2.6;
-  ctx.strokeStyle = OUTLINE;
-  ctx.stroke();
-  // stem
-  ctx.beginPath();
-  ctx.moveTo(0, -22);
-  ctx.lineTo(2, -32);
-  ctx.strokeStyle = '#3f8f4c';
-  ctx.lineWidth = 4;
-  ctx.lineCap = 'round';
-  ctx.stroke();
-}
-
-const FOOD_DRAW: Record<'tea' | 'coffee' | 'cake' | 'berry', (c: Ctx) => void> = {
-  tea: (c) => drawCup(c, 'tea'),
-  coffee: (c) => drawCup(c, 'coffee'),
-  cake: drawCake,
-  berry: drawBerry,
-};
 
 const FOOD_COLOR: Record<'tea' | 'coffee' | 'cake' | 'berry', string> = {
   tea: '#f4b475',
@@ -267,17 +162,17 @@ const FOOD_COLOR: Record<'tea' | 'coffee' | 'cake' | 'berry', string> = {
   berry: '#ef4a5e',
 };
 
-function drawFood(ctx: Ctx, male: boolean, kind: 'tea' | 'coffee' | 'cake' | 'berry', t: number, still: boolean) {
-  const mouthX = 240;
-  const mouthY = male ? 222 : 201;
+function drawFood(ctx: Ctx, male: boolean, kind: 'tea' | 'coffee' | 'cake' | 'berry', t: number, still: boolean, paint: PaintItem, wrist:Point) {
+  const mouthX = male ? 238 : 235;
+  const mouthY = male ? 211 : 187;
   const u = still ? 0.14 : phase(t, 0, 4);
   // lift 0..0.55, bite 0.55..0.7, crumb fade 0.7..1
   const lift = u < 0.55 ? u / 0.55 : 1;
   const ease = 1 - Math.pow(1 - lift, 2.2);
   const retreat = u > 0.7 ? (u - 0.7) / 0.3 : 0;
   const k = ease * (1 - retreat);
-  const x = HAND.x + (mouthX - HAND.x) * k;
-  const y = HAND.y + (mouthY - HAND.y) * k - Math.sin(k * Math.PI) * 26;
+  const x = wrist.x-35;
+  const y = wrist.y-(male?21:23);
   const scale = 0.72 + 0.3 * k;
 
   ctx.save();
@@ -288,94 +183,27 @@ function drawFood(ctx: Ctx, male: boolean, kind: 'tea' | 'coffee' | 'cake' | 'be
     // mid-lift, slightly tipped toward the mouth
     ctx.rotate(-0.18);
   }
-  ctx.globalAlpha *= 0.35 + 0.65 * k;
-  FOOD_DRAW[kind](ctx);
+  ctx.globalAlpha *= still ? 1 : Math.min(1, u*12, (1-u)*8);
+  paint(ctx,kind,0,10,kind==='berry'?63:78);
   ctx.restore();
 
-  // crumbs / sparkles at the mouth after the bite
+  // crumbs / sips at the mouth after the bite (contact origin tracks food)
   if (!still) {
     const p = u > 0.6 ? Math.min(1, (u - 0.6) / 0.32) : 0;
     if (p > 0) {
-      burst(ctx, mouthX + 4, mouthY + 8, p, FOOD_COLOR[kind], 6, 3.6);
-      if (kind === 'tea' || kind === 'coffee') {
+      const drink = kind === 'tea' || kind === 'coffee';
+      burst(ctx, mouthX + 4, mouthY + (drink ? 2 : 8), p, kind);
+      if (drink) {
         ctx.save();
-        ctx.globalAlpha *= 1 - p;
-        star(ctx, mouthX - 22, mouthY - 22 - p * 14, 7, '#ffffff', p * 2);
+        ctx.globalAlpha *= (1 - p) * (1 - p);
+        star(ctx, mouthX - 22, mouthY - 22 - p * 14, 6.5 * (1 - p * 0.5), '#ffffff', p * 2);
         ctx.restore();
       }
     }
   }
 }
 
-function drawBook(ctx: Ctx, male: boolean, t: number, still: boolean) {
-  const bob = still ? 0 : Math.sin(t * 2.2) * 3;
-  ctx.save();
-  ctx.translate(240, (male ? 292 : 272) + bob);
-  ctx.rotate(-0.05);
-  // cover
-  ctx.beginPath();
-  const w = 74;
-  const h = 52;
-  ctx.moveTo(-w, -h + 8);
-  ctx.quadraticCurveTo(-w * 0.4, -h - 4, 0, -h + 8);
-  ctx.quadraticCurveTo(w * 0.4, -h - 4, w, -h + 8);
-  ctx.lineTo(w, h - 8);
-  ctx.quadraticCurveTo(w * 0.4, h - 20, 0, h - 8);
-  ctx.quadraticCurveTo(-w * 0.4, h - 20, -w, h - 8);
-  ctx.closePath();
-  ctx.fillStyle = '#7bb4e8';
-  ctx.fill();
-  ctx.lineWidth = 3.4;
-  ctx.strokeStyle = OUTLINE;
-  ctx.stroke();
-  // pages
-  ctx.beginPath();
-  ctx.moveTo(-w + 10, -h + 16);
-  ctx.quadraticCurveTo(-w * 0.4, -h + 4, 0, -h + 16);
-  ctx.quadraticCurveTo(w * 0.4, -h + 4, w - 10, -h + 16);
-  ctx.lineTo(w - 10, h - 16);
-  ctx.quadraticCurveTo(w * 0.4, h - 26, 0, h - 16);
-  ctx.quadraticCurveTo(-w * 0.4, h - 26, -w + 10, h - 16);
-  ctx.closePath();
-  ctx.fillStyle = '#fffaf0';
-  ctx.fill();
-  ctx.lineWidth = 2.4;
-  ctx.strokeStyle = OUTLINE;
-  ctx.stroke();
-  // spine
-  ctx.beginPath();
-  ctx.moveTo(0, -h + 8);
-  ctx.lineTo(0, h - 8);
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 3;
-  ctx.stroke();
-  // text lines
-  ctx.strokeStyle = '#a8b8c9';
-  ctx.lineWidth = 3.4;
-  ctx.lineCap = 'round';
-  for (let s = -1; s <= 1; s += 2) {
-    for (let i = 0; i < 3; i++) {
-      const y = -h + 24 + i * 13;
-      ctx.beginPath();
-      ctx.moveTo(s * 14, y);
-      ctx.lineTo(s * 48, y + 3);
-      ctx.stroke();
-    }
-  }
-  // page highlight
-  ctx.beginPath();
-  ctx.moveTo(-w + 14, -h + 20);
-  ctx.lineTo(-w + 14, h - 22);
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 4;
-  ctx.globalAlpha *= 0.6;
-  ctx.stroke();
-  ctx.restore();
-
-  if (still) star(ctx, 300, 226, 9, '#ffd86b', 0.3);
-}
-
-function drawBall(ctx: Ctx, t: number, still: boolean) {
+function drawBall(ctx: Ctx, t: number, still: boolean, paint:PaintItem) {
   const bx = 292;
   const floor = 336;
   const r = 26;
@@ -389,38 +217,30 @@ function drawBall(ctx: Ctx, t: number, still: boolean) {
   ctx.fillStyle = 'rgba(59,42,32,0.16)';
   ctx.fill();
 
+  // Dust travels outwards only after contact, never in reverse on descent.
+  const impact = (t % 2) / .46;
+  if (!still && impact < 1) {
+    for (let i = 0; i < 8; i++) {
+      const u = (impact - .03 * i) / (1 - .03 * i);
+      if (u <= 0) continue;
+      const side = i % 2 ? 1 : -1;
+      const dx = side * (r * .7 + (34 + rnd(i + 4.2) * 45) * (1 - (1-u)**2));
+      const dy = Math.sin(u * Math.PI) * (8 + rnd(i + 8.7) * 28);
+      ctx.save();
+      ctx.globalAlpha *= (1 - u * u);
+      const size = 7 - u * 4;
+      if (i < 2) star(ctx, bx + dx, floor - dy, size * 1.45, '#ffe9a6', u * 2);
+      else dot(ctx, bx + dx, floor - dy, size, i % 3 ? '#ffeccc' : '#fa9579', false);
+      ctx.restore();
+    }
+  }
+
   ctx.save();
   ctx.translate(bx, y);
   ctx.scale(squash, 2 - squash);
   ctx.rotate(spin);
-  dot(ctx, 0, 0, r, '#ff8a5c', true);
-  // panels
-  ctx.beginPath();
-  ctx.moveTo(-r, 0);
-  ctx.quadraticCurveTo(0, -12, r, 0);
-  ctx.moveTo(0, -r);
-  ctx.quadraticCurveTo(-12, 0, 0, r);
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 2.6;
-  ctx.stroke();
-  ctx.fillStyle = '#ffd86b';
-  ctx.beginPath();
-  ctx.arc(-r * 0.2, -r * 0.1, r * 0.34, 0, TAU);
-  ctx.fill();
-  ellipse(ctx, -r * 0.35, -r * 0.42, r * 0.3, r * 0.17, -0.5);
-  ctx.fillStyle = '#ffffff';
-  ctx.globalAlpha *= 0.8;
-  ctx.fill();
-  ctx.globalAlpha /= 0.8;
+  paint(ctx,'ball',0,0,r*2.35);
   ctx.restore();
-
-  if (!still && bounce < 0.18) {
-    ctx.save();
-    ctx.globalAlpha *= 1 - bounce / 0.18;
-    star(ctx, bx - 40, floor - 12, 7, '#ffd86b', 0.4);
-    star(ctx, bx + 42, floor - 20, 6, '#ffe9a6', 0.8);
-    ctx.restore();
-  }
 }
 
 function note(ctx: Ctx, x: number, y: number, color: string, flip: number) {
@@ -504,16 +324,18 @@ function heart(ctx: Ctx, x: number, y: number, s: number, fill: string, rot: num
 }
 
 function drawPat(ctx: Ctx, male: boolean, t: number, still: boolean) {
-  const cx = 300;
-  const cy = male ? 168 : 150;
-  for (let i = 0; i < 4; i++) {
-    const p = still ? 0.3 + i * 0.16 : phase(t + i * 0.55, 0, 2.2);
-    const ang = -0.9 + i * 0.42;
-    const x = cx + Math.cos(ang) * (34 + p * 30);
-    const y = cy + Math.sin(ang) * (26 + p * 24) - p * 10;
+  // Small pairs fan out from the hair, with a squash and pop on release.
+  for (let i = 0; i < 9; i++) {
+    const u = still ? [.35,.54,.68][i] : (t - .31 * i) / 1.42;
+    if (!(u > 0 && u < 1)) continue;
+    const side = i % 2 ? -1 : 1;
+    const x = 240 + side * (72 + 62 * u + 12 * Math.sin(6 * u + i));
+    const y = (male ? 164 : 145) - 117 * u + 8 * Math.cos(i);
+    const scale = (1 - Math.exp(-11*u) * Math.cos(20*u)) * (1.25 + rnd(i)*.55);
     ctx.save();
-    ctx.globalAlpha *= still ? 0.95 : Math.min(1, (1 - p) * 2.2, p * 6 + 0.3);
-    heart(ctx, x, y, 0.72 + i * 0.06 + p * 0.16, i % 2 ? '#ff8fb1' : '#ff5c7a', Math.sin(i * 2.1) * 0.25);
+    ctx.globalAlpha *= Math.min(1, u * 9, (1-u) * 3);
+    heart(ctx, x, y, scale, i % 2 ? '#ffa1bc' : '#ff6388', side * Math.sin(u * 5) * .35);
+    star(ctx, x + side * 22, y + 12, 6 * Math.sin(u * Math.PI), '#ffe69e', u * 3);
     ctx.restore();
   }
 }
@@ -554,6 +376,19 @@ function drawPoke(ctx: Ctx, male: boolean, t: number, still: boolean) {
   ctx.lineWidth = 3;
   ctx.strokeStyle = OUTLINE;
   ctx.stroke();
+  if (!still) {
+    for (let i = 0; i < 7; i++) {
+      const u = (t - .04 * i) / .78;
+      if (u <= 0 || u >= 1) continue;
+      const angle = i * TAU / 7 + .1;
+      const r = 75 + 78 * (1 - (1-u)**3);
+      ctx.save();
+      ctx.globalAlpha *= 1 - u * u;
+      star(ctx, r * Math.cos(angle), r * .67 * Math.sin(angle), 10 * (1-u) + 4,
+        i % 2 ? '#ffe294' : '#ffadcc', i + u * 2);
+      ctx.restore();
+    }
+  }
   // little burst stars
   star(ctx, 84, -66, 11, '#ff8fb1', 0.4);
   star(ctx, -96, 16, 9, '#a78bfa', 0.1);
@@ -561,12 +396,13 @@ function drawPoke(ctx: Ctx, male: boolean, t: number, still: boolean) {
   ctx.restore();
 }
 
-function drawWave(ctx: Ctx, male: boolean, t: number, still: boolean) {
-  const hx = 344;
-  const hy = male ? 236 : 232;
+function drawWave(ctx: Ctx, wrist:Point, t: number, still: boolean) {
+  if (!still && (t<.42 || t>3.6)) return;
+  const hx = wrist.x;
+  const hy = wrist.y-20;
   // motion arc + stars
   ctx.save();
-  const p = still ? 0.5 : phase(t, 0, 1.4);
+  const p = still ? 0.5 : phase(t, .42, 1.4);
   ctx.beginPath();
   ctx.arc(hx, hy + 6, 46, -1.35, -0.2);
   ctx.strokeStyle = '#ffd86b';
@@ -578,7 +414,7 @@ function drawWave(ctx: Ctx, male: boolean, t: number, still: boolean) {
 
   const starColors = ['#ffd86b', '#ff8fb1', '#8fd3ff'];
   for (let i = 0; i < 3; i++) {
-    const q = still ? 0.35 + i * 0.24 : phase(t + i * 0.4, 0, 1.6);
+    const q = still ? 0.35 + i * 0.24 : phase(t + i * 0.4, .42, 1.6);
     const ang = -1.9 + i * 0.55;
     const x = hx + Math.cos(ang) * (40 + q * 20);
     const y = hy + Math.sin(ang) * (40 + q * 20) - q * 10;
@@ -596,6 +432,8 @@ export function drawActivity(
   activity: Activity,
   t: number,
   still: boolean,
+  paint: PaintItem,
+  wrist:Point,
 ): void {
   ctx.save();
   try {
@@ -604,13 +442,10 @@ export function drawActivity(
       case 'coffee':
       case 'cake':
       case 'berry':
-        drawFood(ctx, male, activity, t, still);
-        break;
-      case 'read':
-        drawBook(ctx, male, t, still);
+        drawFood(ctx, male, activity, t, still, paint, wrist);
         break;
       case 'ball':
-        drawBall(ctx, t, still);
+        drawBall(ctx, t, still, paint);
         break;
       case 'music':
         drawMusic(ctx, t, still);
@@ -625,7 +460,7 @@ export function drawActivity(
         drawPoke(ctx, male, t, still);
         break;
       case 'wave':
-        drawWave(ctx, male, t, still);
+        drawWave(ctx, wrist, t, still);
         break;
     }
   } finally {

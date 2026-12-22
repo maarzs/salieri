@@ -1,3 +1,4 @@
+import type { drawBody, Movement } from './puppetArt';
 import type { Pose } from './rigMotion';
 
 type Pen = CanvasRenderingContext2D;
@@ -31,101 +32,140 @@ function pivot(ctx: Pen, x: number, y: number, angle: number, dx = 0, dy = 0) {
   ctx.translate(-x, -y);
 }
 
-// Paint the moving iris inside the eyelid, with the catchlight following the pupil.
-function eye(ctx: Pen, male: boolean, side: number, p: Pose) {
-  const left = side === -1;
-  ctx.save();
-  ctx.translate(male ? 275 : left ? 206 : 275, male ? 168 : left ? 148 : 143);
-  ctx.rotate(male ? -.14 : -.045);
-  ctx.scale(left ? -.87 : 1, 1);
-  const ink = male ? '#34141a' : '#120e10';
-  const iris = ctx.createLinearGradient(0, -10, 0, 11);
-  iris.addColorStop(0, male ? '#560d19' : '#09251b');
-  iris.addColorStop(.56, male ? '#ba3041' : '#347047');
-  iris.addColorStop(1, male ? '#ffabb0' : '#b3ed95');
-  const open = (male ? 8.2 : 9.9) * (1 - p.closed) *
-    (p.shocked ? 1.19 : p.grumpy ? .58 : p.happy ? .84 : 1);
-  const top = 4 * p.closed - open;
-  const edge = 2 - open * .64;
-  const tilt = p.grumpy ? 5 : p.hurt ? -3 : 1;
-  const lash = 'M-21 ' + (edge + tilt) + ' Q-4 ' + (top - open * .32 + 9 * p.closed)
-    + ' 20 ' + (edge - tilt);
-  if (open > .6) {
-    ctx.save();
-    const mask = new Path2D(lash + ' Q10 ' + (3 + open * 1.55) + ' -12 ' + (2 + open * .7) + 'Z');
-    ctx.clip(mask);
-    ctx.fillStyle = '#fffaf6';
-    ctx.fillRect(-26, -15, 52, 30);
-    const u = (p.x * 5 + (male ? 1 : 0)) * side;
-    const v = (male ? -1.7 : -2) + p.y * 2.7;
-    oval(ctx, u, v, 12.5, 12.8, ink);
-    oval(ctx, u, v, 11.4, 11.6, iris);
-    oval(ctx, u, v - 2.7, p.shocked ? 4 : 6, 8.8, male ? '#530b18' : '#0a2519');
-    oval(ctx, u - side * 7, v + 1, 2.8, 2.3, 'white');
-    oval(ctx, u + side * 6, v + 6, 1.6, 1.4, '#fff9');
-    ctx.restore();
-  }
-  ctx.strokeStyle = ink;
-  ctx.lineWidth = 4.1;
-  ctx.stroke(new Path2D(lash));
-  if (open > 2) fill(ctx, 'M8 ' + (top - 1) + ' L26 ' + (edge - tilt - 4) + ' L18 ' + (edge - tilt + 2), ink);
+// The open eyes are part of the illustration. Move the painted irises inside
+// the lash lines, then draw the lids and mouth in the head's local coordinates.
+type Eye = {
+  cx:number; cy:number; axis:number; radius:number;
+  opening:string; skin:string; side:1|-1; width:number;
+};
+const emerald:Eye[]=[
+  {cx:205,cy:144,axis:-.035,radius:11,side:-1,width:18,
+    opening:'M187 141Q201 137 215 140L215 151Q204 158 193 153Z',
+    skin:'M180 134L188 126Q202 121 211 127L221 143L219 156Q202 161 192 157L186 146Z'},
+  {cx:270,cy:139,axis:-.055,radius:12,side:1,width:20,
+    opening:'M251 136Q269 131 286 134L284 143Q277 153 261 150L253 144Z',
+    skin:'M246 136Q251 116 274 121L294 128L287 145L281 153Q267 156 255 153Z'},
+];
+const garnet:Eye[]=[
+  {cx:270,cy:159,axis:-.22,radius:12,side:1,width:21,
+    opening:'M250 161Q261 152 287 150L283 160Q279 171 259 170L251 167Z',
+    skin:'M242 164L250 147Q270 137 289 140L298 145L290 162L282 172Q265 174 251 172Z'},
+];
 
-  ctx.translate(0, (left ? -25 : -27) + (p.grumpy ? 4 : p.shocked ? -2 : p.near ? -1.5 : 0));
-  ctx.rotate(p.grumpy ? -.33 : p.hurt ? .32 : p.curious && !left ? -.22 : male ? -.13 : .06);
-  const width = male ? 18 : 12;
-  fill(ctx, 'M-' + width + ' 2Q-3 -4 ' + width + ' 0Q0 0 -' + width + ' 4', male ? '#654f50' : ink);
-  ctx.restore();
-}
+function eyeRenderer(ctx:Pen, sprite:HTMLImageElement, male:boolean, eye:Eye) {
+  const {cx,cy,axis,radius,side,width}=eye;
+  const aperture=new Path2D(eye.opening);
+  const socket=new Path2D(eye.skin);
+  const scale=sprite.naturalWidth/500;
+  const ink=male?'#340e17':'#211421';
+  const skin=ctx.createLinearGradient(0,-15,0,15);
+  skin.addColorStop(0,male?'#ffddc4':'#ffdcca');
+  skin.addColorStop(.61,male?'#ffe5cf':'#ffdecb');
+  skin.addColorStop(1,'#ffc4ae');
 
-function expression(ctx: Pen, male: boolean, p: Pose) {
-  const skin = male ? '#fde5d4' : '#fae3d3';
-  ctx.save();
-  ctx.lineCap = 'round';
-  if (male) {
-    // The left eye stays behind his fringe. Preserve the nose and shaded cheek.
-    fill(ctx, 'M250 149L255 137L292 134L302 156L293 173Q279 180 249 176Z', skin);
-    eye(ctx, true, 1, p);
-  } else {
-    fill(ctx, 'M184 138L195 120L211 113L223 135L226 161Q205 165 193 159Z', skin);
-    fill(ctx, 'M251 136L258 110L281 114L300 130L292 156Q272 164 254 154Z', skin);
-    eye(ctx, false, -1, p);
-    eye(ctx, false, 1, p);
-  }
-  if (p.happy || p.grumpy) {
-    for (const [x, y] of male ? [[210, 198], [277, 185]] : [[210, 168], [273, 164]]) {
-      const blush = ctx.createRadialGradient(x, y, 0, x, y, 15);
-      blush.addColorStop(0, '#ef7b7788');
-      blush.addColorStop(1, '#ef7b7700');
-      oval(ctx, x, y, 15, 7, blush);
+  return (p:Pose)=>{
+    const closed=Math.min(1,p.closed);
+    const dx=p.x*3.6, dy=p.y*2.25;
+    if (closed<.95 && (Math.abs(dx)+Math.abs(dy)>.25 || p.shocked)) {
+      ctx.save();
+      ctx.clip(aperture);
+      ctx.fillStyle='#fff8f6';
+      ctx.fillRect(cx-26,cy-16,52,32);
+      const r=radius*(p.shocked ? .78 : 1);
+      ctx.beginPath();
+      ctx.ellipse(cx+dx,cy+dy,r,r*1.19,axis,0,Math.PI*2);
+      ctx.clip();
+      ctx.drawImage(sprite,(cx-radius)*scale,(cy-15)*scale,radius*2*scale,30*scale,cx+dx-r,cy+dy-15,2*r,30);
+      ctx.restore();
     }
-  }
-
-  ctx.translate(male ? 243 : 240, male ? 203 : 180);
-  ctx.rotate(male ? -.14 : -.04);
-  oval(ctx, 0, 0, male ? 21 : 12, 6, skin);
-  const open = Math.max(p.shocked && !p.talking ? .58 : 0, p.jaw);
-  if (open < .08) {
-    const end = p.smile * -2.8;
-    ctx.lineWidth = 2.3;
-    ctx.strokeStyle = '#703a34';
+    const lid=Math.max(closed,p.grumpy ? .38 : p.hurt ? .16 : 0);
+    if (lid<.02) return;
+    ctx.save();
+    ctx.clip(socket);
+    ctx.translate(cx-side*2,cy);
+    ctx.rotate(axis);
+    ctx.scale(side,1);
+    const y=-7+lid*14;
+    const arch=closed*(p.happy?-10:7);
+    const tilt=p.grumpy?6:p.hurt?-4:0;
+    ctx.fillStyle=skin;
     ctx.beginPath();
-    ctx.moveTo(-9, end);
-    ctx.quadraticCurveTo(-2, -end * 1.9, 9, end);
-    ctx.stroke();
-  } else {
-    const wide = p.shape === 'wide';
-    ctx.scale(p.shape === 'round' ? .59 : wide ? 1.24 : 1, (.14 + open) * (wide ? .72 : 1));
-    fill(ctx, 'M-10 -4 Q0 -8 10 -4 Q9 9 0 9 Q-9 9 -10 -4', '#59242f');
-    oval(ctx, 0, 5, 5.7, 2.8, '#ec898b');
-    if (wide || p.happy) fill(ctx, 'M-8 -4 Q0 -6 8 -4 L7 -1H-7Z', '#fff4e9');
-  }
-  ctx.restore();
+    ctx.moveTo(-33,-31);
+    ctx.lineTo(33,-31);
+    ctx.lineTo(33,y-tilt);
+    ctx.lineTo(width,y-tilt);
+    ctx.quadraticCurveTo(0,y+arch,-width,y+tilt);
+    ctx.lineTo(-33,y+tilt);
+    ctx.closePath();
+    ctx.fill();
+    if (closed>.62) {
+      ctx.globalAlpha=Math.min(1,(closed-.62)/.28);
+      ctx.fillRect(-32,-30,64,60);
+      ctx.globalAlpha=1;
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(cx-side*2,cy);
+    ctx.rotate(axis);
+    ctx.scale(side,1);
+    ctx.beginPath();
+    ctx.moveTo(-width,y+tilt);
+    ctx.quadraticCurveTo(0,y+arch-4,width+3,y-tilt-3);
+    ctx.quadraticCurveTo(0,y+arch+4,-width,y+tilt);
+    ctx.fillStyle=ink;
+    ctx.fill();
+    ctx.restore();
+  };
 }
 
-/** Cut the supplied 500px artwork into independently jointed parts once per mount.
- * Hair and coat backs overlap under the shoulders, so rotating the neck or arms
- * reveals matching material instead of a duplicate frozen pose. */
-export function makeRig(ctx: Pen, sprite: HTMLImageElement, male: boolean) {
+function faceRenderer(ctx:Pen, sprite:HTMLImageElement, male:boolean) {
+  const eyes=(male?garnet:emerald).map(e=>eyeRenderer(ctx,sprite,male,e));
+  return (p:Pose)=>{
+    ctx.save();
+    ctx.lineCap='round';
+    for (const draw of eyes) draw(p);
+    if (p.blush>0) {
+      ctx.save();
+      ctx.globalAlpha=Math.min(1,p.blush);
+      for (const [x,y] of male?[[214,187],[272,177]]:[[203,161],[270,157]]) {
+        const blush=ctx.createRadialGradient(x,y,0,x,y,18);
+        blush.addColorStop(0,'#fa676c8c');
+        blush.addColorStop(1,'#fa676c00');
+        oval(ctx,x,y,18,8,blush);
+        if(p.blush>1){ctx.globalAlpha=p.blush-1;oval(ctx,x,y,18,8,blush);ctx.globalAlpha=1;}
+      }
+      ctx.restore();
+    }
+    const open=Math.max(p.shocked && !p.talking ? .58 : 0,p.jaw);
+    if (open>.06 || p.happy || p.hurt || p.grumpy || p.asleep || p.talking) {
+      ctx.translate(male?238:235,male?198:173);
+      ctx.rotate(male?-.185:-.04);
+      oval(ctx,0,0,male?19:7,male?5:3,male?'#ffe1cd':'#ffddcb');
+      if (open<.08) {
+        const bend=p.asleep?0:p.smile*5;
+        const w=p.asleep?4:p.happy?12:8;
+        ctx.beginPath();
+        ctx.moveTo(-w,-bend*.4);
+        ctx.quadraticCurveTo(0,bend,w,-bend*.4);
+        ctx.lineWidth=2.1;
+        ctx.strokeStyle='#62252a';
+        ctx.stroke();
+      } else {
+        const wide=p.shape==='wide';
+        ctx.scale(p.shape==='round' ? .6 : wide ? 1.24 : 1,(.13+open)*(wide ? .72 : 1));
+        fill(ctx,'M-10 -4 Q0 -8 10 -4 Q9 9 0 9 Q-9 9 -10 -4','#59242f');
+        oval(ctx,0,5,5.7,2.8,'#ec898b');
+        if (wide||p.happy) fill(ctx,'M-8 -4 Q0 -6 8 -4 L7 -1H-7Z','#fff4e9');
+      }
+    }
+    ctx.restore();
+  };
+}
+
+// Retain the painted face, gaze and fringe. The body renderer supplies
+// the parent transform so the lashes, mouth and accessories move together.
+export function makeRig(ctx: Pen, sprite: HTMLImageElement, male: boolean, body:typeof drawBody) {
   const layer = (path: string, x: number, y: number, w: number, h: number) => {
     const piece = document.createElement('canvas');
     piece.width = w;
@@ -141,67 +181,27 @@ export function makeRig(ctx: Pen, sprite: HTMLImageElement, male: boolean) {
       ctx.restore();
     };
   };
-  const head = layer(male
-    ? 'M95 0H390V230H286L277 217Q245 236 210 230L198 236L175 227L98 210Z'
-    : 'M97 0H388V173L333 159L299 175Q241 218 190 178L145 166L97 166Z', 95, 0, 295, 235);
-  const backL = layer(male
-    ? 'M160 300H209V406L195 454H150Z'
-    : 'M80 154L198 164L232 206L215 223L182 317L183 351L202 402L206 418L216 410L222 457H90Z',
-    80, 150, 160, 310);
-  const backR = layer(male
-    ? 'M276 317L311 326L316 369L350 389L380 469H324L299 411Z'
-    : 'M268 188L340 140L428 190V459H317L294 411L330 391L319 345L325 319L307 264L293 259L280 217L269 203Z',
-    265, 140, 165, 325);
-  const base = layer(male
-    ? 'M199 339L290 340L310 422L336 490H153L204 421Z'
-    : 'M205 349L290 349L312 447L329 500H178L209 455L212 408L192 399Z',
-    150, 330, 188, 170);
-  const torso = layer(male
-    ? 'M216 224L278 214L303 240L290 293L295 344L249 360L207 352L201 338L205 290L196 259Z'
-    : 'M229 208L266 191L282 209L307 274L314 290L290 287L294 326L300 356L320 349L333 391L299 412L278 359L204 356L203 413L180 398L194 344L199 325L223 244L215 239Z',
-    175, 190, 165, 226);
-  // Separate sleeves pivot at the shoulders. The white lining sits behind
-  // the moving cuffs to cover the area normally occluded by each hand.
-  const leftCuff = !male && layer('M216 238L223 244L199 324L192 349L181 342L182 308Z', 178, 237, 50, 115);
-  const rightCuff = !male && layer('M289 287L312 282L327 320L317 328L321 348L301 357L294 326Z', 287, 280, 43, 80);
-  const arm = male && layer('M110 215L179 219L190 239L218 238L207 298L173 322L92 281Z', 90, 215, 130, 110);
-  const sleeve = male && layer('M286 230L321 234L364 318L345 394L316 375L309 344L273 258Z', 276, 230, 90, 168);
-  const lock = male && layer('M215 0H295V42L281 50Q262 23 220 29Z', 215, 0, 85, 55);
-
-  return (p: Pose, decorate?: () => void) => {
+  const face=faceRenderer(ctx,sprite,male);
+  const head=layer(male
+    ? 'M80 0H410V200H345L334 219L307 220L293 228L269 212Q226 229 196 213L194 224L164 211H80Z'
+    : 'M104 0H380V141Q343 124 342 176Q325 155 316 159Q304 174 296 187Q293 173 285 178Q232 206 194 181Q185 174 182 185Q166 176 158 148L121 180Z',
+    80,0,330,230);
+  const lock=male && layer('M210 0H290V40L268 53Q254 30 210 38Z',210,0,80,58);
+  return (p: Pose, decorate?: () => void, tilt=0, movement:Movement={}) => {
     ctx.setTransform(ctx.canvas.width / 500, 0, 0, ctx.canvas.height / 500, 0, 0);
-    ctx.clearRect(0, 0, 500, 500);
-    const trail = p.lag - p.angle;
-    const swing = trail * .19 + p.lag * .09;
+    ctx.clearRect(0,0,500,500);
     ctx.save();
-    pivot(ctx, 250, 370, p.angle * .08, 0, -p.rise * .25);
-    if (!male) {
-      fill(ctx, 'M171 134L337 138L366 325L342 387L302 424L227 432L167 382L156 317L168 240Z', '#11221a');
-    }
-    backL(male ? 210 : 197, male ? 332 : 178, swing + p.rise * .002);
-    backR(male ? 294 : 320, male ? 332 : 178, swing - p.rise * .003);
+    pivot(ctx,250,85,tilt,0,movement.seated ? -7 : 0);
+    const hand=body(ctx,male,p,movement,sprite,()=>{
+      ctx.save();
+      pivot(ctx,249,male?217:189,p.angle,p.x*2,p.nod-p.rise*.33);
+      head();
+      if (lock) lock(271,43,(p.lag-p.angle)*1.1+p.lag*.18);
+      face(p);
+      decorate?.();
+      ctx.restore();
+    });
     ctx.restore();
-    base();
-
-    ctx.save();
-    pivot(ctx, 250, 355, p.angle * .095, 0, -p.rise * .56);
-    if (male) {
-      oval(ctx, 246, 249, 46, 30, '#39343e');
-      arm && arm(209, 253, p.reach * .19 + p.rise * .009);
-      sleeve && sleeve(295, 250, -p.reach * .16 + p.rise * .004);
-    }
-    if (leftCuff && rightCuff) {
-      fill(ctx, 'M212 254L188 352L214 334L317 363L307 294L292 280Z', '#e3ebef');
-      leftCuff(219, 244, p.reach * .25 + p.rise * .009);
-      rightCuff(302, 287, -p.reach * .29 - p.rise * .01);
-    }
-    torso();
-    const neck = male ? 222 : 191;
-    pivot(ctx, 249, neck, p.angle, p.x * 2, p.nod - p.rise * .33);
-    head();
-    if (lock) lock(280, 46, trail * .7 + swing * 2);
-    expression(ctx, male, p);
-    decorate?.();
-    ctx.restore();
+    return hand;
   };
 }

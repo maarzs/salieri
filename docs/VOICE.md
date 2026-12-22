@@ -11,6 +11,12 @@ Salieri pairs a voice with the selected avatar. Open **Settings → Voice → Sp
 
 Character cards follow the chosen avatar. Both voices share one local model. Salieri adjusts pitch and pacing locally for the chibi delivery. The first utterance loads it into memory. Chat, reminders, calls, read-aloud and previews use the same offline synthesis path. If the model is missing, Salieri keeps the text and does not contact a speech provider. Chat requests can still use your configured model provider.
 
+## Companion sounds
+
+Right-click the desktop character and open **Life** to switch **Little voice reactions** on or off. The speaker button in Companion mutes sound effects, including these clips. It leaves spoken replies alone.
+
+Each avatar has four short WAV clips for pats and snacks, pokes, ball play and greetings. The clips were generated offline with VoxCPM2 using synthetic voice designs. They ship inside the desktop app and play locally without loading a speech model. Idle encounters stay silent.
+
 ## Model terms
 
 The [Supertonic 3 weights and voice styles](https://huggingface.co/Supertone/supertonic-3) are distributed separately from Salieri’s MIT-licensed code. **Use and distribution of the model and its derivatives are subject to the BigScience Open RAIL-M license, including paragraph 5 and the use restrictions in Attachment A. You must comply with those restrictions.** The unmodified license is included at `backend/speech_model/LICENSE` in the Windows package and [available from Supertone](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE). Keep the license and these notices with any redistributed copy. The [Supertonic SDK](https://pypi.org/project/supertonic/) is MIT licensed.

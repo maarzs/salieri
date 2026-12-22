@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { parseCard, serializeCard, type Card, type Library } from '../utils/cards';
 import { readCardPng, writeCardPng } from '../utils/cardPng';
 import { CardFields } from './CardFields';
-import male from '../assets/mascots/male/neutral.png';
-import female from '../assets/mascots/female/neutral.png';
+import male from '../assets/mascots/male/portrait.png';
+import female from '../assets/mascots/female/portrait.png';
 import './cards.css';
 
 type Preview = { request:string; error?:string; prompt:string; voice:string; chat_tokens:number; voice_tokens:number };

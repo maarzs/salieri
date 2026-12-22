@@ -1,4 +1,9 @@
+import { playCue, primeSfx, setSfxMuted } from './utils/sfx';
+import { PackContext, useActivePack, usePackSkin } from './utils/packStore';
+import { ClipboardTools } from './components/ClipboardTools';
 import { PetPanel } from './components/PetPanel';
+import { version } from '../package.json';
+import { useRoaming } from './hooks/useRoaming';
 import { usePet } from './hooks/usePet';
 import { parsePetCommand } from './utils/petCommands';
 import React, { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
@@ -29,6 +34,15 @@ import './styles/global.css';
 import './styles/conversation.css';
 
 export const App: React.FC = () => {
+  const [clip,setClip]=useState<string|null>(null);
+  const toolRequest=useRef<{id:string;resolve:(text:string)=>void;reject:(e:Error)=>void;timer:number}>();
+  const endTool=useCallback((error?:string,text='')=>{
+    const req=toolRequest.current;
+    if (!req) return;
+    toolRequest.current=undefined;
+    clearTimeout(req.timer);
+    if(error) req.reject(new Error(error)); else req.resolve(text);
+  },[]);
   const [actions,setActions] = useState(false);
   const [board, setBoard] = useState<Board>();
   const [clock, setClock] = useState(Date.now);
@@ -96,7 +110,7 @@ export const App: React.FC = () => {
     catch { return restore(null,Date.now()); }
   });
   const focus = log.active;
-  const setFocus = (active:Focus|null)=>setLog(prev=>({...prev,active}));
+  const setFocus = useCallback((active:Focus|null)=>setLog(prev=>({...prev,active})),[]);
   const stats = todayStats(log,clock);
   const linkedTask = board?.tasks.find(t=>t.id===focus?.taskId);
   useEffect(()=>{
@@ -110,7 +124,8 @@ export const App: React.FC = () => {
   const scrollHeight = useRef(0);
 
   const { connectionState, serverVersion, lastPong, send, onMessage } = useBackend();
-  const mismatch = connectionState === 'connected' && !!serverVersion && !serverVersion.startsWith('0.6.');
+  const series = version.split('.').slice(0,2).join('.');
+  const mismatch = connectionState === 'connected' && !!serverVersion && !serverVersion.startsWith(series+'.');
   const cancelTimer = (id:number) => send({type:'cancel_reminder', query:String(id)});
   const isConnected = connectionState === 'connected' && !mismatch;
   const localDate = now.toDateString();
@@ -158,17 +173,39 @@ export const App: React.FC = () => {
   },[]);
   const { rest, desktop } = usePresence(settings, send,
     isVoiceCall || voiceBusy || isSpeaking || status === 'thinking' || showSettings || !!draft || (bubbleVisible && !isExpanded) || concentrating || quiet, showBubble);
+  const silenceEffects = quiet || desktop.quiet || isVoiceCall || voiceBusy || isSpeaking || reading;
+  React.useLayoutEffect(() => {
+    const sync = () => setSfxMuted(silenceEffects || document.hidden);
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      document.removeEventListener('visibilitychange', sync);
+      setSfxMuted(true);
+    };
+  }, [silenceEffects]);
+  useEffect(() => {
+    window.addEventListener('pointerdown', primeSfx, true);
+    window.addEventListener('keydown', primeSfx, true);
+    return () => {
+      window.removeEventListener('pointerdown', primeSfx, true);
+      window.removeEventListener('keydown', primeSfx, true);
+    };
+  }, []);
   const card = settings?.card_library?.cards[settings.card_library.active];
-  const displayName = card?.name || 'Salieri';
+  const loaded=useActivePack(settings?.pack_id);
+  const pack=loaded?.pack;
+  usePackSkin(pack);
+  const displayName = card?.name || pack?.name || 'Salieri';
   const companion = usePet(selectedCharacter === 'male', board,
     !isExpanded && !showSettings && !isVoiceCall && !voiceBusy && !isSpeaking && !quiet && !desktop.quiet &&
-    !concentrating && !draft && !bubbleVisible && !rest && status === 'idle' && settings?.motion !== 'still', card);
+    !concentrating && !draft && !bubbleVisible && !rest && status === 'idle' && settings?.motion !== 'still', card, pack);
   const {dispatch: petAction, setOpen: setPetOpen} = companion;
+  const [initialPage,setInitialPage]=useState('Care');
   const openCompanion = useCallback(() => {
+    setInitialPage('Care');
     dismissBubble();
     setPetOpen(true);
   }, [dismissBubble, setPetOpen]);
-  const petPanel = companion.open && <PetPanel name={displayName} companion={companion} character={selectedCharacter} motionMode={settings?.motion}/>;
   const quietRef = useRef(false);
   quietRef.current = quiet || desktop.quiet || concentrating || companion.open;
   const lastIdle = useRef(0);
@@ -238,6 +275,11 @@ export const App: React.FC = () => {
     const timer = setTimeout(() => setMood('neutral'), 4*3600000);
     return () => clearTimeout(timer);
   }, [mood]);
+  const wave=()=>{
+    if(voiceBusy || isSpeaking || status==='thinking') return;
+    const line=petAction({type:'play',activity:'wave'});
+    if(isExpanded) setPokeLine(line); else showBubble(line);
+  };
   const pat = () => {
     const line = petAction({type:'play',activity:'pat'});
     if (isExpanded) setPokeLine(line);
@@ -248,7 +290,7 @@ export const App: React.FC = () => {
     const reply = petAction({type:'play',activity:'poke'});
     const lines = selectedCharacter === 'male' ? ['Present.', 'Input received.', 'That was quite enough.']
       : ['Hm?', 'Yes, I’m right here.', 'Poke me again and it’s your turn to answer questions.'];
-    const line = card ? reply : lines[Math.min(2, Math.max(streak-1, 0))];
+    const line = card ? reply : companion.reaction?.activity==='nap' ? 'Mmm… I’m awake. What did I miss?' : lines[Math.min(2, Math.max(streak-1, 0))];
     setPokeLine(line);
     setEmotion(streak > 2 ? 'concerned' : streak > 1 ? 'surprised' : 'happy');
     if (!isExpanded) showBubble(line);
@@ -280,6 +322,12 @@ export const App: React.FC = () => {
   useEffect(() => {
     onMessage((data: Record<string, unknown>) => {
       const msg = data as unknown as WSMessage;
+      if(data.type==='clipboard_result'){
+        if(data.usage) setUsage(msg.usage);
+        if(toolRequest.current && data.id===toolRequest.current.id)
+          endTool(data.error as string | undefined, String(data.content||''));
+        return;
+      }
       if (!session.receive(msg)) return;
       if (msg.usage) setUsage(msg.usage);
       if (msg.mood) setMood(msg.mood);
@@ -536,6 +584,7 @@ export const App: React.FC = () => {
           send({type:'organizer'});
           setEmotion('surprised');
           const isTimer = msg.reminder?.kind === 'timer';
+          if (isTimer) playCue('timer');
           if (isTimer) setTimers(prev => prev.filter(t=>t.id!==msg.reminder?.id));
           const reminderMsg = (msg.reminder as any)?.message ?? 'Reminder';
           setMessages((prev) => [
@@ -565,6 +614,8 @@ export const App: React.FC = () => {
 
     } else {
       setActions(false);
+      endTool('Connection interrupted.');
+      setClip(null);
       setReading(false);
       setStatus('connecting');
       setIsSaving(false);
@@ -575,8 +626,45 @@ export const App: React.FC = () => {
     }
   }, [isConnected, send, session]);
 
-  const scale = settings?.mascot_size || 184;
-  const hovering = useCompanionWindow(companion.open || mismatch || isExpanded || showSettings || isVoiceCall, scale);
+  const openClipboard=useCallback(async()=>{
+    if(showSettings || isVoiceCall || !isConnected || voiceBusy || clip!==null) return;
+    setIsExpanded(true);
+    dismissBubble();
+    let text='';
+    try { text=await navigator.clipboard.readText(); } catch { /* Manual paste is available. */ }
+    setClip(text);
+  },[showSettings,isVoiceCall,isConnected,voiceBusy,clip,dismissBubble]);
+  useEffect(()=>{
+    const subscription=listen('global-clipboard',()=>{
+      if(!document.querySelector('dialog[open]')) void openClipboard();
+    });
+    return ()=>{void subscription.then(off=>off());};
+  },[openClipboard]);
+  const [wheelSize,setWheelSize]=useState<number>();
+  const scale = wheelSize ?? settings?.mascot_size ?? 184;
+  useEffect(()=>{
+    if(wheelSize===undefined) return;
+    const timer=setTimeout(()=>{
+      send({type:'update_settings',settings:{mascot_size:wheelSize}});
+    },300);
+    return ()=>clearTimeout(timer);
+  },[wheelSize,send]);
+  useEffect(()=>{
+    if(settings?.mascot_size===wheelSize || showSettings || !isConnected) setWheelSize(undefined);
+  },[settings?.mascot_size,wheelSize,showSettings,isConnected]);
+  const expandedWindow=companion.open || mismatch || isExpanded || showSettings || isVoiceCall;
+  const hovering = useCompanionWindow(expandedWindow, scale);
+  const canMove=!silenceEffects && !focus && !rest && status==='idle' && settings?.motion!=='still'
+    && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const auto=companion.pet.mode!=='assistant' && !draft && !bubbleVisible && !companion.reaction;
+  const roaming=useRoaming(expandedWindow || !canMove,hovering || !auto,
+    companion.home.wander,companion.home.perch,companion.record);
+  const collapse=useCallback(()=>{setPetOpen(false);setIsExpanded(false);dismissBubble();},[setPetOpen,dismissBubble]);
+  const petPanel = companion.open && <PetPanel initialPage={initialPage} name={displayName} companion={companion} character={selectedCharacter}
+    motionMode={settings?.motion} actions={{working:concentrating,focusBusy:!!focus,canMove,
+      start:()=>{if (!focus) {setFocus(beginFocus(25,Date.now()));collapse();}},
+      travel:trip=>{if (canMove) {collapse();roaming.travel(trip);}}
+    }}/>;
 
   useEffect(() => {
     const onEscape = (event: KeyboardEvent) => {
@@ -617,8 +705,21 @@ export const App: React.FC = () => {
   const handleSendMessage = useCallback((text: string, image?: string, choice?: string) => {
     const action = !image && parsePetCommand(text);
     if (action === 'open') { openCompanion(); return; }
+    if (action==='Room' || action==='Stickers' || action==='Diary' || action==='Life') {
+      openCompanion();
+      setInitialPage(action);
+      return;
+    }
     if (action) {
-      const content = petAction(action);
+      if (action==='walk' || action==='perch') {
+        if (canMove) {collapse(); roaming.travel(action); return;}
+      } else if (action==='together' && !focus) {
+        setFocus(beginFocus(25,Date.now()));
+        collapse();
+        return;
+      }
+      const content = action==='together' ? 'A session is already open. Use the timer to manage it.' :
+        typeof action==='string' ? 'Movement is paused. Check focus, quiet hours and reduced motion.' : petAction(action);
       if (isExpanded) {
         setMessages(prev=>[...prev,{id:'pet-'+Date.now()+'-'+prev.length,role:'system',content,timestamp:Date.now()}]);
       } else showBubble(content);
@@ -645,7 +746,7 @@ export const App: React.FC = () => {
     dismissBubble();
     setPokeLine('');
     return true;
-  }, [send, dismissBubble, session, isExpanded, openCompanion, petAction, showBubble]);
+  }, [send, dismissBubble, session, isExpanded, openCompanion, petAction, showBubble, collapse, canMove, roaming.travel, focus, setFocus]);
 
   const stopReply = () => {
     session.pause();
@@ -706,15 +807,16 @@ export const App: React.FC = () => {
 
   if (mismatch) return <div className="app-container app-container--expanded error-boundary" data-tauri-drag-region>
     <h2>Another Salieri is running</h2>
-    <p>Quit the previous version from the Windows tray. This window will reconnect to the 0.6 backend.</p>
+    <p>Quit the previous version from the Windows tray. This window will reconnect to the {series} backend.</p>
     <button className="settings-btn" style={{flex:'none'}} onClick={()=>window.location.reload()}>Reconnect</button>
   </div>;
 
+  const withPack=(view:React.ReactNode)=><PackContext.Provider value={pack}>{view}</PackContext.Provider>;
   if (showSettings) {
-    return (
+    return withPack(
       <div className="app-container app-container--expanded">
         <TitleBar onSuspend={session.suspend} onBack={() => setShowSettings(false)} />
-        <SettingsPanel
+        <SettingsPanel packError={loaded?.error}
           settings={settings} memory={memory} sendMemory={sendMemory} usage={usage} onTheme={setPreview}
           inputs={inputs} send={send} connection={isConnected ? 'Local backend connected · '+serverVersion+
             (lastPong ? ' · Last heartbeat '+new Date(lastPong).toLocaleTimeString() : '') : 'Reconnecting to local backend'}
@@ -731,7 +833,7 @@ export const App: React.FC = () => {
   }
 
   if (isVoiceCall) {
-    return (
+    return withPack(
       <div className="app-container app-container--expanded">
         <VoiceCall name={displayName} outfit={companion.pet.outfit}
           character={selectedCharacter}
@@ -747,7 +849,7 @@ export const App: React.FC = () => {
   }
 
   if (isExpanded) {
-    return (
+    return withPack(
       <div className="app-container app-container--expanded">
         {petPanel}
         <TitleBar portrait={
@@ -756,7 +858,7 @@ export const App: React.FC = () => {
           emotion={faceEmotion}
           isSpeaking={isSpeaking}
           speechLevel={speechLevel} speechShape={voice.speechShape} motionMode={settings?.motion} onPoke={reactToPoke} status={avatarStatus}
-          outfit={companion.pet.outfit} reaction={companion.reaction} onPetMenu={openCompanion} onPat={pat}
+          outfit={companion.pet.outfit} reaction={companion.reaction} onPetMenu={openCompanion} onPat={pat} onWave={wave} rare={companion.rare}
           onClick={toggleExpand}
           size="small"
         />
@@ -769,6 +871,16 @@ export const App: React.FC = () => {
           <div className="finish-task"><span>Finished {linkedTask.title}?</span>
             <button onClick={()=>send({type:'organizer',action:'finish_task',item_id:linkedTask.id})}>Mark done</button>
           </div>}
+        {clip!==null && <ClipboardTools initial={clip} localOnly={!!settings?.local_only}
+          model={settings?.utility_model || settings?.model || ''}
+          close={()=>{endTool('Closed.');setClip(null);}}
+          read={text=>{if(inputDisabled) throw new Error('Finish playback first.');chatSend({type:'read_aloud',content:text});}}
+          ask={(action,content,language)=>new Promise<string>((resolve,reject)=>{
+            if(inputDisabled || toolRequest.current || settings?.local_only) return reject(new Error('Model requests are unavailable right now.'));
+            const id=crypto.randomUUID();
+            toolRequest.current={id,resolve,reject,timer:window.setTimeout(()=>endTool('Request timed out.'),50000)};
+            if(!send({type:'clipboard_tool',id,action,content,language})) endTool('Reconnect to the local service.');
+          })}/>}
         <ChatArea onClearHistory={handleClearHistory} drafts={drafts} card={card} board={board} onChoice={(text,token)=>handleSendMessage(text,undefined,token)}
           localOnly={!!settings?.local_only} onActions={()=>setActions(true)} send={chatSend} onSend={handleSendMessage} onStop={stopReply} disabled={inputDisabled} speaking={isSpeaking}
           character={selectedCharacter} onStart={text=>setDraft(prev=>prev ? prev+'\n'+text : text)}
@@ -784,7 +896,7 @@ export const App: React.FC = () => {
         <InputArea name={displayName} key={chatId} tools={<>
         {sleep && <button className="settings-link" onClick={()=>handleSendMessage('wake up')}>Wake</button>}
         <Organizer blocks={log.blocks} board={board} send={send} stats={stats} focus={focus}
-          actions={actions} closeActions={()=>setActions(false)}
+          actions={actions} clipboard={()=>void openClipboard()} closeActions={()=>setActions(false)}
           localOnly={!!settings?.local_only} toggleLocal={()=>handleSaveSettings({local_only:!settings?.local_only})}
           onFocus={(taskId,minutes=25)=>setFocus({...beginFocus(minutes,Date.now()),taskId})}/>
         <FocusControl value={focus} change={setFocus} />
@@ -801,7 +913,7 @@ export const App: React.FC = () => {
     );
   }
 
-  return (
+  return withPack(
     <div className="app-container app-container--compact" style={{'--mascot-size':scale+'px'} as React.CSSProperties}>
       {petPanel}
       {!focus && timers.length > 0 && <div className="floating-timer"><Timers items={timers} cancel={cancelTimer} compact/></div>}
@@ -817,11 +929,14 @@ export const App: React.FC = () => {
         onRead={toggleExpand}
       />
       <Mascot
+        gait={roaming.gait} shelf={roaming.shelf} work={concentrating && companion.home.work}
+        onResize={step=>{if(!expandedWindow && isConnected && !inputDisabled && !isSpeaking) setWheelSize(v=>Math.min(300,Math.max(120,(v??scale)+step)));}}
+        onCarry={()=>companion.record('carry')}
         character={selectedCharacter}
         emotion={faceEmotion}
         isSpeaking={isSpeaking}
         speechLevel={speechLevel} speechShape={voice.speechShape} motionMode={settings?.motion} onPoke={reactToPoke} status={avatarStatus}
-        outfit={companion.pet.outfit} reaction={companion.reaction} onPetMenu={openCompanion} onPat={pat}
+        outfit={companion.pet.outfit} reaction={companion.reaction} onPetMenu={openCompanion} onPat={pat} onWave={wave} rare={companion.rare}
         onClick={toggleExpand}
       />
       <InputArea name={displayName}

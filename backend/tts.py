@@ -82,6 +82,8 @@ def _render(text, voice, speed, language):
 
 class TTSEngine:
     def __init__(self):
+        self.engine = "bundled"
+        self.speaker = 1
         self.voice = "F4"
         self.rate = "-5%"
         self.language = "en"
@@ -103,6 +105,9 @@ class TTSEngine:
         speed = max(.7, min(1.75, 1 + int(self.rate[:-1]) / 100))
         voice, language = self.voice, self.language
         try:
+            if self.engine != "bundled":
+                from local_voice import synthesize
+                return await synthesize(self.engine, self.speaker, spoken_text(text), speed)
             # Bound each inference so cancelled turns stop queuing work quickly.
             with io.BytesIO() as stream:
                 with wave.open(stream, "wb") as wav:

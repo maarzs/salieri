@@ -1,9 +1,10 @@
 import React, {useEffect, useState} from 'react';
 import {invoke} from '@tauri-apps/api/core';
+import { SoundControl } from './SoundControl';
 import type {SettingsPatch} from '../types';
 
 function shortcuts() {
-  return {toggle:localStorage.getItem('toggleKey') ?? 'Alt+Shift+S', talk:localStorage.getItem('talkKey') ?? ''};
+  return {clipboard:localStorage.getItem('clipboardKey') ?? '',toggle:localStorage.getItem('toggleKey') ?? 'Alt+Shift+S', talk:localStorage.getItem('talkKey') ?? ''};
 }
 export const enableShortcuts = () => invoke('desktop_shortcuts', shortcuts());
 
@@ -22,7 +23,7 @@ export function DesktopSettings({values, change, connection}: {
   useEffect(()=>{
     invoke<boolean>('launch_at_login').then(setLaunch).catch(e=>setNotice(String(e)));
   },[]);
-  async function update(key:'toggle'|'talk',value:string) {
+  async function update(key:'toggle'|'talk'|'clipboard',value:string) {
     const next = {...keys,[key]:value};
     setBusy(true);
     try {
@@ -47,15 +48,16 @@ export function DesktopSettings({values, change, connection}: {
           } catch(err){setNotice(String(err));} finally {setBusy(false);}
         }}/>Start Salieri when I sign in
     </label>
-    {(['toggle','talk'] as const).map(key=><label className="settings-field" key={key}>
-      {key==='toggle'?'Show or hide Salieri':'Global push-to-talk'}
+    {(['toggle','talk','clipboard'] as const).map(key=><label className="settings-field" key={key}>
+      {key==='toggle'?'Show or hide Salieri':key==='talk'?'Global push-to-talk':'Clipboard tools'}
       <select className="settings-field__input" disabled={busy} value={keys[key]} onChange={e=>void update(key,e.target.value)}>
         <option value="">Off</option>
-        {['Alt+Shift+S','Alt+Shift+V','Alt+Shift+Space','Ctrl+Shift+Space','Ctrl+Shift+M'].map(k=><option key={k}>{k}</option>)}
+        {['Alt+Shift+S','Alt+Shift+V','Alt+Shift+Space','Ctrl+Shift+Space','Ctrl+Shift+M','Ctrl+Shift+Y'].map(k=><option key={k}>{k}</option>)}
       </select>
     </label>)}
-    <p className="connection-note">Windows changes apply immediately. Hold the talk shortcut in another app to show Salieri and dictate. Release to finish.</p>
+    <p className="connection-note">Windows changes apply immediately. Hold the talk shortcut in another app to show Salieri and dictate. Release to finish. Clipboard tools preview copied text only when you press the shortcut.</p>
     {notice && <p role="status">{notice}</p>}
+    <SoundControl/>
     <h2>Do not disturb</h2>
     <div className="two-fields">
       {(['quiet_start','quiet_end'] as const).map(k=><label className="settings-field" key={k}>
@@ -68,7 +70,7 @@ export function DesktopSettings({values, change, connection}: {
     <h2>Diagnostics</h2>
     <p className="connection-note" role="status">{connection}<br/>{service}</p>
     <button type="button" className="settings-link" onClick={()=>void inspect()}>Check local service</button>
-    <p className="connection-note">Timers, planning, notes, calculations and cached Whisper run locally. Chat needs your selected model. Edge voices need a connection.</p>
+    <p className="connection-note">Timers, planning, notes, calculations and cached Whisper run locally. Chat needs your selected model. Character voices work offline.</p>
     <p className="connection-note">Use Test connection under Models to check your provider. Under Voice, test your microphone and check downloaded models.</p>
   </div>;
 }

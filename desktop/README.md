@@ -1,15 +1,15 @@
-# Salieri AI for Windows · 0.6.2
+# Salieri AI for Windows · 0.7.0
 
 If you have a local build, open `release/win-unpacked/Salieri AI.exe` directly. Leave its companion files in place.
 
 ## Start the portable app
 
-1. Extract the entire `Salieri-AI-0.6.2-windows-x64.zip` archive on Windows 10 or 11 x64 with WebView2. Keep the `backend` folder beside `Salieri AI.exe`.
+1. Extract the entire `Salieri-AI-0.7.0-windows-x64.zip` archive on Windows 10 or 11 x64 with WebView2. Keep the `backend` folder beside `Salieri AI.exe`.
 2. Close any earlier Salieri instance. Run `Salieri AI.exe` and wait for Settings.
 3. For an OpenAI-compatible API, enter your provider's base URL, key and model ID. A blank base URL selects the OpenAI API. **Load models** requests the endpoint's model list. You can always type the ID yourself. For Ollama, select the local provider, enter the host and choose an installed model.
 4. **Test** sends a short prompt to the entered endpoint and may be billed by your provider. **Save** applies the form. Close Settings and click the mascot to chat.
 
-## Chat and Planner in 0.6.2
+## Chat and Planner
 
 - Press **Enter** to send or **Shift+Enter** for a new line. Each chat keeps its unsent text in this window until you quit. Use the down arrow to jump back to the latest message after scrolling up.
 - Open **Planner** below the message box. Combine a search with **Overdue**, **Due today** or **Done** to find tasks. In **Reminders**, filter by date, recurring reminders or recent alerts.
@@ -20,6 +20,23 @@ If you have a local build, open `release/win-unpacked/Salieri AI.exe` directly. 
 - Try “show my tasks” followed by “mark that done.” If several tasks match, choose one by name. Use **Undo** to reopen it.
 - When Salieri proposes a task, say “actually, tomorrow” or “call it Bring extra chairs.” Check the revised draft before choosing **Add it**. Say “never mind” to drop it. Suggestions expire after a few minutes.
 - When a reminder fires, **Snooze 10 min** or **Dismiss** it in chat. After a restart, the newest outstanding alert appears above the conversation. Salieri keeps up to five alerts from the last 24 hours. A recurring reminder that missed several dates fires once on return and resumes its normal schedule.
+
+## Character studio in 0.7.0
+
+Open **Settings → Character → Character studio**. Pick a palette in **Look**, choose an expression in the preview and adjust the sliders in **Face** and **Motion**. **Details** sets a favorite snack, a bundled voice and an optional reaction sound. **Apply & save** saves the settings form and activates the pack.
+
+- **Export** saves a `.salieri.json` file. Keep a copy before switching avatars, replacing a pack or restoring the built-in art. The desktop stores one active pack in local WebView storage. When you select a custom character card, export includes its greetings, examples and notes. Use **Detach card** for an art-only export.
+- **Layers** accepts transparent PNGs up to 2048 × 2048. Start with the full character, then use the same canvas size and alignment for each overlay. Cover the original eyes with skin behind the closed lids. Try **Blink** to check the alignment. The jointed walk and fitted clothes need the built-in sprites.
+- Room backgrounds use PNG. Reaction sounds use WAV up to five seconds and follow the reaction audio settings. The complete file must fit in 12 MiB.
+- Scroll over the desktop character to resize. Hold Shift and click the head, cheek or hand for different reactions. Shift-drag a cheek for a gentle tug.
+
+## Clipboard and optional engines
+
+Press **Ctrl+K → Clipboard tools** to preview copied text or paste manually. Select **Read aloud** for local playback. For a translation, summary or explanation, choose the answer language and confirm the model request. Salieri leaves the text out of chat history and memory. The selected provider receives the text when you confirm. Local Only disables those requests.
+
+**Settings → Models → Clipboard model** uses the current provider and falls back to your chat model when blank. The global shortcut is off by default. Choose one under **Settings → Desktop → Clipboard tools** to open the preview from another app.
+
+Both bundled chibi voices work offline. For a separately installed engine, start VOICEVOX on port 50021 or AivisSpeech on port 10101, then choose it in **Settings → Voice → Speaking voice**. Enter a speaker style ID from that installation and try **Preview local engine**. The adapter sends speech text to the selected engine on this computer and accepts up to 2,000 characters per request.
 
 ## Character cards in 0.6.1
 
@@ -38,7 +55,7 @@ Open **Settings → Character**. Choose **Edit a copy** to adapt Salieri, **New 
 - Ask **Brief me** or type **/today** for your next task, next reminder today and active timers. This runs locally.
 - Choose **Local Only** in Actions to block chat providers (including Ollama), model tests, memory suggestions and new model downloads. The switch applies to all profiles and persists across restarts. Use a cached Whisper model for input. Both speaking voices are bundled. This is an application preference, not a network firewall. Chat history and notes remain saved and may enter future prompts once you turn model access back on.
 
-### Spend time with Salieri
+### Spend time with Salieri in 0.7.0
 
 Right-click the character, press **Shift+F10** with the character focused, or choose **Salieri** beside the paw in chat. Press Escape to go back.
 
@@ -46,6 +63,19 @@ Right-click the character, press **Shift+F10** with the character focused, or ch
 - **Play** to toss a ball, read together or take a nap. You can play any time. Play awards one star at most every 30 seconds.
 - **Wardrobe** lets you wear a headpiece, glasses and a hair pin together. Pick the same accessory again to take it off. Cat ears and a flower are yours from the start.
 - **Shop** uses stars earned locally. Start with 30. Finish a task for 5, check off a routine for 10, or complete a 25-minute focus block for 20. Rechecking a routine the same day earns no extra stars.
+
+#### Beyond the Care tab
+
+The welcome view changes from morning to twilight with your local clock. The [landscapes, furniture, and stickers](../docs/COMPANION_ART.md) are bundled with the app. Tap a sticker to preview it and see the hint for collecting it.
+
+- **Room** opens a little moonlit study. Tap a piece of furniture or use its labeled button below. Choose **Decorate**, pick a piece, then choose a spot. Occupied pieces swap places. Use the minus button to put an item away. Pick it again to bring it back.
+- **Diary** keeps 60 short memories, with one entry per activity per day. Open **Stickers** for 15 collectibles and hints. The diary saves activity counts, dates and preset lines locally. It never copies chat, tasks or window titles. Try watering the plant a few times.
+- **Life** controls short voice reactions, working together, background activities and movement. The eight reaction clips were created offline using original synthetic voices with VoxCPM2. Only the clips ship with Salieri. Normal spoken answers still use Supertonic.
+- **Stroke** the hair back and forth with your pointer, or hold Shift while stroking the desktop character. Drag normally to carry. Shift-click the face to poke.
+- **Walks and window sitting** are off by default. Try **Walk now** or choose **Sit in 3 seconds** and select a window. Sitting checks the foreground window rectangle and switches to a shelf if the edge is out of reach. Grab the character to stop. Quiet hours, focus and reduced motion pause trips.
+- **Work together** by tapping the room desk to start a 25-minute block. A writing animation follows active focus sessions, including ones started in Planner. Pause the timer to put the desk away.
+
+Try typing “show me your room”, “open your sticker book”, “walk around my desktop”, “sit on this window” or “study with me”. These actions work in Local Only mode and never need a chat model.
 
 **Assistant** leaves play to you. **Companion** adds occasional idle activities. **Pet** plays more often. Focus, quiet hours, still motion and system reduced motion pause automatic activities. Time away never costs bond.
 
@@ -128,6 +158,8 @@ Hold Ctrl+Space with Salieri focused for one voice message and release to transc
 
 In **Settings → Voice → Speaking voice**, preview the female (F4) and male (M4) chibi voices, choose English or Bahasa Indonesia and adjust speaking speed. The current character selects the voice, including for imported cards. Both run on your CPU using the same bundled Supertonic 3 model. No speech key or network connection is needed. [Voice setup and model license](../docs/VOICE.md).
 
+For sound effects, use the speaker button in **Companion** or choose **Settings → Desktop → Sound effects**. Volume changes apply immediately and stay on this device. Effects start at 45%. Muting them leaves spoken replies alone. Idle activities are silent, and effects pause during quiet hours, calls and dictation.
+
 Both characters blink, breathe and react to the reply, with distinct expressions for listening, thinking and speaking. Mouth movement follows the volume of the reply when Web Audio is available. The Windows reduced motion setting disables the animated poses and mouth movement.
 
 - For one message, press the microphone in quick reply or chat. Press **Stop and transcribe** to finish or **Cancel voice input** to discard.
@@ -179,7 +211,7 @@ From `desktop`, run the following to type-check, build and verify a portable arc
 
 ~~~powershell
 npm run build
-python -m zipfile -e ../release/Salieri-AI-0.6.2-windows-x64.zip src-tauri/target/verify
+python -m zipfile -e ../release/Salieri-AI-0.7.0-windows-x64.zip src-tauri/target/verify
 ../backend/.venv/Scripts/python.exe scripts/smoke_windows.py src-tauri/target/verify
 ~~~
 

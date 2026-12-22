@@ -1,0 +1,30 @@
+.clipboard-tools,.pack-studio {
+  width:min(460px,calc(100% - 24px)); max-height:calc(100% - 30px); padding:0; margin:auto;
+  background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:18px;
+}
+.clipboard-tools::backdrop,.pack-studio::backdrop{background:rgba(0,10,12,.57)}
+.clipboard-tools__panel{padding:16px}
+.clipboard-tools__header,.clipboard-tools__row,.clipboard-tools__actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.clipboard-tools__header{align-items:flex-start;flex-wrap:nowrap;justify-content:space-between}
+.clipboard-tools h2,.pack-studio h2{font-size:17px;margin:0;color:var(--ink)}
+.clipboard-tools p{margin:4px 0}
+.clipboard-tools__body,.clipboard-tools__field{display:grid;min-width:0;gap:9px}
+.clipboard-tools__body{margin-top:12px}
+.clipboard-tools__field{font-size:13px;font-weight:600}
+.clipboard-tools button,.pack-studio button,.pack-launch {
+  border:1px solid var(--line);background:var(--lift);border-radius:9px;color:var(--ink);
+  font:inherit;font-size:13px;padding:7px 10px;cursor:pointer;min-height:32px;
+}
+.clipboard-tools button:disabled,.pack-studio button:disabled{opacity:.5;cursor:default}
+.clipboard-tools__actions button{flex:1}
+.clipboard-tools button:hover:not(:disabled),.pack-studio button:hover:not(:disabled),.pack-launch:hover{border-color:var(--mint)}
+.clipboard-tools button.clipboard-tools__button--primary,.pack-studio button.primary{background:var(--mint);color:var(--on-accent);font-weight:600}
+.clipboard-tools__select,.clipboard-tools textarea,.pack-studio select,.pack-studio input[type=text]{
+ background:var(--lift);border:1px solid var(--line);color:var(--ink);min-width:0;width:100%;padding:9px;border-radius:8px;font:inherit;resize:vertical;
+}
+.clipboard-tools__note,.clipboard-tools__hint,.clipboard-tools__count,.pack-studio small{font-size:12px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+.clipboard-tools__count{margin-left:auto}
+.clipboard-tools__confirm,.clipboard-tools__output{padding:10px;background:var(--lift);border-radius:10px;font-size:13px;overflow-wrap:anywhere}
+.clipboard-tools__result>.clipboard-tools__row{justify-content:space-between}
+.clipboard-tools__output {max-height:38vh;overflow:auto;white-space:pre-wrap;font:inherit;line-height:1.55}
+.clipboard-tools__error,.pack-studio [role=alert]{color:var(--danger,var(--ink));font-size:13px}

@@ -16,6 +16,7 @@ function load(name) {
 }
 
 const { motion } = load('rigMotion');
+const { armPose, legPose, reachTo, readingPose, perform, gaitAt } = load('puppet');
 const { hitsRig } = load('mascotRig');
 const idle = { x: 0, y: 0, near: false, drag: 0, pokes: 0, pokeAt: -100,
   status: 'idle', mood: 'neutral', still: false };
@@ -159,4 +160,162 @@ test('weekDays: null not scheduled vs pending vs missed', () => {
   assert.equal(missedRow.status, 'missed');
   assert.equal(days[6].scheduled, 2);
   assert.equal(days[6].completedRoutines, 0);
+});
+
+test('reaction particles respect still mode, timelines and canvas isolation', () => {
+  const {drawActivity} = load('petActivity');
+  function frame(activity, time, still = false) {
+    const commands = [], stack = [];
+    const ctx = new Proxy({
+      globalAlpha: .76,
+      save() { stack.push(this.globalAlpha); },
+      restore() { this.globalAlpha = stack.pop(); },
+    }, {
+      get(target, key) {
+        if (key in target) return target[key];
+        return (...args) => {
+          assert.ok(args.every(v => typeof v !== 'number' || Number.isFinite(v)));
+          commands.push([key, ...args]);
+        };
+      },
+      set(target, key, value) {
+        if (key === 'globalAlpha') assert.ok(value >= 0 && value <= 1.000001, key);
+        target[key] = value;
+        return true;
+      }
+    });
+    drawActivity(ctx, false, activity, time, still, (pen,kind,x,y,size)=>{
+      assert.equal(kind,activity);
+      assert.ok(size>0);
+      pen.drawImage(kind,x,y,size);
+    },armPose(false,1,0,0,{activity,time,still}).wrist);
+    assert.equal(stack.length, 0);
+    assert.equal(ctx.globalAlpha, .76);
+    return commands;
+  }
+  for (const kind of ['pat','poke','wave','coffee','tea','berry','cake','ball']) {
+    assert.deepEqual(frame(kind, .18, true), frame(kind, 3, true));
+    assert.deepEqual(frame(kind, 2.8), frame(kind, 2.8));
+    assert.notDeepEqual(frame(kind, .23), frame(kind, 2.8));
+    for (const t of [0,.12,.25,.46,1.99,2,2.12,2.45,3.65,3.99,4]) frame(kind,t);
+  }
+  assert.ok(frame('ball',2.15).length > frame('ball',1.85).length);
+});
+
+const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
+
+test('both sleeves stay joined at the elbow through a wave and still mode holds its pose',()=>{
+  for (const male of [true,false]) {
+    const wave=(time,still=false)=>armPose(male,1,0,0,{activity:'wave',time,still});
+    assert.deepEqual(wave(.1,true),wave(3.9,true));
+    const sweep=Array.from({length:60},(_,i)=>wave(1+i/30).wrist.x);
+    assert.ok(Math.max(...sweep)-Math.min(...sweep)>18);
+    for (let i=0;i<=120;i++) {
+      const {shoulder,elbow,wrist,hand}=wave(i/30);
+      assert.ok(Math.abs(distance(shoulder,elbow)-46)<1e-6);
+      assert.ok(Math.abs(distance(elbow,wrist)-45)<1e-6);
+      if(i>=24 && i<=96) assert.equal(hand,'wave');
+      if(i===0 || i===120) assert.equal(hand,'rest');
+    }
+    const bite=armPose(male,1,0,0,{activity:'tea',time:2.4,still:false});
+    assert.equal(bite.hand,'grip');
+    assert.ok(Math.abs(bite.wrist.x-35-(male?238:235))<10);
+    const rimY=bite.wrist.y-(male?21:23)+10-17;
+    assert.ok(Math.abs(rimY-(male?198:173))<6);
+  }
+});
+
+test('inverse kinematics clamps unreachable targets and keeps a consistent elbow bend',()=>{
+  const shoulder={x:209,y:225};
+  for (const aim of [shoulder,{x:180,y:300},{x:500,y:600}]) {
+    for (const side of [-1,1]) {
+      const {elbow,wrist}=reachTo(shoulder,aim,side);
+      assert.ok(Math.abs(distance(shoulder,elbow)-47)<1e-6);
+      assert.ok(Math.abs(distance(elbow,wrist)-47)<1e-6);
+      if (aim.x===180) assert.ok(distance(aim,wrist)<1e-6);
+    }
+  }
+});
+
+test('walk lifts one foot during passing and perched knees sit higher',()=>{
+  for (const male of [true,false]) for (const side of [-1,1]) {
+    const rest=legPose(male,side,0,false);
+    const lifted=legPose(male,side,0,false,side);
+    assert.ok(rest.ankle.y-lifted.ankle.y>10);
+    assert.deepEqual(rest,legPose(male,side,0,false,-side));
+    assert.ok(legPose(male,side,0,true).knee.y<rest.knee.y-20);
+  }
+});
+
+test('reading tracks the turning page and grips stay on the outside edges',()=>{
+  for (const male of [false,true]) {
+    const base=motion(male,()=>.4)(0,idle);
+    const read=time=>({activity:'read',time,still:false});
+    assert.ok(perform(base,read(.78)).x<0);
+    assert.ok(perform(base,read(1.78)).x>0);
+    assert.ok(perform(base,read(2.3)).x<0);
+    for(let frame=24;frame<98;frame++){
+      const g=read(frame/30);
+      const book=readingPose(male,g);
+      const pose=perform(base,g);
+      assert.ok(pose.y>.85 && pose.nod>5);
+      for (const side of [-1,1]) {
+        const arm=armPose(male,side,0,0,g);
+        assert.equal(arm.hand,'grip');
+        assert.ok(arm.elbow.y-arm.shoulder.y>42);
+        const dx=arm.wrist.x-book.x,dy=arm.wrist.y-book.y;
+        const edge=side*(dx*Math.cos(book.roll)+dy*Math.sin(book.roll));
+        assert.ok(Math.abs(edge-book.width-5)<.01);
+      }
+    }
+    const still=time=>({...read(time),still:true});
+    assert.deepEqual(readingPose(male,still(.1)),readingPose(male,still(3.9)));
+    assert.deepEqual(perform(base,still(.1)),perform(base,still(3.9)));
+  }
+});
+
+test('gestures return to rest without jumping between frames',()=>{
+  for (const male of [false,true]) for (const side of [-1,1]) {
+    const rest=armPose(male,side,0,0);
+    for (const activity of ['wave','read','tea']) {
+      let previous=rest;
+      for(let frame=0;frame<=240;frame++){
+        const arm=armPose(male,side,0,0,{activity,time:frame/60,still:false});
+        assert.ok(distance(previous.wrist,arm.wrist)<8,activity+' wrist at frame '+frame);
+        assert.ok(distance(previous.elbow,arm.elbow)<4,activity+' elbow at frame '+frame);
+        previous=arm;
+      }
+      assert.deepEqual(previous,rest);
+    }
+  }
+});
+
+test('each raised shoe moves toward screen left while the supporting shoe moves right',()=>{
+  for (const male of [false,true]) for (const side of [-1,1]) {
+    const mid=side===1 ? .8 : .4;
+    const foot=(t,which)=>{
+      const {stride,passing}=gaitAt(t,false);
+      return legPose(male,which,stride,false,passing).ankle;
+    };
+    assert.ok(foot(mid,side).y<foot(mid,-side).y);
+    assert.ok(foot(mid+.1,side).x<foot(mid-.1,side).x);
+    assert.ok(foot(mid+.1,-side).x>foot(mid-.1,-side).x);
+  }
+  assert.equal(gaitAt(.5,true).stride,1);
+});
+
+test('shoes stay separated through a full gait and return to the starting pose',()=>{
+  for (const male of [false,true]) {
+    for (let i=0;i<=240;i++) {
+      const {stride,passing}=gaitAt(i/60,false);
+      const feet=[-1,1].map(side=>legPose(male,side,stride,false,passing).ankle);
+      assert.ok(feet[1].x-feet[0].x>34);
+      assert.ok(Math.max(feet[0].y,feet[1].y)>=(male?443:451));
+    }
+  }
+});
+
+test('a planned gesture suppresses the independent idle stretch',()=>{
+  const sample=motion(false,()=>.3);
+  for(const time of [0,7.1,8.4]) assert.equal(sample(time,{...idle,engaged:true}).reach,0);
 });

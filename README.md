@@ -1,6 +1,6 @@
 <p align="center">
-  <img src="desktop/src/assets/mascots/female/neutral.png" width="144" alt="Salieri’s female character">
-  <img src="desktop/src/assets/mascots/male/neutral.png" width="144" alt="Salieri’s male character">
+  <img src="desktop/src/assets/mascots/female/portrait.png" width="144" alt="Salieri’s female character">
+  <img src="desktop/src/assets/mascots/male/portrait.png" width="144" alt="Salieri’s male character">
 </p>
 
 <h1 align="center">Salieri AI</h1>
@@ -11,8 +11,8 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/maarzs/salieri/releases/download/v0.6.2/Salieri-AI-0.6.2-windows-x64.zip">Download for Windows x64</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/maarzs/salieri/releases/tag/v0.6.2">Release notes &amp; checksum</a>
+  <strong><a href="https://github.com/maarzs/salieri/releases/download/v0.7.0/Salieri-AI-0.7.0-windows-x64.zip">Download for Windows x64</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/maarzs/salieri/releases/tag/v0.7.0">Release notes &amp; checksum</a>
   &nbsp; · &nbsp; <a href="desktop/README.md">Setup guide</a>
 </p>
 
@@ -21,13 +21,13 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-347d64" alt="MIT license"></a>
 </p>
 
-## What’s new in 0.6.2
+## What’s new in 0.7.0
 
-Type “set a timer” and pick a duration right in the conversation. Change your mind? Say “actually, make it 30 seconds.” When a reminder fires, snooze it for ten minutes or dismiss it without opening the planner.
+Type **“show me your room”** to visit Salieri’s study. Rearrange the furniture, water the plant, or tap the desk to start a 25-minute focus session. Salieri pulls up a chair and writes alongside you. The room, diary and sticker collection work offline.
 
-Write a reply, switch chats to look something up, and come back to your draft. Salieri keeps unsent text in each chat until you quit. In **Planner**, combine a search with **Overdue** or **Due today** to find the task you need.
+Open [Character studio](desktop/README.md#character-studio-in-070) to change a smile, tune the blink interval or give chat a new palette. Export a pack with your character card, artwork, voice choice and reaction sound.
 
-Both characters now speak offline in English and Bahasa Indonesia. Hear the two chibi voices in **Settings → Voice → Speaking voice** and adjust their speed.
+Press **Ctrl+K → Clipboard tools** to read copied text aloud locally. For a translation, summary or explanation, review the text and confirm before sending it to your chosen model. The global shortcut is optional.
 
 ## Make Salieri your own
 
@@ -61,7 +61,7 @@ The two characters have different voices and personalities. One is sharp-tongued
 
 ## Get started
 
-The [portable ZIP](https://github.com/maarzs/salieri/releases/download/v0.6.2/Salieri-AI-0.6.2-windows-x64.zip) includes the app, Python runtime and voice dependencies. You need Windows 10 or 11 x64 with WebView2. Local commands work without a chat model. The Windows build is unsigned.
+The [portable ZIP](https://github.com/maarzs/salieri/releases/download/v0.7.0/Salieri-AI-0.7.0-windows-x64.zip) includes the app, Python runtime and voice dependencies. You need Windows 10 or 11 x64 with WebView2. Local commands work without a chat model. The Windows build is unsigned.
 
 1. **Extract the entire ZIP** and run `Salieri AI.exe`. Keep the `backend` folder beside it. If you’re upgrading, quit the previous version from the tray first.
 2. **Choose a provider** in Settings. Bring your own API key or run an installed model on your PC.

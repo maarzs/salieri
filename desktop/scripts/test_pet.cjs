@@ -42,6 +42,14 @@ test('a treat discovers the right favorite and cannot be used twice',()=>{
   assert.deepEqual(update(p,{type:'play',activity:'cake'}),p);
 });
 
+test('a pack can change the favorite without changing the avatar',()=>{
+  const p=fresh();
+  const feed=item=>act(p,{type:'feed',item},now,false,'coffee').pet;
+  assert.deepEqual(feed('coffee').favorites,['coffee']);
+  assert.deepEqual(feed('tea').favorites,[]);
+  assert.ok(feed('coffee').bond > feed('tea').bond);
+});
+
 test('outfit slots coexist, replace, clear and survive restart',()=>{
   let p = fresh();
   const wear = item => {p=update(p,{type:'wear',item});};
@@ -83,4 +91,79 @@ test('direct pet requests work without consuming unrelated chat, reminder or sle
   for(const text of ['pet adoption','remind me to drink tea','make a coffee timer','play music','read me a story',
     'clear everything','sleep','go to sleep','feed me cake','have some tea?','poke and play ball','what is tea?'])
     assert.equal(parse(text),null,text);
+});
+
+test('room placement swaps existing pieces and safely restores sparse layouts',()=>{
+  const {restoreHome,arrange}=load('home');
+  const initial=restoreHome(null);
+  assert.equal(initial.perch || initial.wander,false);
+  const swapped=arrange(initial.layout,'radio',0);
+  assert.equal(swapped[0],'radio');
+  assert.equal(swapped[3],'lamp');
+  assert.equal(initial.layout[0],'lamp');
+  const sparse=arrange(swapped,null,3);
+  assert.deepEqual(restoreHome(JSON.stringify({layout:sparse})).layout,sparse);
+  assert.equal(arrange(sparse,'lamp',3)[3],'lamp');
+  assert.deepEqual(restoreHome('{"layout":["desk","desk",null,null,null,null],"perch":"true"}'),initial);
+  assert.deepEqual(restoreHome('{bad'),initial);
+});
+
+test('journal deduplicates each day, awards on repeats, and keeps stickers past its 60-entry cap',()=>{
+  const {restoreJournal,remember}=load('moments');
+  let state=restoreJournal(null);
+  for (let i=0;i<3;i++) state=remember(state,'pat',now+i,false);
+  assert.equal(state.entries.length,1);
+  assert.equal(state.stickers.pat,'Soft Paws');
+  assert.equal(state.counts.pat,3);
+  for (let d=1;d<=75;d++) state=remember(state,'focus',now+d*86400000,true);
+  assert.equal(state.entries.length,60);
+  assert.deepEqual(restoreJournal(JSON.stringify(state)),state);
+  assert.deepEqual(restoreJournal(JSON.stringify({entries:[null,{kind:'pat',day:'2026-02-31',line:'X'}],
+    stickers:{pat:'fake'},counts:{pat:-1}})),restoreJournal(null));
+});
+
+test('secrets require a burst of matching taps, and reset after discovery',()=>{
+  const sequence=load('home').secrets();
+  assert.equal(sequence('sneeze',1),false);
+  assert.equal(sequence('sneeze',2),false);
+  assert.equal(sequence('sneeze',3000),false);
+  assert.equal(sequence('comet',3100),false);
+  assert.equal(sequence('comet',3200),false);
+  assert.equal(sequence('comet',3300),true);
+  assert.equal(sequence('comet',3400),false);
+});
+
+test('strokes need a reversal on the head and a carried character settles after release',()=>{
+  const {strokeTracker,carrySpring}=load('gestures');
+  const stroke=strokeTracker();
+  assert.equal(stroke.sample(.1,.4,0),false);
+  assert.equal(stroke.sample(.6,.4,50),false);
+  assert.equal(stroke.sample(.2,.4,90),true);
+  for (const x of [.5,.1,.9]) assert.equal(stroke.sample(x,.5,150),false);
+  assert.equal(stroke.sample(.6,1.2,1400),false);
+  const spring=carrySpring();
+  let angle=0;
+  for(let i=0;i<=600;i+=16) angle=spring(i,2200,true);
+  assert.ok(angle>.1 && angle<=.2);
+  for(let i=620;i<2500;i+=16) angle=spring(i,0,false);
+  assert.ok(Math.abs(angle)<.001);
+});
+
+test('window ledges and walks stay inside scaled, negative-coordinate monitors',()=>{
+  const {destination}=load('roam');
+  const bounds={x:-570,y:0,w:570,h:606,left:-1920,top:0,width:1920,height:1080,ledge:[-1600,580,-900]};
+  assert.deepEqual(destination(bounds,'perch',390,1.5),{x:-1252,y:190,window:true});
+  assert.deepEqual(destination({...bounds,ledge:[-1800,0,-100]},'perch',390,1.5),{x:-787,y:474,window:false});
+  assert.equal(destination({...bounds,x:-1920},'walk',390,1.5).x,-1702);
+  assert.equal(destination({...bounds,ledge:[0,580,1000]},'perch',390,1.5).window,false);
+});
+
+test('direct desktop requests stay local without swallowing planning or general chat',()=>{
+  assert.equal(parse('Could you show me your room?'),'Room');
+  assert.equal(parse('open your sticker book'),'Stickers');
+  assert.equal(parse('Please show our diary!'),'Diary');
+  assert.equal(parse('Can you walk around my desktop?'),'walk');
+  assert.equal(parse('sit on this window'),'perch');
+  assert.equal(parse('Study with me for 25 minutes'),'together');
+  for (const text of ['Remind me to go for a walk','What is a diary?','plan a walk around the city','work with me on a story']) assert.equal(parse(text),null);
 });

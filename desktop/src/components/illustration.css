@@ -1,0 +1,9 @@
+.illustration {
+  display:inline-block;
+  flex:none;
+  pointer-events:none;
+  background-repeat:no-repeat;
+}
+.care-piece {background-image:url('../assets/illustrations/care.webp')}
+.room-piece {background-image:url('../assets/illustrations/furniture.webp')}
+.sticker-piece {background-image:url('../assets/illustrations/keepsakes.webp')}

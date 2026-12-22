@@ -33,6 +33,11 @@ let handler;
 const onMessage = fn=>{ handler=fn; };
 export const emit = frame=>handler(frame);
 const send = msg=>{
+  if(msg.type==='clipboard_tool'){
+    window.visual.requests.push(msg);
+    queueMicrotask(()=>emit({type:'clipboard_result',id:msg.id,content:'Bring a notebook.'}));
+    return true;
+  }
   if (msg.type==='update_settings') {
     Object.assign(config,msg.settings);
     queueMicrotask(()=>emit({type:'settings',settings:{...config},saved:true}));
@@ -50,8 +55,10 @@ const send = msg=>{
   if (responses[msg.type]) queueMicrotask(()=>emit(responses[msg.type]));
   return true;
 };
-window.visual = {emit,schedule,theme:theme=>emit({type:'settings',settings:{...config,theme}})};
+window.visual = {emit,schedule,requests:[],theme:theme=>emit({type:'settings',settings:{...config,theme}})};
 export const useBackend=()=>({connectionState:'connected',serverVersion:version,send,onMessage,lastPong:null});
-export const invoke=async name=>name==='get_backend_status'?{running:true,port:9876}:false;
+export const invoke=async name=>name==='companion_bounds'?
+  {x:100,y:100,w:380,h:404,left:0,top:0,width:1600,height:1000,ledge:[100,430,900]}:
+  name==='get_backend_status'?{running:true,port:9876}:false;
 export const listen=async()=>()=>{};
-export const getCurrentWindow=()=>({onFocusChanged:async()=>()=>{},outerPosition:async()=>({x:0,y:0})});
+export const getCurrentWindow=()=>({onFocusChanged:async()=>()=>{},outerPosition:async()=>({x:0,y:0}),setPosition:async pos=>{window.lastMove=pos}});

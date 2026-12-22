@@ -6,7 +6,18 @@
   height: 100%;
   overflow-y: auto;
   padding: 16px 20px 20px;
-  background: radial-gradient(ellipse 56% 38% at 50% 25%, color-mix(in srgb, var(--mint) 16%, transparent), transparent);
+  position:relative;
+  isolation:isolate;
+}
+.call::before {
+  content:""; position:absolute; inset:0 0 auto; z-index:-1; pointer-events:none;
+  height:clamp(164px,43vh,293px);
+  background:linear-gradient(to bottom,#131a3499,transparent 28%),url('../assets/illustrations/lake.webp') center / cover;
+  mask-image:linear-gradient(#000 66%,transparent);
+}
+.call header, .call header time {
+  color:#fffaf1;
+  text-shadow:0 1px 3px #142343;
 }
 .call header, .call-options, .call footer {
   display: flex;

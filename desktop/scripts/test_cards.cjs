@@ -10,7 +10,7 @@ function load(name) {
 }
 
 const {parseCard,serializeCard}=load('cards'),{writeCardPng,readCardPng}=load('cardPng');
-const png=fs.readFileSync(path.join(__dirname,'../src/assets/mascots/female/neutral.png'));
+const png=fs.readFileSync(path.join(__dirname,'../src/assets/mascots/female/portrait.png'));
 const v2={spec:'chara_card_v2',spec_version:'2.0',data:{
   name:'Salieri',personality:'calm',description:'host',first_mes:'Hi {{user}}',
   mes_example:'<START>',alternate_greetings:['yo {{user}}'],

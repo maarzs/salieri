@@ -1,0 +1,98 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { PhysicalPosition } from '@tauri-apps/api/dpi';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { invoke } from '@tauri-apps/api/core';
+import { destination, type Bounds, type Trip } from '../utils/roam';
+
+export function useRoaming(blocked:boolean, hover:boolean, wander:boolean, perch:boolean, record:(kind:Trip)=>void) {
+  const [gait,setGait]=useState<Trip>();
+  const [shelf,setShelf]=useState(false);
+  const token=useRef(0);
+  const pressed=useRef(false);
+  const guard=useRef({blocked,hover});
+  guard.current={blocked,hover};
+  const cancel=useCallback(()=>{
+    token.current++;
+    setGait(undefined);
+    setShelf(false);
+  },[]);
+  useEffect(()=>{
+    const down=()=>{pressed.current=true;cancel();};
+    const up=()=>{pressed.current=false;};
+    const media=matchMedia('(prefers-reduced-motion: reduce)');
+    const hide=()=>{up();cancel();};
+    window.addEventListener('pointerdown',down,true);
+    window.addEventListener('pointerup',up,true);
+    window.addEventListener('pointercancel',up,true);
+    window.addEventListener('blur',up);
+    document.addEventListener('visibilitychange',hide);
+    media.addEventListener('change',cancel);
+    return ()=>{
+      token.current++;
+      window.removeEventListener('pointerdown',down,true);
+      window.removeEventListener('pointerup',up,true);
+      window.removeEventListener('pointercancel',up,true);
+      window.removeEventListener('blur',up);
+      document.removeEventListener('visibilitychange',hide);
+      media.removeEventListener('change',cancel);
+    };
+  },[cancel]);
+  useEffect(()=>{ if (blocked) cancel(); },[blocked,cancel]);
+
+  const travel=useCallback((trip:Trip,manual=true)=>{
+    const id=++token.current;
+    const ok=()=>id===token.current && !document.hidden && !pressed.current && !guard.current.blocked &&
+        (manual || !guard.current.hover) && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    async function go() {
+      if (!ok()) return;
+      const el=document.querySelector('.app-container--compact .mascot--normal');
+      if (!el) return;
+      const box=el.getBoundingClientRect(), scale=window.devicePixelRatio;
+      const seat=Math.round((box.top+box.height*.72)*scale);
+      const bounds=()=>invoke<Bounds|null>('companion_bounds',{perch:trip==='perch'});
+      const b=await bounds();
+      if (!b || !ok()) return;
+      const target=destination(b,trip,seat,scale);
+      const dx=target.x-b.x,dy=target.y-b.y;
+      const distance=Math.hypot(dx,dy)/scale;
+      if (distance<1 && trip==='walk') return;
+      const duration=Math.min(4300,1000*distance/90);
+      const start=performance.now(), win=getCurrentWindow();
+      setShelf(false);
+      setGait('walk');
+      // Wait for each move to land so a slow window manager never accumulates a queue.
+      while (ok()) {
+        const progress=duration ? Math.min(1,(performance.now()-start)/duration) : 1;
+        const u=(1-Math.cos(Math.PI*progress))/2;
+        await win.setPosition(new PhysicalPosition(Math.round(b.x+u*dx),Math.round(b.y+u*dy)));
+        if (progress===1) break;
+        await new Promise(resolve=>setTimeout(resolve,34));
+      }
+      if (!ok()) return;
+      if (trip==='perch') {
+        setGait('perch');
+        setShelf(!target.window);
+        record(trip);
+        // Stand up when the supporting foreground edge moves or disappears.
+        while (target.window && ok()) {
+          await new Promise(resolve=>setTimeout(resolve,1250));
+          if (!ok()) return;
+          const next=await bounds();
+          if (!next || next.ledge?.join()!==b.ledge?.join()) return;
+        }
+        if (!target.window) await new Promise(resolve=>setTimeout(resolve,18000));
+      } else record(trip);
+    }
+    // Allow collapse to finish and give the user time to select a window.
+    setTimeout(()=>void go().catch(()=>{}).finally(()=>{
+      if (id===token.current) cancel();
+    }),manual ? trip==='perch'?3000:400 : 0);
+  },[record,cancel]);
+
+  useEffect(()=>{
+    if (blocked || gait || !(wander || perch)) return;
+    const timer=setInterval(()=>travel(perch && (!wander || Math.random()<.5)?'perch':'walk',false),95000);
+    return ()=>clearInterval(timer);
+  },[blocked,gait,wander,perch,travel]);
+  return {travel,gait,shelf};
+}

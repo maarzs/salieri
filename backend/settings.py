@@ -64,12 +64,13 @@ _EXTRA = {
     "mic_input": "", "stt_model": "small", "stt_language": "auto",
     "mascot_size": 184, "motion": "full",
     "theme": "forest",
-    "desktop_awareness": False, "context_turns": 10, "memory_model": "",
+    "desktop_awareness": False, "context_turns": 10, "memory_model": "", "utility_model": "",
+    "tts_engine": "bundled", "tts_speaker": 1, "pack_id": "", "pack_voice": "",
     "profile_name": "Default", "monthly_budget": 0.0, "price_input": 0.0, "price_output": 0.0,
 }
 _FIELDS.update({key: "SALIERI_" + key.upper() for key in _EXTRA})
 _DEFAULTS.update(_EXTRA)
-_CONNECTION = ("provider", "model", "base_url", "ollama_host", "api_key", "memory_model",
+_CONNECTION = ("provider", "model", "base_url", "ollama_host", "api_key", "memory_model", "utility_model",
                "price_input", "price_output", "monthly_budget", "context_turns")
 
 
@@ -96,6 +97,7 @@ def _protect(record):
 _ENUM_FIELDS = {
     "stt_language": ("auto", "en", "id", "ja", "zh", "ko", "es", "fr", "de", "pt"),
 
+    "tts_engine": ("bundled", "voicevox", "aivis"),
     "motion": ("full", "calm", "still"),
     "theme": ("forest", "paper", "twilight", "character"),
     "tts_language": ("en", "id"),
@@ -166,7 +168,8 @@ class SettingsStore:
                 old_voice = self._data.pop("tts_voice", "")
                 if str(old_voice).startswith("id-ID-"):
                     self._data.setdefault("tts_language", "id")
-                self._data.pop("tts_engine", None)
+                if self._data.get("tts_engine") not in _ENUM_FIELDS["tts_engine"]:
+                    self._data.pop("tts_engine", None)
                 self._data.pop("tts_pitch", None)
                 if "tts_rate" in self._data:
                     rate = str(self._data["tts_rate"])
@@ -198,6 +201,8 @@ class SettingsStore:
     def get(self, key: str) -> Any:
         """Resolve one key through the precedence chain."""
         if key == "tts_voice":
+            if self.get("pack_id") and self.get("pack_voice") in ("F4", "M4"):
+                return self.get("pack_voice")
             return "M4" if self.get("mascot_character") == "male" else "F4"
         if key in self._data and self._data[key] not in (None, ""):
             return self._data[key]
@@ -258,10 +263,13 @@ class SettingsStore:
         if switch:
             if switch not in profiles:
                 raise ValueError("Select a saved profile.")
+            candidate._data["utility_model"] = ""
             candidate._data.update(profiles.pop(switch))
             candidate._data["profile_name"] = switch
         else:
             candidate._apply(patch)
+            if "pack_id" not in patch and patch.get("mascot_character", self.get("mascot_character")) != self.get("mascot_character"):
+                candidate._data.update(pack_id="", pack_voice="")
             library = candidate._data.get("card_library")
             if library and library["active"] >= 0:
                 if "card_library" in patch:
@@ -330,6 +338,15 @@ class SettingsStore:
                 continue
             if key in ("quiet_start", "quiet_end") and value and not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", str(value)):
                 raise ValueError("Use 24-hour time for quiet hours.")
+            if key == "tts_speaker":
+                if type(value) is not int or not 0 <= value <= 2147483647:
+                    raise ValueError("Enter a valid numeric speaker style ID.")
+                self._data[key] = value
+                continue
+            if key == "pack_voice" and value not in ("F4", "M4", ""):
+                raise ValueError("Choose a bundled pack voice.")
+            if key == "pack_id" and value and not re.fullmatch(r"[0-9a-f-]{36}", str(value)):
+                raise ValueError("Invalid character pack ID.")
             if key == "mascot_size":
                 self._data[key] = min(300, max(120, int(value)))
                 continue
@@ -352,6 +369,8 @@ class SettingsStore:
             if key in _ENUM_FIELDS:
                 normalized = str(value).strip().lower()
                 if normalized not in _ENUM_FIELDS[key]:
+                    if key == "tts_engine":
+                        continue
                     normalized = _DEFAULTS[key]
                 self._data[key] = normalized
                 continue

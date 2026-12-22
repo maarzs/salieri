@@ -37,6 +37,10 @@ try {
   browser = await chromium.launch({ headless: true, channel: 'msedge' });
   const page = await browser.newPage({ viewport: { width: 420, height: 680 }, deviceScaleFactor: 1.25 });
   page.setDefaultTimeout(15000);
+  let chatRequests=0;
+  page.on('websocket',ws=>ws.on('framesent',({payload})=>{
+    if (typeof payload==='string' && JSON.parse(payload).type==='chat') chatRequests++;
+  }));
   // Only native window management is stubbed. Keep the real useBackend and WebSocket.
   await page.addInitScript(port => {
     let id = 0;
@@ -83,7 +87,7 @@ try {
   async function snapshot(name) {
     if (process.env.SALIERI_SCREENSHOTS === '1') {
       await wait(350);
-      await page.screenshot({path:path.join(root,'visual-results',name+'-062.png')});
+      await page.screenshot({path:path.join(root,'visual-results',name+'-070.png')});
     }
   }
   await open();
@@ -222,6 +226,93 @@ try {
   await button('Close settings').click();
   assert.equal(await box.inputValue(),unsent);
   console.log('PASS Planner filters, multiline drafts across conversations and settings.');
+  // Validate decoding against Vite's production URLs, including transparent
+  // padding between props, instead of relying on the inline visual fixture.
+  const artFiles=fs.readdirSync(path.join(root,'dist/assets')).filter(name=>name.endsWith('.webp'));
+  const grids={care:[4,4],keepsakes:[4,4],furniture:[3,2],desk:[1,1],study:[1,1],lake:[1,1],morning:[1,1]};
+  for (const [sheet,grid] of Object.entries(grids)) {
+    const asset=artFiles.find(file=>file.startsWith(sheet+'-'));
+    assert(asset,'Missing artwork '+sheet);
+    const cells=await page.evaluate(async ([asset,cols,rows])=>{
+      const image=new Image();
+      image.src='/assets/'+asset;
+      await image.decode();
+      const canvas=document.createElement('canvas');
+      canvas.width=cols*64;
+      canvas.height=rows*64;
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});
+      ctx.drawImage(image,0,0,canvas.width,canvas.height);
+      return Array.from({length:cols*rows},(_,index)=>{
+        const pixels=ctx.getImageData(index%cols*64,Math.floor(index/cols)*64,64,64).data;
+        let solid=0,clear=0;
+        for(let i=3;i<pixels.length;i+=4) {
+          if (pixels[i]>180) solid++;
+          if (pixels[i]<12) clear++;
+        }
+        return {solid,clear};
+      });
+    },[asset,...grid]);
+    for (const [i,cell] of cells.entries()){
+      assert(cell.solid>275,sheet+' cell '+i+' is empty');
+      if (cells.length>1 || sheet==='desk') assert(cell.clear>200,sheet+' cell '+i+' lost transparency');
+    }
+  }
+  console.log('PASS All seven local WebP sheets decoded, with visible art and expected transparency.');
+  const priorRequests=chatRequests;
+  await page.evaluate(()=>{
+    window.petVoices=0;
+    const start=AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start=function(...args){
+      if(this.buffer?.duration>.4) window.petVoices++;
+      return start.apply(this,args);
+    };
+  });
+  await box.fill('Could you show me your room?');
+  await box.press('Enter');
+  await page.locator('.home-scene').waitFor({timeout:4500});
+  await page.locator('.home-resident button').click();
+  await page.waitForFunction(()=>window.petVoices>0,null,{timeout:4000});
+  for(let i=0;i<3;i++) await page.locator('.home-prop[data-item=plant]').click();
+  await button('Close companion').click();
+  await box.fill('open your sticker book');
+  await box.press('Enter');
+  await page.locator('.album [data-earned=true]').filter({hasText:'Butterfly Guest'}).waitFor({timeout:4000});
+  await button('Close companion').click();
+  await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{readText:async()=>'Test clipboard text'}}));
+  await page.keyboard.press('Control+k');
+  await page.locator('.actions').getByText('Clipboard tools',{exact:true}).click();
+  assert.equal(await page.locator('#clipboard-tools-input').inputValue(),'Test clipboard text');
+  assert(await button('Translate').isDisabled());
+  assert(await button('Summarize').isDisabled());
+  assert(await button('Explain').isDisabled());
+  assert(await button('Read aloud').isEnabled());
+  await button('Close clipboard tools').click();
+  await button('Settings').click();
+  await button('Character').click();
+  await button('Character studio').click();
+  await button('Lake').click();
+  await button('Details').click();
+  await page.locator('.pack-studio input[type=text]').fill('Dawn');
+  await button('Apply & save').click();
+  await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--surface')==='#10252b');
+  await open();
+  await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--surface')==='#10252b');
+  await button('Settings').click();
+  await button('Character').click();
+  await button('Character studio').click();
+  await button('Details').click();
+  assert.equal(await page.locator('.pack-studio input[type=text]').inputValue(),'Dawn');
+  await button('Close studio').click();
+  await button('Restore built-in art and voice').click();
+  await page.waitForFunction(()=>!document.documentElement.style.getPropertyValue('--surface'));
+  assert.equal(chatRequests,priorRequests);
+  console.log('PASS Local Only clipboard controls and pack save, reload and reset.');
+  await button('Close settings').click();
+  await box.fill('Work with me');
+  await box.press('Enter');
+  await page.locator('.app-container--compact [data-work=true]').waitFor({timeout:6500});
+  assert.equal(chatRequests,priorRequests);
+  console.log('PASS Room, WAV playback, collectible, focus desk. Zero chat requests.');
   assert(!log.includes('HTTP Request: POST'));
   console.log('PASS Daily chat, timer firing, history, note and reminder recovery. Local Only.');
 } finally {

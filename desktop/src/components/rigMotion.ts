@@ -10,6 +10,7 @@ export interface PoseInput {
   pokes: number;
   pokeAt: number;
   still: boolean;
+  engaged?: boolean;
 }
 
 const clamp = (n: number, limit = 1) => Math.min(limit, Math.max(-limit, n));
@@ -19,7 +20,7 @@ const pulse = (age: number, duration: number) =>
   age > 0 && age < duration ? Math.sin(Math.PI * age / duration) : 0;
 
 /** One clock per character. Eyes lead the neck, trailing hair follows both. */
-export function motion(male: boolean, random = Math.random) {
+export function motion(male: boolean, random = Math.random, tuning?:{blink:number;sway:number;bounce:number}) {
   let last = -1, lastMood = '', reaction = 0, sleeping = false;
   let blink = 1.8, nextIdle = 7, activity = -10, action = 0;
   let x = 0, y = 0, angle = 0, lag = 0, velocity = 0, drowsy = 0, jaw = 0, smile = 0;
@@ -36,10 +37,11 @@ export function motion(male: boolean, random = Math.random) {
       sleeping = asleep;
       lastMood = p.mood;
     }
-    if (time > blink + .22) blink = time + (random() < .14 ? .14 : 2 + random() * 4);
+    if (time > blink + .22) blink = time + (random() < .14 ? .14 : tuning ? tuning.blink*(.85+.3*random()) : 2 + random() * 4);
+    const free=idle && !asleep && !p.near && !p.engaged && p.status==='idle';
     if (time > nextIdle) {
       nextIdle = time + 11 + random() * 16;
-      if (idle && !asleep && !p.near) {
+      if (free) {
         activity = time;
         action = Math.floor(random() * 4);
       }
@@ -54,7 +56,7 @@ export function motion(male: boolean, random = Math.random) {
     const hurt = p.mood === 'sad' || p.mood === 'concerned';
     const happy = !grumpy && (p.mood === 'happy' || (pokeAge < 1.7 && !male));
     const curious = thinking || p.mood === 'thinking';
-    if (!idle || asleep || p.near || pokeAge < 2) activity = -10;
+    if (!free || pokeAge < 2) activity = -10;
     const actionTime = still ? 100 : time - activity;
     const yawn = action === 0 ? pulse(actionTime, 2.3) : 0;
     const stretch = action === 1 ? pulse(actionTime, 2.6) : 0;
@@ -74,11 +76,11 @@ export function motion(male: boolean, random = Math.random) {
     const breath = Math.sin(t * (asleep ? .92 : male ? 1.4 : 1.64));
     const impulse = still ? 0 : shocked ? pulse(age, .52) : happy ? pulse(age, .73) : 0;
     const sway = p.status === 'music' && !asleep ? Math.sin(t * 5.3) : 0;
-    const tilt = .04 * sway + (listening ? -.095 : hurt ? -.06 : curious ? .055 : 0) + x * .055
-      - .13 * drowsy + .06 * look + poke * .12 + p.drag * .12;
+    const tilt = (tuning?.sway ?? 1) * (.04 * sway + (listening ? -.095 : hurt ? -.06 : curious ? .055 : 0) + x * .055
+      - .13 * drowsy + .06 * look + poke * .12 + p.drag * .12);
     angle = ease(angle, tilt, 6.8, dt);
     // Damped spring. Small integration steps also stay stable at the low idle rate.
-    const goal = angle + p.drag * .145 + breath * .011;
+    const goal = angle + p.drag * .145 + breath * .011*(tuning?.sway ?? 1);
     for (let rest = dt; rest > 0; rest -= .016) {
       const step = Math.min(.016, rest);
       velocity += ((goal - lag) * 106 - velocity * 13) * step;
@@ -88,8 +90,9 @@ export function motion(male: boolean, random = Math.random) {
       pokeAge < .15 ? 1 : 0));
     return {
       talking, listening, grumpy, shocked, hurt, happy, curious, near: p.near,
+      blush:happy || grumpy || hurt ? 1 : 0,
       x: still ? 0 : x, y: still ? 0 : y, angle: still ? 0 : angle, lag: still ? 0 : lag,
-      rise: still ? 0 : 1.9 * breath + stretch * 4 + impulse * 2 + poke * 3,
+      rise: still ? 0 : (tuning?.bounce ?? 1)*(1.9 * breath + stretch * 4 + impulse * 2 + poke * 3),
       nod: still ? 0 : 4 * drowsy + Math.abs(sway)*3 + 2.7 * y - yawn * 4 - impulse * 4 - poke * 5
         + (talking ? Math.sin(t * 6) * 1.25 : 0),
       reach: still ? 0 : stretch + yawn * .38 + poke * .5 + (listening ? .19 : 0),

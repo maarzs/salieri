@@ -3,14 +3,14 @@ import type {Focus} from '../utils/focus';
 import {Icon} from './Icon';
 
 type Props = {
-  close:()=>void; localOnly:boolean; toggleLocal:()=>void; focus:Focus|null;
+  clipboard:()=>void; close:()=>void; localOnly:boolean; toggleLocal:()=>void; focus:Focus|null;
   start:(task?:number,minutes?:number)=>void;
   tasks:{id:number;title:string}[];
   timer:(seconds:number,title:string)=>void;
   planner:(kind?:'Tasks'|'Notes'|'Reminders')=>void;
 };
 
-export function Actions({close,localOnly,toggleLocal,focus,start,tasks,timer,planner}:Props) {
+export function Actions({clipboard,close,localOnly,toggleLocal,focus,start,tasks,timer,planner}:Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [query,setQuery] = useState('');
   const [index,setIndex] = useState(0);
@@ -34,6 +34,7 @@ export function Actions({close,localOnly,toggleLocal,focus,start,tasks,timer,pla
     {title:'Add task',hint:'Pick a due date',run:()=>finish(()=>planner('Tasks'))},
     {title:'Start timer',hint:'Minutes and seconds',run:()=>{setMin('5');setPage('timer');}},
     {title:'Set reminder',hint:'Choose a time',run:()=>finish(()=>planner('Reminders'))},
+    {title:'Clipboard tools',hint:'Translate, summarize or read',tags:'explain paste copy',run:()=>finish(clipboard)},
     {title:'Save note',hint:'Shared memory',run:()=>finish(()=>planner('Notes'))},
     {title:'Local Only',hint:localOnly?'On · no model calls':'Off · model enabled',run:()=>setPage('privacy'),tags:'offline privacy'},
     ...(!focus ? [

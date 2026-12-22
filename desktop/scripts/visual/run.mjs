@@ -4,7 +4,7 @@ import {PNG} from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import fs from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import assert from 'node:assert/strict';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -54,7 +54,9 @@ async function open(query='',scale=1,width=380,height=404){
     return route.abort();
   });
   await page.goto('http://localhost/?'+query);
-  await page.locator('.mascot canvas:visible').waitFor();
+  await page.locator('.mascot canvas:visible').waitFor({timeout:8000}).catch(async e=>{
+    console.error('Renderer:',(await page.locator('body').innerText()).slice(0,500));throw e;
+  });
   await page.addStyleTag({content:'*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important;scroll-behavior:auto!important}'});
   return page;
 }
@@ -118,6 +120,102 @@ async function chat(page,width=420,height=680){
   await page.locator('.chat-nav').waitFor();
   await page.locator('canvas:visible').waitFor();
 }
+async function testHome(){
+  const p=await open('animate');
+  const mascot=p.locator('.app-container--compact > .mascot');
+  const box=await mascot.boundingBox();
+  const stored=key=>p.evaluate(key=>JSON.parse(localStorage.getItem('salieri.'+key+'.v1')),key);
+  // Count actual decoded clip starts separately from synthesized oscillators.
+  await p.evaluate(()=>{
+    window.coos=0;
+    const start=AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start=function(...args){
+      if(this.buffer?.sampleRate && this.buffer.duration>.4) window.coos++;
+      return start.apply(this,args);
+    };
+  });
+  // Give the browser a real user activation before a hover-only stroke.
+  await p.keyboard.press('Tab');
+  for (const x of [.4,.55,.61,.46]) await p.mouse.move(box.x+box.width*x,box.y+box.height*.19);
+  await p.waitForFunction(()=>window.coos>0,null,{timeout:6000});
+  assert.equal((await stored('journal')).counts.pat,1);
+  await p.mouse.down();
+  await p.mouse.move(box.x+box.width*.86,box.y+box.height*.25,{steps:5});
+  await p.mouse.up();
+  assert.equal((await stored('journal')).counts.carry,1);
+  async function panel() {
+    await mascot.press('Shift+F10');
+    await p.setViewportSize({width:420,height:680});
+    await p.locator('.pet-panel[open]').waitFor();
+  }
+  await panel();
+  await button(p,'Life');
+  await snap(p,'companion-life');
+  await button(p,'Walk now');
+  await p.setViewportSize({width:380,height:404});
+  await p.locator('[data-gait=walk]').waitFor();
+  await p.mouse.move(box.x+box.width*.48,box.y+box.height*.2);
+  await p.mouse.down();
+  await p.locator('[data-gait=walk]').waitFor({state:'detached'});
+  await p.mouse.move(box.x+box.width*.65,box.y+box.height*.2);
+  await p.mouse.up();
+  const stopped=await p.evaluate(()=>window.lastMove);
+  await p.waitForTimeout(150);
+  assert.deepEqual(await p.evaluate(()=>window.lastMove),stopped);
+  await panel();
+  await button(p,'Life');
+  await button(p,'Sit in 3 seconds');
+  await p.setViewportSize({width:380,height:404});
+  await p.locator('[data-gait=perch]').waitFor({timeout:8500});
+  assert.equal((await stored('journal')).counts.perch,1);
+  await snap(p,'companion-perch',true);
+  await p.emulateMedia({reducedMotion:'reduce'});
+  await p.locator('[data-gait=perch]').waitFor({state:'detached'});
+  await panel();
+  await button(p,'Play');
+  for(let i=0;i<3;i++) await button(p,'Poke');
+  await p.locator('.pet-stage [data-rare=sneeze]').waitFor();
+  await button(p,'Room');
+  const prop=name=>p.locator('.home-prop[aria-label="'+name+'"]').click();
+  for(let i=0;i<3;i++) await prop('Switch lamp');
+  assert.ok((await stored('journal')).stickers.comet);
+  await prop('Switch lamp');
+  for(let i=0;i<3;i++) await prop('Water plant');
+  assert.ok((await stored('journal')).stickers.butterfly);
+  await p.waitForTimeout(1300);
+  await snap(p,'companion-butterfly');
+  await button(p,'Decorate');
+  await button(p,'Place radio');
+  await button(p,'Upper left, lamp');
+  assert.equal((await stored('home')).layout[0],'radio');
+  await snap(p,'companion-decorate');
+  await button(p,'Diary');
+  await snap(p,'companion-diary');
+  await p.getByRole('button',{name:/Stickers/}).click();
+  await snap(p,'companion-stickers');
+  assert.equal(await p.locator('.sticker-grid button').count(),15);
+  await button(p,'Butterfly Guest, collected');
+  assert.match(await p.locator('.sticker-preview').innerText(),/watering the plant/);
+  await button(p,'Focus Friend, locked');
+  assert.match(await p.locator('.sticker-preview').innerText(),/0 \/ 2/);
+  await p.reload();
+  await mascot.waitFor();
+  await panel();
+  await button(p,'Room');
+  await snap(p,'companion-room');
+  assert.equal((await stored('home')).layout[0],'radio');
+  assert.ok((await stored('journal')).stickers.sneeze);
+  await prop('Focus for 25 minutes');
+  await p.setViewportSize({width:380,height:404});
+  await p.locator('[data-work=true]').waitFor();
+  await snap(p,'companion-focus',true);
+  await panel();
+  await button(p,'Room');
+  await prop('Focus for 25 minutes');
+  assert.match(await p.locator('.home-hint').innerText(),/already open/);
+  await p.close();
+}
+
 async function testPetMotion(){
   // Use the running renderer for gesture and motion checks, independent of static snapshots.
   const p=await open('animate');
@@ -127,22 +225,37 @@ async function testPetMotion(){
   await p.locator('.mascot[data-mood=happy]').waitFor();
   await character.click({modifiers:['Shift'],position:{x:box.width/2,y:box.height*.34}});
   await p.locator('.mascot[data-mood=surprised]').waitFor();
+  await character.click({modifiers:['Shift'],position:{x:box.width*.63,y:box.height*.61}});
+  await p.locator('.mascot[data-mood=happy]').waitFor();
+  await p.mouse.move(box.x+box.width*.48,box.y+box.height*.33);
+  await p.mouse.wheel(0,-120);
+  await p.waitForFunction(w=>document.querySelector('.mascot').getBoundingClientRect().width===w+8,box.width);
+  await p.waitForTimeout(400);
+  assert.equal((await character.boundingBox()).width,box.width+8);
   await character.press('Shift+F10');
   await p.setViewportSize({width:420,height:680});
   await p.locator('.pet-panel[open]').waitFor();
+  await button(p,'Mute sound effects');
+  assert.equal(await p.evaluate(()=>localStorage.getItem('salieri.effects.volume')), '0');
+  await button(p,'Enable sound effects');
+  assert.equal(await p.evaluate(()=>localStorage.getItem('salieri.effects.volume')), '45');
   await button(p,'Play');
   await button(p,'Ball');
   const canvas=p.locator('.pet-stage canvas');
-  // Locate the orange ball independently of the character's normal idle movement.
+  // Locate the coral stripe on the ball independently of the character's normal idle movement.
   const height=await canvas.evaluate(async el=>{
     const ctx=el.getContext('2d');
     const samples=[];
     const start=performance.now();
     do {
-      const pixels=ctx.getImageData(255,180,75,200).data;
+      // The neck and fingers also contain coral. Sample inside the ball's
+      // path and require a cluster so single moving edges cannot pass.
+      const pixels=ctx.getImageData(267,208,50,142).data;
+      let count=0;
       for(let i=0;i<pixels.length;i+=4){
-        if(pixels[i]===255 && pixels[i+1]===138 && pixels[i+2]===92){
-          samples.push(Math.floor(i/300));
+        if(pixels[i]>212 && pixels[i+1]>70 && pixels[i+1]<153 &&
+            pixels[i+2]>76 && pixels[i+2]<177 && pixels[i+3]>240 && ++count===40){
+          samples.push(Math.floor(i/200));
           break;
         }
       }
@@ -155,8 +268,75 @@ async function testPetMotion(){
   await p.close();
 }
 
+async function studioAndClipboard(){
+  const page=await open('empty');
+  await chat(page);
+  await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{readText:async()=>'Remember to bring a notebook.'}}));
+  await page.keyboard.press('Control+k');
+  await page.locator('.actions').getByText('Clipboard tools',{exact:true}).click();
+  assert.equal(await page.locator('#clipboard-tools-input').inputValue(),'Remember to bring a notebook.');
+  await button(page,'Summarize');
+  await snap(page,'clipboard-confirm');
+  assert.equal(await page.evaluate(()=>window.visual.requests.length),0);
+  await button(page,'Send to demo-model');
+  await page.locator('.clipboard-tools__output').waitFor();
+  assert.equal(await page.evaluate(()=>window.visual.requests.length),1);
+  await button(page,'Close clipboard tools');
+  await button(page,'Settings');
+  await button(page,'Character');
+  await button(page,'Character studio');
+  await button(page,'Peach');
+  await page.locator('.studio-preview canvas:visible').waitFor();
+  await snap(page,'studio-look');
+  await button(page,'Motion');
+  await page.getByLabel('Preview expression').selectOption('Smile');
+  await snap(page,'studio-motion');
+  await button(page,'Face');
+  const slider=page.locator('.pack-studio input[type=range]').nth(1);
+  await slider.press('End');
+  assert.equal(await page.getByLabel('Preview expression').inputValue(),'Blush');
+  await snap(page,'studio-expression');
+  await button(page,'Layers');
+  const picker=page.waitForEvent('filechooser');
+  await button(page,'+ Base');
+  await (await picker).setFiles(path.join(root,'src/assets/mascots/female/portrait.png'));
+  await page.getByLabel('Remove Base').waitFor();
+  const download=page.waitForEvent('download');
+  await button(page,'Export');
+  const json=fs.readFileSync(await (await download).path(),'utf8');
+  const pack=JSON.parse(json);
+  assert.ok(pack.layers.base.startsWith('data:image/png;'));
+  assert.equal(pack.skin.panel,'#32202b');
+  assert.equal(pack.expression.blush,1.6);
+  await page.getByLabel('Remove Base').click();
+  async function load(data){
+    const chooser=page.waitForEvent('filechooser');
+    await page.locator('.pack-studio').getByRole('button',{name:'Import',exact:true}).click();
+    await (await chooser).setFiles({name:'sample.salieri.json',mimeType:'application/json',buffer:Buffer.from(data)});
+  }
+  await load(JSON.stringify({...pack,background:'https://invalid.test/private.png'}));
+  await page.locator('.pack-studio [role=alert]').waitFor();
+  await load(json);
+  await button(page,'Apply & save');
+  await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--surface')==='#32202b');
+  await button(page,'Character studio');
+  await button(page,'Layers');
+  await page.getByLabel('Remove Base').waitFor();
+  await snap(page,'studio-layers');
+  await button(page,'Close studio');
+  await button(page,'Restore built-in art and voice');
+  await page.waitForFunction(()=>!document.documentElement.style.getPropertyValue('--surface'));
+  await page.close();
+}
+
 async function scenes(){
   await testPetMotion();
+  const night=await open('empty');
+  await night.clock.setFixedTime(new Date('2026-05-08T22:00:00+07:00'));
+  await chat(night);
+  await night.locator('.welcome-landscape[data-night=true]').waitFor();
+  await snap(night,'welcome-night');
+  await night.close();
   const cards=await open('empty');
   await chat(cards);
   await button(cards,'Settings');
@@ -315,8 +495,10 @@ async function scenes(){
     assert.equal((await saved()).stock.coffee,character==='male'?1:2);
     await button(p,'Open companion');
     await p.locator('.pet-panel[open]').waitFor();
+    await button(p,'Life');
     await p.getByLabel('Behavior mode').selectOption('assistant');
     assert.equal((await saved()).mode,'assistant');
+    await button(p,'Care');
     // Task + habit completions pay once, even if the user undoes and checks again.
     for(const done of [true,false,true]){
       await p.evaluate(done=>window.visual.emit({type:'organizer',board:{
@@ -333,7 +515,20 @@ async function scenes(){
     await p.locator('.pet-grid button').filter({hasText:'Crown'}).click();
     await snap(p,'pet-crown-'+character);
     await button(p,'Clear all');
+    await button(p,'Room');
+    await p.evaluate(()=>window.visual.theme('paper'));
+    await snap(p,'home-paper-'+character);
+    await p.locator('.home-prop[data-item=desk]').click();
+    await p.setViewportSize({width:380,height:404});
+    await p.locator('.app-container--compact [data-work=true]').waitFor();
+    await snap(p,'desk-'+character,true);
+    await p.getByRole('button',{name:'Expand chat'}).press('Shift+F10');
+    await p.setViewportSize({width:420,height:680});
+    await button(p,'Life');
+    await p.getByLabel('Work beside me during focus').uncheck();
     await button(p,'Close companion');
+    await p.locator('[data-work=true]').waitFor({state:'detached'});
+    assert.match(await p.locator('.floating-timer').innerText(),/25:00/);
     assert.deepEqual((await saved()).outfit,{});
     await p.close();
   }
@@ -343,10 +538,93 @@ async function scenes(){
     await p.close();
   }
 }
-try {await scenes();} finally {await browser.close();}
+async function film(studio,model) {
+  await studio.selectOption('#model',model);
+  const image=await studio.evaluate(()=>{
+    const byId=id=>document.getElementById(id);
+    const out=document.createElement('canvas');
+    out.width=1170;out.height=880;
+    const ctx=out.getContext('2d');
+    ctx.fillStyle='#29393c';ctx.fillRect(0,0,out.width,out.height);
+    byId('bones').checked=false;
+    ['read','wave','tea','walk','stretch'].forEach((action,row)=>{
+      byId('action').value=action;
+      const times=action==='walk' ? [0,.08,.16,.24,.32,.40,.48,.56,.64] : [0,.15,.28,.44,.76,1.3,2.4,3.7,3.98];
+      times.forEach((t,i)=>{
+        byId('scrub').value=t;
+        byId('scrub').dispatchEvent(new Event('input'));
+        ctx.drawImage(byId('character'),55,0,390,500,i*130,row*176,130,167);
+      });
+    });
+    return out.toDataURL();
+  });
+  fs.writeFileSync(read('motion-'+model),Buffer.from(image.split(',')[1],'base64'));
+}
+
+async function sprites(){
+  const portraits=[];
+  for(const character of ['female','male']){
+    const page=await open('character='+character);
+    for(const [name,pose] of Object.entries({
+      idle:{}, blink:{closed:1,asleep:true}, smile:{happy:true,smile:1,closed:1},
+      talk:{jaw:.84,talking:true,x:-1,y:.75,angle:-.09},
+      stretch:{reach:1,rise:5,angle:.12,lag:.16,closed:.45}, step:{stride:1},
+      pass:{passing:1}, perch:{seated:true,stride:-.75},
+      wave:{gesture:{activity:'wave',time:1,still:false}},
+      eat:{gesture:{activity:'tea',time:2.4,still:false}},
+      read:{gesture:{activity:'read',time:1,still:false}}
+    })){
+      const frame=await page.evaluate(c=>window.drawFrame('idle','neutral',0,0,c),pose);
+      fs.writeFileSync(read('proof-'+character+'-'+name),Buffer.from(frame.image.split(',')[1],'base64'));
+      if(name==='idle') portraits.push(frame.image);
+      assert(frame.head && !frame.corner,character+' '+name+' hit test');
+      if(name==='idle') assert(!frame.gap,character+' gap between shoes');
+    }
+    await page.close();
+  }
+  const gallery=await browser.newPage({viewport:{width:600,height:360}});
+  await gallery.setContent('<style>body{margin:0;display:flex;justify-content:center;align-items:center;height:100vh;background:linear-gradient(120deg,#173c36,#202335)}img{width:320px;margin:0 -22px}</style>'+
+    portraits.map(src=>'<img src="'+src+'">').join(''));
+  await gallery.screenshot({path:read('characters')});
+  await gallery.close();
+  const preview=await build({root,configFile:false,logLevel:'error',build:{
+    write:false,assetsInlineLimit:Infinity,
+    rollupOptions:{input:path.join(here,'puppet-preview.js'),output:{format:'iife'}}
+  }});
+  const source=preview.output.find(f=>f.isEntry).code;
+  const file=path.join(out,'puppet.html');
+  fs.writeFileSync(file,fs.readFileSync(path.join(here,'puppet-preview.html'),'utf8')
+    .replace('/* PREVIEW */',()=>source));
+  const studio=await browser.newPage({viewport:{width:1080,height:662},reducedMotion:'reduce'});
+  studio.on('pageerror',e=>fail(e.message));
+  await studio.goto(pathToFileURL(file).href);
+  await studio.locator('body[data-ready=yes]').waitFor({timeout:7000});
+  for (const model of ['female','male']) {
+    await studio.selectOption('#model',model);
+    await studio.check('#bones');
+    await studio.selectOption('#action','wave');
+    await studio.screenshot({path:read('puppet-'+model),fullPage:true});
+    await film(studio,model);
+  }
+  await studio.selectOption('#action','walk');
+  await studio.uncheck('#bones');
+  await studio.locator('#toggle').click();
+  await studio.waitForFunction(()=>Number(document.querySelector('#scrub').value)>1.25);
+  await studio.locator('#toggle').click();
+  await studio.locator('#scrub').fill('2.75');
+  assert.equal(await studio.innerText('#clock'),'2.75 s');
+  await studio.close();
+  console.log('22 sprite poses checked',file);
+}
+
+const spriteOnly=process.argv.includes('--sprites');
+try {
+  if(spriteOnly) await sprites();
+  else {await studioAndClipboard(); await testHome(); await scenes();}
+} finally {await browser.close();}
+if(spriteOnly) process.exit(failures.length ? 1 : 0);
+
 console.log(shots.length,'screens captured',meta);
-
-
 const manifest = path.join(baseline,'manifest.json');
 const list=shots.map(s=>s.name);
 if(check){
@@ -356,6 +634,9 @@ if(check){
     if(JSON.stringify(prior.names)!==JSON.stringify(list)) fail('Scene list changed. Review the gallery.');
     if(prior.browser!==meta.browser) console.warn('Browser version changed:',prior.browser,'to',meta.browser);
     for(const shot of shots){
+      // Walking and perching run with real motion. Their pixels change between frames.
+      // Geometry, alpha bounds, cancellation and saved progress are asserted in testHome.
+      if(shot.name==='companion-perch') continue;
       const file=path.join(baseline,shot.name+'.png');
       if(!fs.existsSync(file)){fail('Missing baseline: '+shot.name);continue;}
       const before=PNG.sync.read(fs.readFileSync(file)), after=PNG.sync.read(fs.readFileSync(read(shot.name)));

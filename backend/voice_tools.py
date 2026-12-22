@@ -47,6 +47,8 @@ class VoiceTools:
                 engine = TTSEngine()
                 engine.set_voice(data.get("tts_voice"), data.get("tts_rate"))
                 engine.language = "id" if data.get("tts_language") == "id" else "en"
+                engine.engine = data.get("tts_engine", "bundled")
+                engine.speaker = data.get("tts_speaker", 1)
                 engine.set_enabled(True)
                 if engine.voice == "M4":
                     text = ("Siap, Master! Kita mulai, ya?" if engine.language == "id"
@@ -54,6 +56,8 @@ class VoiceTools:
                 else:
                     text = ("Hore! Kamu kembali! Mau mulai dari mana hari ini?"
                             if engine.language == "id" else "Hey! You're back! I saved you a seat. What's first?")
+                if engine.engine != "bundled":
+                    text = "こんにちは。今日も一緒に頑張りましょう。"
                 packet = await asyncio.wait_for(tts_packet(engine, text), 15)
                 if not packet:
                     raise RuntimeError("Cannot play the selected voice. Check your speech engine.")
@@ -74,7 +78,7 @@ class VoiceTools:
             message = {"download": "Download failed. Check your connection and disk space, then retry.",
                        "inventory": "Cannot read the Whisper cache.",
                        "test": "Cannot test microphone. Check the input device and permissions.",
-                       "preview": "Voice preview failed. Check the local voice files."}[action]
+                       "preview": "Voice preview failed. Check the local engine, speaker ID or bundled files."}[action]
             await self.send(ws, action, error=message)
 
     async def test(self, ws, data):

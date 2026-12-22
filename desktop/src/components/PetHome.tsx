@@ -1,0 +1,125 @@
+import { useState, type ReactNode } from 'react';
+import type { usePet } from '../hooks/usePet';
+import { arrange, furniture } from '../utils/home';
+import { moments, stickers, type Moment } from '../utils/moments';
+import type { Trip } from '../utils/roam';
+import { playCue } from '../utils/sfx';
+import { RoomObject, type RoomItem } from './RoomObject';
+import { Sticker } from './Illustration';
+import './home.css';
+
+type Pet=ReturnType<typeof usePet>;
+export type HomeActions={
+  working:boolean; focusBusy:boolean; start:()=>void;
+  travel:(trip:Trip)=>void; canMove:boolean;
+};
+const labels:Record<RoomItem,string>={plant:'Water plant', lamp:'Switch lamp', books:'Read a book',radio:'Play music',pillow:'Take a nap',desk:'Focus for 25 minutes'};
+const spots=['Upper left','Upper right','Middle left','Middle right','Lower left','Lower right'];
+export function Room({pet:c,actions,children}:{pet:Pet;actions:HomeActions;children:ReactNode}) {
+  const {layout,light}=c.home;
+  const [editing,edit]=useState(false);
+  const [choice,choose]=useState<RoomItem|null>('plant');
+  const [note,tell]=useState('');
+  function touch(item:RoomItem|null,i:number) {
+    if (editing) {
+      const next=arrange(layout,choice,i);
+      if (next!==layout) {
+        c.configure({layout:next,light:choice==='lamp' || (next.includes('lamp') && light)});
+        c.record('room');
+        playCue('equip');
+      }
+      return;
+    }
+    if (!item) return;
+    if (item==='desk') {
+      if (!actions.focusBusy) actions.start();
+      else tell('A session is already open. Use the timer to manage it.');
+    } else if (item==='plant') {
+      c.secret('butterfly');
+      playCue('sip');
+      tell('A little water for the fern.');
+    } else if (item==='lamp') {
+      c.configure({light:!light});
+      c.secret('comet');
+      playCue('equip');
+      tell(light?'Moonlight suits this room.':'There. Much cozier.');
+    } else tell(c.dispatch({type:'play',activity:item==='radio'?'music':item==='pillow'?'nap':'read'}));
+  }
+  const rare=c.rare?.kind;
+  return <section className="home-room">
+    <div className="home-scene" data-light={light && layout.includes('lamp')} data-edit={editing}>
+      <div className="home-resident">{children}</div>
+      {layout.map((item,i)=><button key={i} className="home-prop" data-item={item} disabled={!editing && !item}
+        aria-label={editing?spots[i]+', '+(item||'empty'):item?labels[item]:spots[i]}
+        title={editing?spots[i]:item?labels[item]:undefined} onClick={()=>touch(item,i)}>
+        {item?<RoomObject item={item}/>:editing?'＋':null}
+      </button>)}
+    </div>
+    <div className="home-heading"><h2>My room</h2>
+      <button aria-pressed={editing} onClick={()=>{edit(!editing);tell('');}}>{editing?'Done':'Decorate'}</button>
+    </div>
+    <div role="status" className="home-hint">{c.unsaved?'Changes will last until you quit.':editing?
+      'Pick a piece, then a spot to place or swap it.':rare?stickers[rare]?.name+'! See Diary for the story.':note||'Tap the furniture to spend time together.'}</div>
+    {editing?<div className="home-tray">{[...furniture,null].map(item=>
+      <button key={item||'remove'} aria-pressed={choice===item} aria-label={item?'Place '+item:'Remove furniture'} title={item||'Remove'} onClick={()=>choose(item)}>
+        {item?<RoomObject item={item}/>:'−'}
+      </button>)}</div>:<div className="home-keys">
+      {layout.map((item,i)=>item && <button key={item} onClick={()=>touch(item,i)}>{item==='desk' && actions.focusBusy?'Session open':labels[item]}</button>)}
+      {!layout.some(Boolean) && 'Choose Decorate to put the furniture back.'}
+    </div>}
+  </section>;
+}
+
+export function Diary({pet:c,albumOpen}:{pet:Pet;albumOpen:boolean}) {
+  const [album,show]=useState(albumOpen);
+  const {entries,counts,stickers:earned}=c.journal;
+  const items=entries.slice().reverse();
+  const [selected,select]=useState<Moment>();
+  const active=selected || moments.find(k=>earned[k]) || 'pat';
+  const info=stickers[active]!;
+  return <section className="home-page">
+    <div className="home-heading"><h2>{album?'Sticker book':'Dear diary'}</h2>
+      <button onClick={()=>show(!album)}>{album?'Diary entries':'Stickers · '+Object.keys(earned).length+'/'+moments.length}</button>
+    </div>
+    {c.unsaved && <div className="home-hint">Changes will last until you quit.</div>}
+    {!album && <div className="home-hint">The last 60 memories stay on this device.</div>}
+    {album?<div className="album">
+      <div className="sticker-preview" role="status">
+        <Sticker kind={active} size={62}/>
+        <div><b>{info.name}</b><small>{earned[active]?'Collected':(counts[active]||0)+' / '+info.goal} · {info.hint}</small></div>
+      </div>
+      <div className="sticker-grid">{moments.map(kind=>
+        <button key={kind} aria-pressed={active===kind} data-earned={!!earned[kind]} onClick={()=>select(kind)}
+          aria-label={stickers[kind]!.name+(earned[kind]?', collected':', locked')}>
+          <Sticker kind={kind} size={56}/>
+          {stickers[kind]!.name}
+        </button>)}
+      </div>
+    </div>:items.length?items.map((entry,i)=><div key={entry.day+entry.kind}>
+      {entry.day!==items[i-1]?.day && <h3>{new Date(entry.day+'T12:00:00').toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</h3>}
+      <div className="memory"><Sticker kind={entry.kind} size={36}/>{entry.line}</div>
+    </div>):<div className="home-empty"><Sticker kind="journal" size={92}/>Our first page is waiting. Try a headpat or a snack.</div>}
+  </section>;
+}
+
+export function Life({pet:c,actions,children}:{pet:Pet;actions:HomeActions;children:ReactNode}) {
+  const option=(id:'voices'|'work'|'wander'|'perch',name:string)=>(
+    <label>{name}<input type="checkbox" checked={c.home[id]} onChange={e=>c.configure({[id]:e.target.checked})}/></label>);
+  return <section className="home-page home-life">
+    <h2>Life on your desktop</h2>
+    <div className="home-hint">Stroke my hair back and forth. Drag to carry me, or hold Shift and click to poke.</div>
+    {option('voices','Little voice reactions')}
+    {option('work','Work beside me during focus')}
+    <div className="home-mode">{children}</div>
+    <h3>Movement</h3>
+    {option('wander','Take occasional walks')}
+    {option('perch','Sit on window edges')}
+    <div className="home-hint">Sitting uses the front window’s position only. If the edge is out of reach, I’ll bring a shelf. Automatic trips pause in Assistant mode.</div>
+    <div className="home-trips">
+      <button disabled={!actions.canMove} onClick={()=>actions.travel('walk')}>Walk now</button>
+      <button disabled={!actions.canMove} onClick={()=>actions.travel('perch')}>Sit in 3 seconds</button>
+    </div>
+    {!actions.canMove && <div className="home-hint">Movement pauses during focus, quiet hours, calls or reduced motion.</div>}
+    {c.unsaved && <div role="alert">Changes will last until you quit.</div>}
+  </section>;
+}

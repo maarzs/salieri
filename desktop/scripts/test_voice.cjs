@@ -308,3 +308,52 @@ test('echo cancellation must be active before the interruption mic is accepted',
   await new Promise(resolve => setImmediate(resolve));
   assert.ok(failed && stopped);
 });
+
+function soundRig() {
+  const sources = [];
+  const param = {setValueAtTime(){}, linearRampToValueAtTime(){}, exponentialRampToValueAtTime(){}, setTargetAtTime(){}};
+  const node = () => ({connect(){},disconnect(){this.disconnected = true;},gain:param});
+  let resume;
+  const ready = new Promise(resolve => {resume = resolve;});
+  class Context {
+    currentTime = 0;
+    state = 'suspended';
+    createGain = node;
+    resume() {return ready.then(()=>{this.state = 'running';});}
+    createOscillator(){
+      const source = {...node(), frequency:param, start(t){this.startAt=t;}, stop(t=0){this.stopAt=t;}};
+      sources.push(source);
+      return source;
+    }
+  }
+  const sfx = compile('sfx', {AudioContext:Context, performance:{now:()=>40}});
+  return {sfx, sources, unlock:async()=>{resume();await new Promise(resolve=>setImmediate(resolve));}};
+}
+
+test('SFX first gesture plays after resume, rapid repeats coalesce and mute stops future notes', async()=>{
+  const {sfx,sources,unlock} = soundRig();
+  sfx.primeSfx();
+  sfx.playCue('reward');
+  assert.equal(sources.length,0);
+  await unlock();
+  assert.ok(sources.some(s=>s.startAt>0));
+  const count=sources.length;
+  sfx.playCue('reward');
+  assert.equal(sources.length,count);
+  sfx.setSfxMuted(true);
+  assert.ok(sources.every(s=>s.stopAt===0 && s.disconnected));
+  sfx.playCue('timer');
+  assert.equal(sources.length,count);
+});
+
+test('quiet hours or zero volume cancel a pending cue even after re-enabling',async()=>{
+  for(const mute of [s=>{s.setSfxVolume(0);s.setSfxVolume(.45);},s=>{s.setSfxMuted(true);s.setSfxMuted(false);}]){
+    const {sfx,sources,unlock}=soundRig();
+    sfx.playCue('pat');
+    mute(sfx);
+    await unlock();
+    assert.equal(sources.length,0);
+    sfx.playCue('pat');
+    assert.ok(sources.length>0);
+  }
+});

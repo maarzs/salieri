@@ -2,13 +2,21 @@ import React, { useEffect, useRef } from 'react';
 import { PhysicalPosition } from '@tauri-apps/api/dpi';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import maleNeutral from '../assets/mascots/male/neutral.png';
-import femaleNeutral from '../assets/mascots/female/neutral.png';
-import { makeRig } from './mascotRig';
+import maleNeutral from '../assets/mascots/male/portrait.png';
+import femaleNeutral from '../assets/mascots/female/portrait.png';
+import { perform, gaitAt } from './puppet';
+import { drawBody, puppetImages } from './puppetArt';
+import { PackContext } from '../utils/packStore';
+import { drawLayers } from './layerRig';
+import { hitsRig, makeRig } from './mascotRig';
 import { motion, type PoseInput } from './rigMotion';
 import type { Outfit } from '../utils/pet';
 import type { Reaction } from '../hooks/usePet';
+import { careImage, paintItem } from './careArt';
 import { drawOutfit } from './petArt';
+import { drawRare, type RareKind } from './rareArt';
+import { deskImage, drawDesk } from './deskArt';
+import { carrySpring, strokeTracker } from '../utils/gestures';
 import { drawActivity } from './petActivity';
 import './mascot.css';
 
@@ -22,7 +30,15 @@ interface MascotProps {
   onClick?: () => void;
   motionMode?: 'full' | 'calm' | 'still';
   onPetMenu?: () => void;
+  shelf?:boolean;
+  work?: boolean;
+  rare?: {kind:RareKind;start:number};
+  gait?: 'walk'|'perch';
+  onCarry?: () => void;
   onPat?: () => void;
+  onWave?: () => void;
+  onResize?: (step:number)=>void;
+  preview?:string;
   outfit?: Outfit;
   reaction?: Reaction;
   onPoke?: (streak: number) => void;
@@ -31,28 +47,35 @@ interface MascotProps {
 
 export const Mascot: React.FC<MascotProps> = ({
   character, emotion, isSpeaking, speechLevel, speechShape, status = 'idle',
-  onClick, onPoke, onPetMenu, onPat, outfit, reaction, size = 'normal', motionMode = 'full',
+  onClick, onPoke, onPetMenu, onPat, onWave, onResize, preview, onCarry, shelf, work, rare, gait, outfit, reaction, size = 'normal', motionMode = 'full',
 }) => {
+  const activePack=React.useContext(PackContext);
+  const pack=activePack?.avatar===character ? activePack : undefined;
   const press = useRef<{
-    x: number; y: number; scale: number; origin: Promise<PhysicalPosition>; dragging: boolean;
+    cheek:boolean; stroke:boolean; prev:number; at:number; x: number; y: number; scale: number; origin: Promise<PhysicalPosition>; dragging: boolean;
   } | null>(null);
+  const pull=useRef(0);
+  const speed=useRef({vx:0,at:0});
+  const stroke=useRef(strokeTracker());
   const canvas = useRef<HTMLCanvasElement>(null);
   const image = useRef<HTMLImageElement>(null);
-  const activeReaction = isSpeaking || ['thinking','working','listening','transcribing'].includes(status) ? undefined : reaction;
+  const busy = isSpeaking || ['thinking','working','listening','transcribing'].includes(status);
+  const activeReaction = busy ? undefined : reaction;
+  const props = {work:work && !busy && !activeReaction,rare:busy?undefined:rare,gait:busy?undefined:gait};
   const action = activeReaction?.activity;
   const state = isSpeaking ? 'speaking' : action === 'nap' ? 'sleeping' : action === 'music' ? 'music'
     : action === 'read' ? 'reading' : action ? 'idle' : status;
   const expression = !action ? emotion : action === 'poke' ? 'surprised'
     : ['nap','read'].includes(action) ? 'neutral' : 'happy';
-  const extras = useRef({outfit, activeReaction});
+  const extras = useRef({outfit,activeReaction,...props});
   const settings = { status: state, mood: expression, level: speechLevel, shape: speechShape };
   const input = useRef<PoseInput>({ ...settings, x: 0, y: 0, near: false, drag: 0, pokeAt: -100, pokes: 0, still: false });
   const wake = useRef<() => void>(() => {});
   useEffect(() => {
-    extras.current = {outfit,activeReaction};
+    extras.current = {outfit,activeReaction,...props};
     Object.assign(input.current, { status: state, mood: expression, level: speechLevel, shape: speechShape });
     wake.current();
-  }, [state, expression, speechLevel, speechShape, outfit, activeReaction]);
+  }, [state, expression, speechLevel, speechShape, outfit, activeReaction, work, rare, gait, busy]);
 
   useEffect(() => {
     const el = canvas.current!;
@@ -63,7 +86,9 @@ export const Mascot: React.FC<MascotProps> = ({
     const p = input.current;
     if (motionMode !== 'full') Object.assign(p, {x:0,y:0,near:false});
     const male = character === 'male';
-    const sample = motion(male);
+    const parts=puppetImages(male);
+    const sample = motion(male,Math.random,pack?.motion);
+    const spring = carrySpring();
     let active = true;
     let draw: ReturnType<typeof makeRig> | undefined;
     let frame = 0;
@@ -82,29 +107,64 @@ export const Mascot: React.FC<MascotProps> = ({
       frame = 0;
       if (!draw || !active || document.hidden) return;
       p.still = pref.matches || motionMode === 'still';
+      const {outfit,activeReaction:moment,work,rare,gait}=extras.current;
+      p.engaged=!!(moment || work || rare || gait);
       const pose = sample(now / 1000, p);
-      const {outfit, activeReaction: moment} = extras.current;
       const t = moment ? Math.max(0,(now - moment.start)/1000) : 0;
       if (moment?.activity === 'pat') {
         pose.closed = Math.max(pose.closed, p.still ? 1 : Math.min(1,t*5,Math.max(0,(4-t)*2)));
         if (!p.still) pose.nod += 4 * Math.sin(t*5);
       }
-      if (moment && !p.still) {
-        if (moment.activity === 'wave') pose.reach += .8 * Math.sin(t * 8);
-        if (['coffee','tea','cake','berry'].includes(moment.activity)) {
-          pose.reach += Math.sin(t * Math.PI / 4);
-          if (t > 1.5 && t < 3.4) pose.jaw = .45 * Math.abs(Math.sin(t*9));
-        }
+      const gesture=moment && {activity:moment.activity,time:t,still:p.still};
+      const time=now/1000;
+      const held=!!p.drag;
+      const tilt=p.still ? 0 : spring(now,now-speed.current.at<100 ? speed.current.vx : 0,held);
+      const seated=gait==='perch'&&!held;
+      const {stride,passing}=!p.still && !held && gait
+        ? gaitAt(time,seated)
+        : {stride:held&&!p.still ? Math.sin(time*8)*.5 : 0,passing:0};
+      const writing=!!work && !held && deskImage.complete && deskImage.naturalWidth>0;
+      if (writing) {
+        pose.nod+=p.still?3:3+Math.sin(time*3)*1.8;
+        pose.y=.7;
       }
-      draw(pose, outfit ? () => drawOutfit(ctx!, male, outfit) : undefined);
-      if (moment) drawActivity(ctx!,male,moment.activity,t,p.still);
+      const age=rare ? (now-rare.start)/1000 : 0;
+      if (rare?.kind==='sneeze' && (p.still || (age>.7 && age<1.55))) {
+        pose.closed=1;
+        pose.jaw=.56;
+        if (!p.still) pose.nod+=12*Math.sin((age-.7)*4);
+      }
+      if(pull.current && !p.still){
+        pose.angle+=.19*pull.current;
+        pose.nod+=3*Math.abs(pull.current);
+        pose.x=pull.current;
+        pose.closed=Math.max(pose.closed,Math.abs(pull.current)*.82);
+        pose.jaw=.35;
+        pose.shape='round';
+        pose.blush=1.35;
+      }
+      if(preview==='Blink') pose.closed=1;
+      if(preview==='Blush') pose.blush=1;
+      if(preview==='Talk' || preview==='Wide' || preview==='Round') pose.jaw=.65;
+      const body=perform(pose,gesture,stride,passing,seated);
+      if(pack){
+        body.smile*=pack.expression.smile;
+        body.jaw=Math.min(1,body.jaw*pack.expression.mouth);
+        body.blush*=pack.expression.blush;
+      }
+      const hand=pack?.art.base ? drawLayers(ctx!,pack,body,tilt,stride) : draw(body,
+        outfit ? () => drawOutfit(ctx!, male, outfit) : undefined,tilt,
+        {stride,passing,seated,writing,gesture});
+      if (writing) drawDesk(ctx!,male,time,p.still);
+      if (moment) drawActivity(ctx!,male,moment.activity,t,p.still,paintItem,hand);
+      if (rare) drawRare(ctx!,rare.kind,age,p.still);
       el.hidden = false;
       img.hidden = true;
-      if (!p.still) timer = setTimeout(queue, pose.fast || moment ? 24 : pose.asleep ? 136 : 67);
+      if (!p.still) timer = setTimeout(queue, pose.fast || moment || held || tilt || gait || rare ? 12 : pose.asleep ? 136 : 67);
     }
     function begin() {
-      if (draw || !active || !img.naturalWidth) return;
-      draw = makeRig(ctx!, img, male);
+      if (draw || !active || !img.naturalWidth || parts.some(part=>!part.naturalWidth)) return;
+      draw = makeRig(ctx!, img, male, drawBody);
       queue();
     }
     function visibility() {
@@ -133,13 +193,17 @@ export const Mascot: React.FC<MascotProps> = ({
     document.addEventListener('pointerleave', away);
     document.addEventListener('visibilitychange', visibility);
     pref.addEventListener('change', queue);
-    img.addEventListener('load', begin);
+    careImage.addEventListener('load', queue);
+    deskImage.addEventListener('load', queue);
+    for (const part of [img,...parts]) part.addEventListener('load', begin);
     wake.current = queue;
     if (img.complete) begin();
     return () => {
       active = false;
       stop();
-      img.removeEventListener('load', begin);
+      careImage.removeEventListener('load', queue);
+      deskImage.removeEventListener('load', queue);
+      for (const part of [img,...parts]) part.removeEventListener('load', begin);
       pref.removeEventListener('change', queue);
       document.removeEventListener('visibilitychange', visibility);
       document.removeEventListener('pointerleave', away);
@@ -147,7 +211,7 @@ export const Mascot: React.FC<MascotProps> = ({
       unsub?.then(fn => fn());
       wake.current = () => {};
     };
-  }, [character, size, motionMode]);
+  }, [character, size, motionMode, pack, preview]);
 
   const poke = () => {
     const p = input.current;
@@ -158,9 +222,17 @@ export const Mascot: React.FC<MascotProps> = ({
     onPoke?.(p.pokes);
   };
   const release = () => {
+    if (press.current?.dragging && !press.current.stroke) onCarry?.();
     press.current = null;
+    pull.current=0;
     input.current.drag = 0;
     wake.current();
+  };
+  const caress = (event:React.PointerEvent) => {
+    if (!onPat || busy) return;
+    const r=event.currentTarget.getBoundingClientRect();
+    if (stroke.current.sample(((event.clientX-r.left)/r.width-.30)/.4,
+        ((event.clientY-r.top)/r.height-.035)/.26,performance.now())) onPat();
   };
   const move = (event: React.PointerEvent) => {
     const start = press.current;
@@ -169,6 +241,17 @@ export const Mascot: React.FC<MascotProps> = ({
     const dy = event.screenY - start.y;
     if (!start.dragging && Math.hypot(dx, dy) <= 4) return;
     start.dragging = true;
+    if (start.stroke) {
+      if(start.cheek && !busy){
+        pull.current=Math.max(-1,Math.min(1,dx/(event.currentTarget.getBoundingClientRect().width*.17)));
+        wake.current();
+      } else caress(event);
+      return;
+    }
+    const now=performance.now();
+    speed.current={vx:1000*(event.screenX-start.prev)/Math.max(8,now-start.at),at:now};
+    start.prev=event.screenX;
+    start.at=now;
     input.current.drag = dx < 0 ? -1 : 1;
     wake.current();
     start.origin.then(origin => getCurrentWindow().setPosition(new PhysicalPosition(
@@ -189,6 +272,10 @@ export const Mascot: React.FC<MascotProps> = ({
     'data-character': character,
     'data-mood': expression,
     'data-state': state,
+    'data-work': props.work,
+    'data-shelf': shelf,
+    'data-gait': props.gait,
+    'data-rare': props.rare?.kind,
   };
   if (size === 'call') return <div {...appearance} aria-hidden="true">{artwork}</div>;
 
@@ -199,7 +286,11 @@ export const Mascot: React.FC<MascotProps> = ({
       tabIndex={0}
       aria-label={size === 'small' ? 'Collapse chat' : 'Expand chat'}
       aria-keyshortcuts="Shift+Enter Shift+F10"
-      title="Click for chat · Drag to move · Right-click for companion · Shift-click to pet or poke"
+      title="Click for chat · Drag to move · Scroll to resize on desktop · Right-click for companion · Shift-click head, cheek or hand · Shift-drag cheek to tug"
+      onWheel={e=>{
+        if(onResize && e.deltaY && !e.ctrlKey && hitsRig(e.currentTarget,e.clientX,e.clientY))
+          onResize(e.deltaY<0?8:-8);
+      }}
       onContextMenu={e => { e.preventDefault(); if(e.shiftKey || !onPetMenu) poke(); else onPetMenu(); }}
       onKeyDown={e => {
         if (e.key === 'F10' && e.shiftKey) { e.preventDefault(); onPetMenu?.(); return; }
@@ -210,22 +301,30 @@ export const Mascot: React.FC<MascotProps> = ({
       }}
       onPointerDown={e => {
         if (e.button !== 0) return;
+        const rect=e.currentTarget.getBoundingClientRect();
+        const v=(e.clientY-rect.top)/rect.height;
         press.current = {
+          cheek:Math.abs(v-(character==='male'?.37:.33))<.065,
+          stroke:e.shiftKey && !!onPat, prev:e.screenX,at:performance.now(),
           x: e.screenX, y: e.screenY, scale: window.devicePixelRatio,
           origin: getCurrentWindow().outerPosition(), dragging: false,
         };
         e.currentTarget.setPointerCapture(e.pointerId);
       }}
-      onPointerMove={e => { if (e.buttons & 1) move(e); }}
+      onPointerMove={e => { if (e.buttons & 1) move(e); else if (!e.buttons) caress(e); }}
+      onPointerLeave={()=>stroke.current.reset()}
       onPointerUp={e => {
         if (e.button !== 0) return;
         move(e);
         const clicked = press.current && !press.current.dragging;
+        const tug=Math.abs(pull.current)>.38;
         release();
-        if (clicked && e.shiftKey) {
+        if(tug && !busy) poke();
+        else if (clicked && e.shiftKey) {
           const bounds = e.currentTarget.getBoundingClientRect();
           const y = (e.clientY - bounds.top) / bounds.height;
           if (onPat && y < (character === 'male' ? .30 : .26)) onPat();
+          else if(onWave && y>.49 && y<.76 && Math.abs((e.clientX-bounds.left)/bounds.width-.5)>.09) onWave();
           else poke();
         } else if (clicked) onClick?.();
       }}

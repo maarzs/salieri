@@ -99,6 +99,11 @@ export interface Settings {
   stt_language: string;
   tts_language: 'en' | 'id';
   memory_model: string;
+  utility_model?: string;
+  pack_id?: string;
+  pack_voice?: string;
+  tts_engine?: 'bundled'|'voicevox'|'aivis';
+  tts_speaker?: number;
   context_turns: number;
   price_input: number;
   price_output: number;
