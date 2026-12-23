@@ -4,6 +4,7 @@ import { foods, items, level, mood, wearables, type Food, type Mode } from '../u
 import { Diary, Room, Life, type HomeActions } from './PetHome';
 import { strokeTracker } from '../utils/gestures';
 import { Mascot } from './Mascot';
+import {SavedLooks} from './SavedLooks';
 import { PetIcon } from './PetIcon';
 import { SoundControl } from './SoundControl';
 import { Icon } from './Icon';
@@ -64,7 +65,7 @@ export function PetPanel({name,companion,character,motionMode,actions,initialPag
     const timer = setTimeout(() => setGain(undefined), 1500);
     return () => clearTimeout(timer);
   }, [gain]);
-  const favorite = character==='male'?'coffee':'tea';
+  const favorite = companion.favorite;
   const wearing = Object.values(pet.outfit);
   const message = unsaved ? 'Storage unavailable. Changes will last until you quit.' : line || hints[tab].replace('Salieri',()=>name);
   const resident = <button aria-label={'Pat '+name} onPointerMove={e=>{
@@ -147,6 +148,7 @@ export function PetPanel({name,companion,character,motionMode,actions,initialPag
           <PetIcon name={w} size={42}/>{items[w].name}<small>{wearing.includes(w)?'On':'Wear'}</small>
         </button>)}
         <button disabled={!wearing.length} onClick={()=>dispatch({type:'clear'})}>Clear all</button>
+        <SavedLooks pet={pet} dispatch={dispatch}/>
       </>}
       {tab==='Shop' && [...foods,...wearables].map(id=>{
         const owned=pet.owned.some(w=>w===id);

@@ -4,6 +4,7 @@ export type Item = Food | Wear;
 export type Mode = 'assistant' | 'companion' | 'pet';
 export type Activity = Food | 'pat' | 'poke' | 'ball' | 'read' | 'nap' | 'music' | 'wave';
 export type Outfit = { head?: Wear; face?: Wear; pin?: Wear };
+export type Look = { name: string; outfit: Outfit };
 export type Pet = {
   mode: Mode;
   bond: number;
@@ -13,6 +14,7 @@ export type Pet = {
   stock: Record<Food, number>;
   owned: Wear[];
   outfit: Outfit;
+  looks: Array<Look | null>;
   favorites: Food[];
   updated: number;
   lastPlay: number;
@@ -24,6 +26,9 @@ export type Action =
   | { type: 'wear'; item: Wear }
   | { type: 'clear' }
   | { type: 'remove'; item: Wear }
+  | { type: 'saveLook'; slot: number; name: string }
+  | { type: 'loadLook'; slot: number }
+  | { type: 'forgetLook'; slot: number }
   | { type: 'play'; activity: Activity }
   | { type: 'mode'; mode: Mode }
   | { type: 'reward'; id: string; stars: number }
@@ -53,8 +58,27 @@ const slotOf = (w: Wear): keyof Outfit => (w === 'ears' || w === 'crown' ? 'head
 
 const PLAY_COOLDOWN = 30_000;
 const REWARD_CAP = 200;
+const LOOK_SLOTS = 3;
+const LOOK_NAME_MAX = 24;
 
 const freshStock = (): Record<Food, number> => ({ tea: 3, coffee: 3, cake: 2, berry: 3 });
+const freshLooks = (): Array<Look | null> => Array.from({ length: LOOK_SLOTS }, () => null);
+const isLookSlot = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < LOOK_SLOTS;
+const cleanLookName = (v: unknown): string =>
+  typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, LOOK_NAME_MAX).trim() : '';
+const sanitizeOutfit = (value: unknown, ownedSet: Set<Wear>): Outfit => {
+  const out: Outfit = {};
+  if (typeof value === 'object' && value !== null) {
+    const o = value as Record<string, unknown>;
+    for (const slot of ['head', 'face', 'pin'] as const) {
+      const w = o[slot];
+      if (isWear(w) && slotOf(w) === slot && ownedSet.has(w)) out[slot] = w;
+    }
+  }
+  return out;
+};
+const cloneOutfit = (o: Outfit): Outfit => ({ ...o });
 
 export function restorePet(raw: string | null, now: number): Pet {
   const safeNow = Number.isFinite(now) ? now : 0;
@@ -67,6 +91,7 @@ export function restorePet(raw: string | null, now: number): Pet {
     stock: freshStock(),
     owned: ['ears', 'flower'],
     outfit: {},
+    looks: freshLooks(),
     favorites: [],
     updated: safeNow,
     lastPlay: 0,
@@ -92,12 +117,16 @@ export function restorePet(raw: string | null, now: number): Pet {
   const ownedSet = new Set<Wear>(['ears', 'flower']);
   if (Array.isArray(p.owned)) for (const w of p.owned) if (isWear(w)) ownedSet.add(w);
   const owned = wearables.filter((w) => ownedSet.has(w));
-  const outfit: Outfit = {};
-  if (typeof p.outfit === 'object' && p.outfit !== null) {
-    const o = p.outfit as Record<string, unknown>;
-    for (const slot of ['head', 'face', 'pin'] as const) {
-      const w = o[slot];
-      if (isWear(w) && slotOf(w) === slot && ownedSet.has(w)) outfit[slot] = w;
+  const outfit = sanitizeOutfit(p.outfit, ownedSet);
+  const looks = freshLooks();
+  if (Array.isArray(p.looks)) {
+    for (let i = 0; i < LOOK_SLOTS; i++) {
+      const entry = p.looks[i];
+      if (typeof entry !== 'object' || entry === null) continue;
+      const e = entry as Record<string, unknown>;
+      const name = cleanLookName(e.name);
+      if (!name) continue;
+      looks[i] = { name, outfit: sanitizeOutfit(e.outfit, ownedSet) };
     }
   }
   const favorites = Array.isArray(p.favorites) ? foods.filter((f) => (p.favorites as unknown[]).includes(f)) : [];
@@ -116,6 +145,7 @@ export function restorePet(raw: string | null, now: number): Pet {
     stock,
     owned,
     outfit,
+    looks,
     favorites,
     updated: Math.min(updated, safeNow),
     lastPlay: typeof p.lastPlay === 'number' && Number.isFinite(p.lastPlay) ? Math.min(p.lastPlay, safeNow) : 0,
@@ -222,6 +252,29 @@ export function act(p: Pet, a: Action, now: number, male: boolean, preferred?: F
     case 'clear': {
       const had = Object.keys(cur.outfit).length > 0;
       return { pet: { ...cur, outfit: {} }, message: had ? 'All dressed down — back to my simple self.' : 'No accessories on right now.' };
+    }
+    case 'saveLook': {
+      if (!isLookSlot(a.slot)) return { pet: cur, message: 'That wardrobe slot does not exist.' };
+      const name = cleanLookName(a.name);
+      if (!name) return { pet: cur, message: 'Give this look a name first.' };
+      const looks = cur.looks.slice();
+      looks[a.slot] = { name, outfit: cloneOutfit(cur.outfit) };
+      return { pet: { ...cur, looks }, message: `Saved this look as “${name}”.` };
+    }
+    case 'loadLook': {
+      if (!isLookSlot(a.slot)) return { pet: cur, message: 'That wardrobe slot does not exist.' };
+      const look = cur.looks[a.slot];
+      if (!look) return { pet: cur, message: 'That wardrobe slot is empty.' };
+      const ownedSet = new Set(cur.owned);
+      const outfit = sanitizeOutfit(look.outfit, ownedSet);
+      return { pet: { ...cur, outfit }, message: `Wearing “${look.name}” again.` };
+    }
+    case 'forgetLook': {
+      if (!isLookSlot(a.slot)) return { pet: cur, message: 'That wardrobe slot does not exist.' };
+      if (!cur.looks[a.slot]) return { pet: cur, message: 'That wardrobe slot is already empty.' };
+      const looks = cur.looks.slice();
+      looks[a.slot] = null;
+      return { pet: { ...cur, looks }, message: 'Cleared that saved look.' };
     }
     case 'play': {
       if (isFood(a.activity) || !isActivity(a.activity)) return { pet: cur, message: 'That is not a game I know.' };

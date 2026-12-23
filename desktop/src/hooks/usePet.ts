@@ -78,7 +78,7 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
     } else if (action.type === 'reward' && next.stars > before.stars) {
       record(action.id.startsWith('focus-')?'focus':action.id.startsWith('routine-')?'routine':'task');
       playCue('reward');
-    } else if (['wear','remove','clear'].includes(action.type) &&
+    } else if (['wear','remove','clear','loadLook'].includes(action.type) &&
         (next.outfit.head !== before.outfit.head || next.outfit.face !== before.outfit.face || next.outfit.pin !== before.outfit.pin)) {
       record('dress');
       playCue('equip');
@@ -152,6 +152,7 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
     return () => clearInterval(timer);
   }, [allowIdle, open, pet.mode, reaction, line, discover]);
 
-  return {home,configure,journal,record,secret,rare,open, setOpen, pet, dispatch, line, unsaved,
+  const favorite=pack?.favorite ?? (male?'coffee':'tea');
+  return {favorite,home,configure,journal,record,secret,rare,open, setOpen, pet, dispatch, line, unsaved,
     reaction: reaction?.idle && (!allowIdle || open) ? undefined : reaction};
 }

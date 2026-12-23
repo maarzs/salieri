@@ -23,6 +23,19 @@ _UNITS = {
 _WORDS = dict(zip("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(), range(20)))
 _WORDS.update({word: i*10 for i, word in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)})
 _WORDS.update({"a": 1, "an": 1})
+_ID_NUMBERS = "satu dua tiga empat lima enam tujuh delapan sembilan".split()
+_WORDS.update({word: i for i, word in enumerate(_ID_NUMBERS, 1)})
+_WORDS.update({"sepuluh": 10, "sebelas": 11})
+_ID_TENS = re.compile(r"\b(" + "|".join(_ID_NUMBERS[1:]) + r") (belas|puluh)(?: (" + "|".join(_ID_NUMBERS) + r"))?\b")
+
+
+def _id_number(match):
+    digit = _WORDS[match[1]]
+    if match[2] == "belas":
+        return match[0] if match[3] else str(10 + digit)
+    return str(10 * digit + _WORDS.get(match[3], 0))
+
+
 _PART = re.compile(r"(\d{1,9}(?:\.\d{1,3})?)\s*-?\s*(" + "|".join(_UNITS.values()) + r")(?=\d|\s|,|$)", re.I)
 _TIMER = r"(?:timer|countdown|count down)"
 _START = r"(?:set|start|run|create|begin|make|put on|pasang|atur|mulai|jalankan|buat)"
@@ -38,6 +51,11 @@ class Result:
 def duration(text):
     """Consume the entire string. Never silently accept a partial duration."""
     value = text.lower().strip()
+    value = _ID_TENS.sub(_id_number, value)
+    value = re.sub(r"\bse(jam|menit|detik)\b", r"1 \1", value)
+    value = re.sub(r"\b(?:satu|1) setengah (jam|menit)\b", r"1.5 \1", value)
+    value = re.sub(r"\b(?:satu|1) (jam|menit) setengah$", r"1.5 \1", value)
+    value = re.sub(r"\bseperempat jam\b", "15 menit", value)
     value = re.sub(r"^(?:half (?:an? )?|setengah )(hour|minute|jam|menit)$", r"0.5 \1", value)
     value = re.sub(r"^(?:a |one )?quarter (?:of )?(?:an? )?hour$", "15 minutes", value)
     value = re.sub(r"^(?:an?|one) (hour|minute) and a half$", r"1.5 \1", value)

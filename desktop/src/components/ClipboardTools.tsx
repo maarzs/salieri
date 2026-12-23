@@ -25,6 +25,8 @@ const ACTION_LABELS: Record<Action, string> = {
 
 const LANGUAGE_KEY = 'salieri.clipboard.language.v1';
 
+import {extractText} from '../utils/extractText';
+
 function loadLanguage(): string {
   try {
     const saved = localStorage.getItem(LANGUAGE_KEY);
@@ -74,6 +76,11 @@ export function ClipboardTools({initial,close,localOnly,model,ask,read,cancel,re
     request.current++;
     setBefore(remember && value!==text?text:undefined);
     setText(value);setResult('');setCopied('');setError('');confirm(undefined);
+  }
+  function extract(kind:'links'|'emails'){
+    const value=extractText(text,kind);
+    if(!value){setError('No '+kind+' found.');return;}
+    edit(value,true);
   }
   function dismiss(){
     request.current++;
@@ -136,6 +143,8 @@ export function ClipboardTools({initial,close,localOnly,model,ask,read,cancel,re
           <button disabled={busy} onClick={()=>void paste()}>Paste</button>
           <button disabled={busy||!valid} title="Trim trailing spaces and extra blank lines" onClick={()=>edit(cleanText(text),true)}>Clean up</button>
           <button disabled={busy||!valid} title="Join lines wrapped by a PDF" onClick={()=>edit(unwrapText(text),true)}>Join lines</button>
+          <button disabled={busy||!valid} onClick={()=>extract('links')}>Links</button>
+          <button disabled={busy||!valid} onClick={()=>extract('emails')}>Emails</button>
           {before!==undefined && <button disabled={busy} onClick={()=>edit(before)}>Undo</button>}
         </div>
         <div className="clipboard-tools__actions">
