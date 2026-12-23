@@ -166,3 +166,16 @@ def test_gate_preserves_onset_and_reduces_pause_noise():
     capture.read(None, SimpleNamespace(read=lambda *a, **kw: next(frames)))
     assert capture.frames[-len(speech):] == speech
     assert struct.unpack_from("<h", capture.frames, 19 * len(noise))[0] < 10
+
+async def test_speaker_list_is_correlated_with_the_request(tools, monkeypatch):
+    client, packets = tools
+
+    async def speakers(engine):
+        assert engine == "voicevox"
+        return [{"id":3,"name":"Mika"}]
+
+    monkeypatch.setattr(voice_tools, "list_speakers", speakers)
+    await client.handle(None, {"action":"speakers", "tts_engine":"voicevox", "request":"lookup"})
+    await client.tasks["speakers"]
+    assert packets == [{"type":"voice_tools","action":"speakers","request":"lookup",
+                        "speakers":[{"id":3,"name":"Mika"}]}]

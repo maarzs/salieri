@@ -174,6 +174,44 @@ def _validate_wav(data):
     return data
 
 
+def _speakers_sync(host, port):
+    response = _request_once(host, port, "GET", "/speakers")
+    try:
+        if response.response.status != 200:
+            raise LocalVoiceError("Check the local speech engine.")
+        speakers = json.loads(_read_bytes(response))
+    finally:
+        response.close()
+    if not isinstance(speakers, list):
+        raise LocalVoiceError("Unexpected speaker list.")
+    styles = {}
+    for person in speakers:
+        if not isinstance(person, dict) or not isinstance(person.get("styles"), list):
+            continue
+        name = person.get("name")
+        if not isinstance(name, str) or not name.strip():
+            continue
+        for style in person["styles"]:
+            if not isinstance(style, dict) or style.get("type", "talk") != "talk":
+                continue
+            key, label = style.get("id"), style.get("name")
+            if type(key) is not int or not 0 <= key <= 2_147_483_647 or not isinstance(label, str):
+                continue
+            display = " ".join(f"{name} · {label}".split())[:120]
+            styles.setdefault(key, {"id": key, "name": display})
+            if len(styles) >= 512:
+                return list(styles.values())
+    return list(styles.values())
+
+
+async def list_speakers(engine):
+    host, port = _engine(engine)
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(_speakers_sync, host, port), 5)
+    except Exception as exc:
+        raise LocalVoiceError("Could not load local speakers.") from exc
+
+
 def _synthesize_sync(host, port, speaker, text, speed):
     response = _request_once(
         host,

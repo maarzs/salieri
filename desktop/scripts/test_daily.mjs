@@ -286,6 +286,16 @@ try {
   assert(await button('Summarize').isDisabled());
   assert(await button('Explain').isDisabled());
   assert(await button('Read aloud').isEnabled());
+  await page.locator('#clipboard-tools-input').fill('She held the lantern.\nThe path wound uphill.');
+  await button('Join lines').click();
+  assert.equal(await page.locator('#clipboard-tools-input').inputValue(),'She held the lantern. The path wound uphill.');
+  await button('Undo').click();
+  if(process.env.SALIERI_VOICE_TEST==='1'){
+    await button('Read aloud').click();
+    await button('Stop reading').waitFor({timeout:10000});
+    await button('Stop reading').click();
+    await button('Read aloud').waitFor({timeout:5000});
+  }
   await button('Close clipboard tools').click();
   await button('Settings').click();
   await button('Character').click();

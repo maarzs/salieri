@@ -3,7 +3,7 @@ import { CharacterCards } from './CharacterCards';
 import type { Library } from '../utils/cards';
 import {DesktopSettings} from './DesktopSettings';
 import React, { useEffect, useState } from 'react';
-import { InputTools, VoicePreview } from './VoiceSettings';
+import { InputTools, SpeakerPicker, VoicePreview } from './VoiceSettings';
 import { Settings, SettingsPatch } from '../types';
 
 import { MemoryPanel, type MemoryData, type MemorySend } from './MemoryPanel';
@@ -391,11 +391,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               <option value="aivis">AivisSpeech · local</option>
             </select>
           </label>
-          {extra.tts_engine && extra.tts_engine!=='bundled' && <label className="settings-field">Speaker style ID
-            <input className="settings-field__input" type="number" min={0} max={2147483647}
-              value={extra.tts_speaker??1} onChange={e=>setExtra({...extra,tts_speaker:Number(e.target.value)})}/>
-            <span className="settings-field__hint">Start the engine on this PC at port {extra.tts_engine==='aivis'?10101:50021}. Check the style ID in its speaker list. Speech text goes to that local engine.</span>
-          </label>}
+          {extra.tts_engine && extra.tts_engine!=='bundled' && <SpeakerPicker
+            key={extra.tts_engine} engine={extra.tts_engine} selected={extra.tts_speaker??1}
+            send={send} choose={tts_speaker=>setExtra(v=>({...v,tts_speaker}))}/>}
           <VoicePreview send={send} character={settings.pack_id && settings.pack_voice && settings.mascot_character===character ? settings.pack_voice==='F4'?'female':'male' : character} values={{...extra,tts_rate:ttsRate}}/>
           {(!extra.tts_engine || extra.tts_engine==='bundled') && <label className="settings-field">
             <span className="settings-field__label">Spoken language</span>

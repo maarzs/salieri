@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 import logging
 
 from stt import MicrophoneError, STTEngine
+from local_voice import list_speakers
 from tts import TTSEngine, tts_packet
 from voice_models import MODELS, inventory, ensure_model, progress
 
@@ -31,10 +32,12 @@ class VoiceTools:
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
             return
-        if action not in ("test", "preview", "download", "inventory"):
+        if action not in ("test", "preview", "download", "inventory", "speakers"):
             return
         if action in self.tasks and not self.tasks[action].done():
-            return
+            if action != "speakers":
+                return
+            self.tasks[action].cancel()
         self.tasks[action] = asyncio.create_task(self.run(ws, action, data))
 
     async def run(self, ws, action, data):
@@ -43,6 +46,9 @@ class VoiceTools:
                 if self.backend.voice_busy:
                     raise RuntimeError("Finish the current recording first.")
                 await self.test(ws, data)
+            elif action == "speakers":
+                engine = data.get("tts_engine")
+                await self.send(ws, action, speakers=await list_speakers(engine), request=data.get("request"))
             elif action == "preview":
                 engine = TTSEngine()
                 engine.set_voice(data.get("tts_voice"), data.get("tts_rate"))
@@ -78,8 +84,9 @@ class VoiceTools:
             message = {"download": "Download failed. Check your connection and disk space, then retry.",
                        "inventory": "Cannot read the Whisper cache.",
                        "test": "Cannot test microphone. Check the input device and permissions.",
+                       "speakers": "Cannot load voices. Start the engine or enter a style ID manually.",
                        "preview": "Voice preview failed. Check the local engine, speaker ID or bundled files."}[action]
-            await self.send(ws, action, error=message)
+            await self.send(ws, action, error=message, request=data.get("request"))
 
     async def test(self, ws, data):
         # Open and release on the same worker lifecycle even when the UI closes.

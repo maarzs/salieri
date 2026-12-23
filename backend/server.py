@@ -72,7 +72,7 @@ from llm import LLMEngine
 from memory import MemoryStore
 from personality import PersonalityEngine
 from settings import SettingsStore
-from tts import SpeechQueue, TTSEngine, tts_packet
+from tts import SpeechQueue, TTSEngine, reading_parts, tts_packet
 from voice_tools import VoiceTools
 from tools.organizer import organize, next_task
 from chat_library import handle_library
@@ -148,6 +148,7 @@ class SalieriBackend:
         self.stt = STTEngine()
         self.voice_tools = VoiceTools(self)
         self.request_task = None
+        self.clipboard_request = None
         self.active_voice_call = False
         self.events = EventBus()
         self.tool_registry = ToolRegistry()
@@ -213,11 +214,18 @@ class SalieriBackend:
         if task and not task.done():
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-        self.request_task = None
+        if task is self.request_task:
+            self.request_task = None
+            self.clipboard_request = None
 
     async def route(self, websocket, data):
         # The socket reader must remain available for cancellation during inference.
         kind = data.get("type")
+        if kind == "cancel_clipboard":
+            # A late close must never cancel another turn or an unrelated chat.
+            if self.clipboard_request == (data.get("id"), self.request_task):
+                await self.stop_request()
+            return
         if kind == "stop_generation":
             await self.stop_request()
             if self.voice_busy:
@@ -232,6 +240,7 @@ class SalieriBackend:
                                                  "error":"Finish the current request first."})
                 return
             self.request_task = asyncio.create_task(self.handle_message(websocket, data))
+            self.clipboard_request = (data.get("id"), self.request_task)
             return
         if kind in ("chat", "read_aloud"):
             if self.voice_busy:
@@ -373,15 +382,23 @@ class SalieriBackend:
             # Explicit playback should work even when automatic narration is disabled.
             reader = copy(self.tts)
             reader.set_enabled(True)
+            read_id = data.get("read_id")
+            failed = False
             try:
-                packet = await asyncio.wait_for(tts_packet(reader, str(data.get("content", ""))[:12000]), 45)
-                if not packet:
-                    raise ValueError("Voice unavailable")
-                await self.send_json(websocket, packet)
+                # Start playback after the first paragraph. Short requests also
+                # keep local engine URLs and cancellation latency bounded.
+                parts = reading_parts(str(data.get("content", ""))[:12000])
+                if not parts:
+                    raise ValueError("No readable text")
+                for part in parts:
+                    packet = await asyncio.wait_for(tts_packet(reader, part), 45)
+                    if not packet:
+                        raise ValueError("Voice unavailable")
+                    await self.send_json(websocket, {**packet, "read_id":read_id})
             except Exception:
-                await self.send_json(websocket, {"type":"error","message":"Could not read this message. Test your voice in Settings."})
+                failed = True
             finally:
-                await self.send_json(websocket, {"type":"tts_done"})
+                await self.send_json(websocket, {"type":"tts_done", "read_id":read_id, "audio_unavailable":failed})
         elif msg_type == "list_microphones":
             try:
                 inputs = await asyncio.to_thread(list_microphones)

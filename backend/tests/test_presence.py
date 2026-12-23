@@ -208,3 +208,48 @@ async def test_quiet_settings(companion):
     assert companion.desktop_quiet
     await companion.handle_message(ws,{"type":"focus_mode","active":True})
     assert companion.focus_mode
+
+async def test_clipboard_cancel_only_matching_request(companion,monkeypatch):
+    import asyncio
+    started = asyncio.Event()
+    finished = asyncio.Event()
+
+    class SlowModel:
+        async def chat(self, messages):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                finished.set()
+
+    monkeypatch.setattr("server.LLMEngine", lambda cfg:SlowModel())
+    companion.settings.update({"local_only":False})
+    ws = FakeWebSocket()
+    await companion.route(ws, dict(type="clipboard_tool", action="translate", language="English", id="a",content="Hello"))
+    await asyncio.wait_for(started.wait(),1)
+    await companion.route(ws, dict(type="cancel_clipboard",id="b"))
+    assert not finished.is_set()
+    await companion.route(ws, dict(type="cancel_clipboard",id="a"))
+    assert finished.is_set()
+    assert companion.request_task is None and not ws.sent
+    companion.request_task=asyncio.create_task(asyncio.sleep(10))
+    await companion.route(ws, dict(type="cancel_clipboard",id="a"))
+    assert not companion.request_task.done()
+    await companion.stop_request()
+
+
+async def test_long_read_aloud_sends_ordered_local_parts(companion,monkeypatch):
+    from tts import spoken_text
+    seen = []
+    async def packet(engine,text):
+        seen.append(text)
+        return {"type":"tts_audio","audio":"sample"}
+    monkeypatch.setattr("server.tts_packet",packet)
+    text = "First paragraph. " + ("This is **local** text. " * 215) + "Last sentence."
+    ws = FakeWebSocket()
+    await companion.handle_message(ws,dict(type="read_aloud",read_id="sample",content=text))
+    assert len(seen)>5 and all(0<len(x)<=440 for x in seen)
+    assert " ".join(seen) == spoken_text(text)
+    assert len(ws.frames("tts_audio"))==len(seen) and all(p["read_id"]=="sample" for p in ws.sent)
+    assert ws.sent[-1]["type"]=="tts_done" and not ws.sent[-1]["audio_unavailable"]
+    assert companion.llm.messages_seen is None

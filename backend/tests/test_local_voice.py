@@ -173,3 +173,23 @@ def test_connection_failure_is_generic(monkeypatch):
         asyncio.run(local_voice.synthesize("voicevox", 0, "secret", 1.0))
     assert "secret" not in str(exc.value)
     assert "50021" not in str(exc.value)
+
+def test_lists_installed_speaking_styles_without_upload():
+    body = [{"name":"Kiri","styles":[{"name":"Bright","id":0},{"name":"Duplicate","id":0},
+            {"id":4,"name":"Song","type":"sing"},{"id":True,"name":"invalid"}]},
+            {"name":"Ena","styles":[{"name":"Calm","id":888753760,"type":"talk"}]}, None]
+    FakeConnection.responses = [FakeResponse(200, json.dumps(body).encode())]
+    assert asyncio.run(local_voice.list_speakers("aivis")) == [
+        {"name":"Kiri · Bright","id":0},{"name":"Ena · Calm","id":888753760}]
+    assert FakeConnection.calls == [("127.0.0.1",10101,"GET","/speakers",None,{})]
+
+
+def test_speaker_list_rejects_invalid_response():
+    for status, data in [(302,b"[]"),(500,b"server"),(200,b"{}"),(200,b"bad")]:
+        FakeConnection.responses = [FakeResponse(status,data)]
+        with pytest.raises(local_voice.LocalVoiceError):
+            asyncio.run(local_voice.list_speakers("voicevox"))
+    count = len(FakeConnection.calls)
+    with pytest.raises(local_voice.LocalVoiceError):
+        asyncio.run(local_voice.list_speakers("other"))
+    assert len(FakeConnection.calls) == count

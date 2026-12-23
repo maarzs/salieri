@@ -4,6 +4,8 @@ import { playBase64Audio, prepareAudio, stopCurrentAudio } from '../utils/audio'
 
 type Send = (message: Record<string, unknown>) => void;
 interface Notice {
+  request?:string;
+  speakers?:{id:number;name:string}[];
   action: string;
   content: string;
   error?: string;
@@ -131,6 +133,52 @@ export function InputTools({ send, values, change }: {
       <span className="settings-field__hint" role="status">{testing ? 'Mic on · speak normally' : message || 'Local level check only. Audio is discarded.'}</span>
     </div>
   </>;
+}
+
+export function SpeakerPicker({engine,selected,choose,send}:{
+  engine:'voicevox'|'aivis'; selected:number; choose:(id:number)=>void; send:Send;
+}){
+  const [rows,setRows]=useState<{id:number;name:string}[]>([]);
+  const [request,setRequest]=useState('');
+  const [notice,setNotice]=useState('');
+  useEffect(()=>{
+    if(!request) return;
+    const timer=setTimeout(()=>{
+      setRequest('');
+      setNotice('No response. Start the local engine or enter the style ID manually.');
+    },7000);
+    return ()=>clearTimeout(timer);
+  },[request]);
+  useVoiceNotice(msg=>{
+    if(msg.action!=='speakers' || !request || msg.request!==request) return;
+    setRequest('');
+    setRows(msg.speakers || []);
+    setNotice(msg.error || (msg.speakers?.length ? '' : 'No speaking styles found. Enter a style ID below.'));
+  });
+  function load(){
+    const id=crypto.randomUUID();
+    setRequest(id);
+    setNotice('');
+    send({type:'voice_tools',action:'speakers',tts_engine:engine,request:id});
+  }
+  return <div className="settings-field">
+    <button type="button" className="settings-btn" disabled={!!request} onClick={load}>
+      {request?'Checking local engine…':rows.length?'Refresh voices':'Find installed voices'}
+    </button>
+    {notice && <span className="settings-field__hint" role="status">{notice}</span>}
+    {rows.length>0 && <label>Installed speaker
+      <select className="settings-field__input" value={rows.some(r=>r.id===selected)?String(selected):''}
+        onChange={e=>choose(Number(e.target.value))}>
+        <option value="" disabled>Choose a speaking style</option>
+        {rows.map(r=><option value={r.id} key={r.id}>{r.name} ({r.id})</option>)}
+      </select>
+    </label>}
+    <label>Speaker style ID
+      <input className="settings-field__input" type="number" min={0} max={2147483647}
+        value={selected} onChange={e=>choose(Number(e.target.value))}/>
+    </label>
+    <span className="settings-field__hint">Start {engine==='aivis'?'AivisSpeech on port 10101':'VOICEVOX on port 50021'} on this PC. Find voices reads the local speaker list. Preview sends a Japanese sample to that engine.</span>
+  </div>;
 }
 
 export function VoicePreview({ send, values, character }: {

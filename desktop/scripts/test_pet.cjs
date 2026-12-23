@@ -180,3 +180,13 @@ test('direct desktop requests stay local without swallowing planning or general 
   assert.equal(parse('Study with me for 25 minutes'),'together');
   for (const text of ['Remind me to go for a walk','What is a diary?','plan a walk around the city','work with me on a story']) assert.equal(parse(text),null);
 });
+
+test('offline text tools keep paragraphs, lists, code and deliberate line breaks',()=>{
+  const {cleanText,unwrapText,wordCount}=load('clipboardText');
+  assert.equal(cleanText('  a   \r\n\r\n\r\n  b \t'),'  a\n\n  b');
+  assert.equal(unwrapText('One\ntwo\n\n# Title\n- a\n- b\n\nthree  \nfour'),
+    'One two\n\n# Title\n- a\n- b\n\nthree\nfour');
+  const code='~~~js\n  a;\n  b;\n~~~';
+  assert.equal(unwrapText(code),code);
+  assert.equal(wordCount('Satu dua tiga. A café!'),5);
+});

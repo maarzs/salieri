@@ -1,4 +1,5 @@
 import './clipboardTools.css';
+import {cleanText,unwrapText,wordCount} from '../utils/clipboardText';
 import React, { useEffect, useRef, useState } from 'react';
 
 type Action = 'translate' | 'summarize' | 'explain';
@@ -36,290 +37,149 @@ function loadLanguage(): string {
 
 
 
-export function ClipboardTools({initial,close,localOnly,model,ask,read}: {
-  initial: string;
-  close: () => void;
-  localOnly: boolean;
-  model: string;
-  ask: (action: 'translate' | 'summarize' | 'explain', text: string, language: string) => Promise<string>;
-  read: (text: string) => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const requestId = useRef(0);
-  const mounted = useRef(true);
-  const [text, setText] = useState(initial);
-  const [language, setLanguage] = useState(loadLanguage);
-  const [result, setResult] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState('');
-  const [confirming, setConfirming] = useState<Action | null>(null);
-  const [pasteError, setPasteError] = useState('');
+export function ClipboardTools({initial,close,localOnly,model,ask,read,cancel,reading,stopReading,readError}: {
+  initial:string; close:()=>void; localOnly:boolean; model:string;
+  ask:(action:Action,text:string,language:string)=>Promise<string>;
+  read:(text:string)=>void; cancel:()=>void; reading:boolean; stopReading:()=>void;
+  readError?:string;
+}){
+  const dialog=useRef<HTMLDialogElement>(null);
+  const request=useRef(0);
+  const [text,setText]=useState(initial);
+  const [before,setBefore]=useState<string>();
+  const [language,setLanguage]=useState(loadLanguage);
+  const [result,setResult]=useState('');
+  const [error,setError]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [copied,setCopied]=useState('');
+  const [confirming,confirm]=useState<Action>();
+  const length=text.length;
+  const hasText=!!text.trim();
+  const valid=hasText && length<=12000;
+  const words=React.useMemo(()=>valid ? wordCount(text) : 0,[text,valid]);
 
-  useEffect(() => {
-    mounted.current = true;
-    const node = dialog.current;
-    if (node && !node.open) {
-      try {
-        node.showModal();
-      } catch {
-        node.setAttribute('open', '');
-      }
-    }
-    return () => {
-      mounted.current = false;
-      requestId.current += 1;
-    };
-  }, []);
+  useEffect(()=>{
+    dialog.current?.showModal();
+    return ()=>{request.current++;};
+  },[]);
+  useEffect(()=>{
+    try{localStorage.setItem(LANGUAGE_KEY,language);}catch{/* Language preference is optional. */}
+  },[language]);
+  useEffect(()=>{
+    if(result || error || confirming || busy)
+      dialog.current?.lastElementChild?.scrollIntoView({block:'nearest'});
+  },[result,error,confirming,busy]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(LANGUAGE_KEY, language);
-    } catch {
-      // Persisting the language preference is best effort only.
-    }
-  }, [language]);
-
-  const dismiss = () => {
-    requestId.current += 1;
-    const node = dialog.current;
-    if (node?.open) {
-      try {
-        node.close();
-      } catch {
-        node.removeAttribute('open');
-      }
-    }
+  function edit(value:string,remember=false){
+    request.current++;
+    setBefore(remember && value!==text?text:undefined);
+    setText(value);setResult('');setCopied('');setError('');confirm(undefined);
+  }
+  function dismiss(){
+    request.current++;
     close();
-  };
-
-  const onDialogClose = () => {
-    requestId.current += 1;
-    close();
-  };
-
-  const paste = async () => {
-    const id=++requestId.current;
-    setPasteError('');
-    try {
-      if (!navigator.clipboard?.readText) throw new Error('Clipboard access is unavailable.');
-      const value = await navigator.clipboard.readText();
-      if(!mounted.current || id!==requestId.current) return;
-      setText(value);
-      requestId.current++;
-      setBusy(false);
-      setResult('');
-      setError('');
-      setConfirming(null);
-    } catch {
-      setPasteError('Could not read the clipboard. Paste manually with Ctrl+V.');
+  }
+  async function paste(){
+    const id=++request.current;
+    try{
+      const value=await navigator.clipboard.readText();
+      if(id===request.current) edit(value);
+    }catch{
+      if(id===request.current) setError('Clipboard unavailable. Paste with Ctrl+V.');
     }
-  };
-
-  const requestAction = (action: Action) => {
-    if (localOnly || busy || !text.trim()) return;
-    setError('');
-    setConfirming(action);
-  };
-
-  const runAction = async (action: Action) => {
-    if (localOnly || busy || !text.trim()) return;
-    const id = ++requestId.current;
-    setConfirming(null);
-    setBusy(true);
-    setError('');
-    setCopied('');
-    try {
-      const answer = await ask(action, text, language);
-      if (!mounted.current || id !== requestId.current) return;
-      setResult(answer);
-    } catch (err) {
-      if (!mounted.current || id !== requestId.current) return;
-      setResult('');
-      setError(err instanceof Error && err.message ? err.message : 'The request failed.');
-    } finally {
-      if (mounted.current && id === requestId.current) setBusy(false);
+  }
+  async function copy(value:string,which:string){
+    const id=request.current;
+    try{
+      await navigator.clipboard.writeText(value);
+      if(id===request.current) setCopied(which);
+    }catch{
+      if(id===request.current) setError('Select the text and press Ctrl+C.');
     }
-  };
-
-  const copyResult = async () => {
-    if (!result) return;
-    try {
-      await navigator.clipboard.writeText(result);
-      setCopied('Copied');
-    } catch {
-      setCopied('Select the text and press Ctrl+C');
+  }
+  async function run(action:Action){
+    if(!valid || localOnly || busy || reading) return;
+    const id=++request.current;
+    confirm(undefined);setBusy(true);setError('');setCopied('');setResult('');
+    try{
+      const answer=await ask(action,text,language);
+      if(id===request.current)setResult(answer);
+    }catch(err){
+      if(id===request.current)setError(err instanceof Error ? err.message : 'Request failed.');
+    }finally{
+      if(id===request.current)setBusy(false);
     }
-  };
-
-  const readAloud = (value: string) => {
-    if (!value.trim()) return;
-    try {
-      read(value);
-      setError('');
-    } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : 'Read aloud failed.');
-    }
-  };
-
-  const canRun = !localOnly && !busy && text.length <= 12000 && text.trim().length > 0;
-
-  return (
-    <dialog
-      ref={dialog}
-      className="clipboard-tools"
-      aria-labelledby="clipboard-tools-title"
-      onClose={onDialogClose}
-      onCancel={(event) => {
-        event.preventDefault();
-        dismiss();
-      }}
-    >
-      <div className="clipboard-tools__panel">
-        <header className="clipboard-tools__header">
-          <div>
-            <h2 id="clipboard-tools-title">Clipboard tools</h2>
-            <p className="clipboard-tools__hint">Works on the text below. Nothing is sent until you confirm.</p>
-          </div>
-          <button type="button" className="clipboard-tools__close" aria-label="Close clipboard tools" onClick={dismiss}>
-            ×
-          </button>
-        </header>
-
-        <div className="clipboard-tools__body">
-          <label className="clipboard-tools__field" htmlFor="clipboard-tools-input">
-            <span>Clipboard text</span>
-            <textarea
-              id="clipboard-tools-input"
-              className="clipboard-tools__textarea"
-              value={text}
-              disabled={busy}
-              rows={4}
-              spellCheck={false}
-              placeholder="Paste text here, or use Paste."
-              onChange={(event) => {
-                requestId.current++;
-                setBusy(false);
-                setResult('');
-                setError('');
-                setText(event.target.value);
-                setCopied('');
-                setConfirming(null);
-              }}
-            />
-          </label>
-
-          <div className="clipboard-tools__row">
-            <button type="button" className="clipboard-tools__button" disabled={busy} onClick={() => void paste()}>
-              Paste
-            </button>
-            <button
-              type="button"
-              className="clipboard-tools__button"
-              disabled={busy || !text.trim() || text.length>12000}
-              onClick={() => readAloud(text)}
-            >
-              Read aloud
-            </button>
-            <span className="clipboard-tools__count">{text.length.toLocaleString()} / 12,000</span>
-          </div>
-          {pasteError && (
-            <p className="clipboard-tools__error" role="alert">
-              {pasteError}
-            </p>
-          )}
-
-          <label className="clipboard-tools__field" htmlFor="clipboard-tools-language">
-            <span>Answer language</span>
-            <select
-              id="clipboard-tools-language"
-              className="clipboard-tools__select"
-              value={language}
-              disabled={busy} onChange={(event) => {setConfirming(null);setLanguage(event.target.value);}}
-            >
-              {LANGUAGES.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div className="clipboard-tools__actions" role="group" aria-label="Text actions">
-            {(Object.keys(ACTION_LABELS) as Action[]).map((action) => (
-              <button
-                key={action}
-                type="button"
-                className="clipboard-tools__button clipboard-tools__button--primary"
-                disabled={!canRun}
-                onClick={() => requestAction(action)}
-              >
-                {ACTION_LABELS[action]}
-              </button>
-            ))}
-          </div>
-
-          {localOnly && (
-            <p className="clipboard-tools__note" role="status">
-              Local Only is on. Model actions are disabled until you turn it off.
-            </p>
-          )}
-          {!localOnly && (
-            <p className="clipboard-tools__note">
-              Model actions send the text to {model || 'the configured model'}. API charges may apply.
-            </p>
-          )}
-
-          {confirming && (
-            <div className="clipboard-tools__confirm" role="alertdialog" aria-label="Confirm model request">
-              <p>
-                Ask <strong>{model || 'the configured model'}</strong> to {ACTION_LABELS[confirming].toLowerCase()} this text in {language}?
-              </p>
-              <div className="clipboard-tools__row">
-                <button type="button" className="clipboard-tools__button" onClick={() => setConfirming(null)} disabled={busy}>
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="clipboard-tools__button clipboard-tools__button--primary"
-                  onClick={() => void runAction(confirming)}
-                  disabled={busy || localOnly}
-                >
-                  Send to {model || 'model'}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {busy && (
-            <p className="clipboard-tools__note" role="status">
-              Waiting for {model || 'the model'}…
-            </p>
-          )}
-          {error && (
-            <p className="clipboard-tools__error" role="alert">
-              {error}
-            </p>
-          )}
-
-          {result && (
-            <section className="clipboard-tools__result" aria-label="Result">
-              <div className="clipboard-tools__row">
-                <h3>Result</h3>
-                <div className="clipboard-tools__row">
-                  <button type="button" className="clipboard-tools__button" onClick={() => void copyResult()}>
-                    {copied || 'Copy'}
-                  </button>
-                  <button type="button" className="clipboard-tools__button" onClick={() => readAloud(result)}>
-                    Read aloud
-                  </button>
-                </div>
-              </div>
-              <pre className="clipboard-tools__output">{result}</pre>
-            </section>
-          )}
+  }
+  function say(value:string){
+    try{read(value);setError('');}
+    catch(err){setError(err instanceof Error?err.message:'Read aloud failed.');}
+  }
+  return <dialog className="clipboard-tools" ref={dialog} aria-labelledby="clipboard-title"
+      onCancel={e=>{e.preventDefault();if(confirming)confirm(undefined);else dismiss();}}>
+    <div className="clipboard-tools__panel">
+      <header className="clipboard-tools__header">
+        <div>
+          <h2 id="clipboard-title">Clipboard tools</h2>
+          <p className="clipboard-tools__hint">Clean up a copy here. Your clipboard changes only when you press Copy.</p>
         </div>
+        <button type="button" aria-label="Close clipboard tools" onClick={dismiss}>×</button>
+      </header>
+      <div className="clipboard-tools__body">
+        <label className="clipboard-tools__field">
+          <span className="clipboard-tools__row">Clipboard text
+            <small className="clipboard-tools__count">{valid && (words.toLocaleString()+' words · ')}{length.toLocaleString()} / 12,000</small>
+          </span>
+          <textarea id="clipboard-tools-input" aria-label="Clipboard text" value={text} disabled={busy} rows={4}
+            spellCheck={false} placeholder="Paste text here with Ctrl+V" onChange={e=>edit(e.target.value)}/>
+        </label>
+        <div className="clipboard-tools__row">
+          <button disabled={busy} onClick={()=>void paste()}>Paste</button>
+          <button disabled={busy||!valid} title="Trim trailing spaces and extra blank lines" onClick={()=>edit(cleanText(text),true)}>Clean up</button>
+          <button disabled={busy||!valid} title="Join lines wrapped by a PDF" onClick={()=>edit(unwrapText(text),true)}>Join lines</button>
+          {before!==undefined && <button disabled={busy} onClick={()=>edit(before)}>Undo</button>}
+        </div>
+        <div className="clipboard-tools__actions">
+          <button disabled={!hasText || busy} onClick={()=>void copy(text,'text')}>{copied==='text'?'Copied':'Copy text'}</button>
+          {reading?<button onClick={stopReading}>Stop reading</button>:
+            <button disabled={!valid || busy} onClick={()=>say(text)}>Read aloud</button>}
+        </div>
+        {length>12000 && <small role="alert">Shorten this to 12,000 characters to use the tools.</small>}
+        {readError && <small role="alert">{readError}</small>}
+        {!localOnly && <label className="clipboard-tools__field">Answer language
+          <select className="clipboard-tools__select" value={language} disabled={busy}
+            onChange={e=>{confirm(undefined);setLanguage(e.target.value);}}>
+            {LANGUAGES.map(l=><option key={l}>{l}</option>)}
+          </select>
+        </label>}
+        <div className="clipboard-tools__actions" role="group" aria-label="Text actions">
+          {(Object.keys(ACTION_LABELS) as Action[]).map(action=>
+            <button key={action} className="clipboard-tools__button--primary"
+              disabled={!valid||localOnly||busy||reading} onClick={()=>{request.current++;setError('');confirm(action);}}>
+              {ACTION_LABELS[action]}
+            </button>)}
+        </div>
+        {localOnly ? <p className="clipboard-tools__note" role="status">Local Only is on. You can edit, copy and listen without a model.</p>
+          :!busy && !confirming && <p className="clipboard-tools__note">Model actions ask before sending text to {model||'your model'}. API charges may apply.</p>}
+        {confirming && !localOnly && <div className="clipboard-tools__confirm" role="alertdialog" aria-label="Confirm model request">
+          <p>Ask <strong>{model || 'your model'}</strong> to {ACTION_LABELS[confirming].toLowerCase()} this text in {language}?</p>
+          <div className="clipboard-tools__row">
+            <button onClick={()=>confirm(undefined)}>Cancel</button>
+            <button className="clipboard-tools__button--primary" disabled={reading} onClick={()=>void run(confirming)}>Send to {model||'model'}</button>
+          </div>
+        </div>}
+        {busy && <div className="clipboard-tools__row" role="status">
+          <small>Waiting for {model||'your model'}…</small>
+          <button onClick={()=>{request.current++;cancel();setBusy(false);}}>Stop request</button>
+        </div>}
+        {error && <p className="clipboard-tools__error" role="alert">{error}</p>}
+        {result && !confirming && <section className="clipboard-tools__result" aria-label="Result">
+          <div className="clipboard-tools__row"><strong>Result</strong>
+            <button onClick={()=>void copy(result,'result')}>{copied==='result'?'Copied':'Copy'}</button>
+            <button disabled={reading || result.length>12000} onClick={()=>say(result)}>Read result</button>
+          </div>
+          <pre className="clipboard-tools__output">{result}</pre>
+        </section>}
       </div>
-    </dialog>
-  );
+    </div>
+  </dialog>;
 }

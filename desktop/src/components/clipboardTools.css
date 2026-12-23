@@ -28,3 +28,12 @@
 .clipboard-tools__result>.clipboard-tools__row{justify-content:space-between}
 .clipboard-tools__output {max-height:38vh;overflow:auto;white-space:pre-wrap;font:inherit;line-height:1.55}
 .clipboard-tools__error,.pack-studio [role=alert]{color:var(--danger,var(--ink));font-size:13px}
+.clipboard-tools__actions button{overflow-wrap:anywhere}
+.clipboard-tools__confirm button,.clipboard-tools__row small,.clipboard-tools__note{overflow-wrap:anywhere;max-width:100%}
+.clipboard-tools__header p{max-width:42ch}
+.clipboard-tools .clipboard-tools__field{min-width:0}
+.clipboard-tools textarea{resize:vertical;max-height:38vh}
+.clipboard-tools__row small{color:var(--muted)}
+.clipboard-tools__body{grid-template-columns:minmax(0,1fr)}
+.clipboard-tools__result .clipboard-tools__row{justify-content:flex-start}
+.clipboard-tools__result strong{margin-right:auto}

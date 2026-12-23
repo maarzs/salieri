@@ -131,6 +131,23 @@ class TTSEngine:
             return None
 
 
+def reading_parts(text: str, limit: int = 440) -> list[str]:
+    """Prepare one clean transcript before splitting code, URLs or emphasis."""
+    clean = spoken_text(text)
+    parts = []
+    while len(clean) > limit:
+        head = clean[:limit]
+        stops = list(re.finditer(r"[.!?。！？](?:\s+|(?<=[。！？]))", head))
+        cut = stops[-1].end() if stops else head.rfind(" ")
+        if cut <= limit // 3:
+            cut = limit
+        parts.append(clean[:cut].rstrip())
+        clean = clean[cut:].lstrip()
+    if clean:
+        parts.append(clean)
+    return parts
+
+
 async def tts_packet(engine, text: str):
     if not engine.enabled:
         return None

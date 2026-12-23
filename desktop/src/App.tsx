@@ -71,6 +71,8 @@ export const App: React.FC = () => {
     });
   }, []);
   const [reading,setReading] = useState(false);
+  const readId=useRef<string>();
+  const [readError,setReadError]=useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [status, setStatus] = useState<AppStatus>('connecting');
   const [emotion, setEmotion] = useState<string>('neutral');
@@ -246,9 +248,9 @@ export const App: React.FC = () => {
     : (sleep || rest) && status === 'idle' ? 'sleeping'
     : status === 'idle' && (concentrating || (desktop.category && !desktop.quiet && now.getSeconds() < 12)) ? 'reading'
     : desktop.playing && !desktop.quiet && status === 'idle' ? 'music' : status;
-  usePushToTalk(session, !inputDisabled && !showSettings && !companion.open && !isVoiceCall);
+  usePushToTalk(session, clip===null && !inputDisabled && !showSettings && !companion.open && !isVoiceCall);
   const canTalk = useRef(false);
-  canTalk.current = !inputDisabled && !showSettings && !companion.open && !isVoiceCall;
+  canTalk.current = clip===null && !inputDisabled && !showSettings && !companion.open && !isVoiceCall;
   useEffect(()=>{
     let held = false;
     const subscription = listen<boolean>('global-talk', ({payload})=>{
@@ -323,6 +325,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     onMessage((data: Record<string, unknown>) => {
       const msg = data as unknown as WSMessage;
+      if(data.read_id && data.read_id!==readId.current) return;
       if(data.type==='clipboard_result'){
         if(data.usage) setUsage(msg.usage);
         if(toolRequest.current && data.id===toolRequest.current.id)
@@ -372,6 +375,10 @@ export const App: React.FC = () => {
           setMemoryLine('Stopped');
           break;
         case 'tts_done':
+          if(data.read_id){
+            readId.current=undefined;
+            if(msg.audio_unavailable)setReadError('Could not read this text. Check the voice in Settings.');
+          }
           setReading(false);
           if (msg.audio_unavailable && !msg.voice_turn) setMemoryLine('Voice unavailable. Test it in Settings.');
 
@@ -616,6 +623,7 @@ export const App: React.FC = () => {
     } else {
       setActions(false);
       endTool('Connection interrupted.');
+      readId.current=undefined;
       setClip(null);
       setReading(false);
       setStatus('connecting');
@@ -627,8 +635,15 @@ export const App: React.FC = () => {
     }
   }, [isConnected, send, session]);
 
+  const cancelClipboard=(reason='Stopped.')=>{
+    const request=toolRequest.current;
+    if(!request)return;
+    send({type:'cancel_clipboard',id:request.id});
+    endTool(reason);
+  };
   const openClipboard=useCallback(async()=>{
     if(showSettings || isVoiceCall || !isConnected || voiceBusy || clip!==null) return;
+    setReadError('');
     setIsExpanded(true);
     dismissBubble();
     let text='';
@@ -750,11 +765,23 @@ export const App: React.FC = () => {
   }, [send, dismissBubble, session, isExpanded, openCompanion, petAction, showBubble, collapse, canMove, roaming.travel, focus, setFocus]);
 
   const stopReply = () => {
+    readId.current=undefined;
+    setReading(false);
     session.pause();
     send({type:'stop_generation'});
   };
   const chatSend = (packet:Record<string,unknown>)=>{
-    if (packet.type==='read_aloud') { prepareAudio(); setReading(true); }
+    if(packet.type==='read_aloud'){
+      prepareAudio();
+      setReadError('');
+      readId.current=crypto.randomUUID();
+      if(send({...packet,read_id:readId.current})) setReading(true);
+      else {
+        readId.current=undefined;
+        setReadError('Reconnect to read this text.');
+      }
+      return;
+    }
     send(packet);
   };
   const handleVoiceRecord = () => {
@@ -875,12 +902,13 @@ export const App: React.FC = () => {
           </div>}
         {clip!==null && <ClipboardTools initial={clip} localOnly={!!settings?.local_only}
           model={settings?.utility_model || settings?.model || ''}
-          close={()=>{endTool('Closed.');setClip(null);}}
+          cancel={cancelClipboard} close={()=>{cancelClipboard();setClip(null);}}
+          reading={reading||isSpeaking} stopReading={stopReply} readError={readError}
           read={text=>{if(inputDisabled) throw new Error('Finish playback first.');chatSend({type:'read_aloud',content:text});}}
           ask={(action,content,language)=>new Promise<string>((resolve,reject)=>{
             if(inputDisabled || toolRequest.current || settings?.local_only) return reject(new Error('Model requests are unavailable right now.'));
             const id=crypto.randomUUID();
-            toolRequest.current={id,resolve,reject,timer:window.setTimeout(()=>endTool('Request timed out.'),50000)};
+            toolRequest.current={id,resolve,reject,timer:window.setTimeout(()=>cancelClipboard('Request timed out.'),50000)};
             if(!send({type:'clipboard_tool',id,action,content,language})) endTool('Reconnect to the local service.');
           })}/>}
         <ChatArea onClearHistory={handleClearHistory} drafts={drafts} card={card} board={board} onChoice={(text,token)=>handleSendMessage(text,undefined,token)}

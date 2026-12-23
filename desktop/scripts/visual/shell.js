@@ -35,7 +35,17 @@ export const emit = frame=>handler(frame);
 const send = msg=>{
   if(msg.type==='clipboard_tool'){
     window.visual.requests.push(msg);
+    if(window.visual.delayClipboard) return true;
     queueMicrotask(()=>emit({type:'clipboard_result',id:msg.id,content:'Bring a notebook.'}));
+    return true;
+  }
+  if(msg.type==='cancel_clipboard'){
+    window.visual.cancelled=msg.id;
+    return true;
+  }
+  if(msg.type==='voice_tools' && msg.action==='speakers'){
+    queueMicrotask(()=>emit({type:'voice_tools',action:'speakers',request:msg.request,
+      speakers:[{id:12,name:'Mika · Warm'},{id:34,name:'Sora · Quiet'}]}));
     return true;
   }
   if (msg.type==='update_settings') {

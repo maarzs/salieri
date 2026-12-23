@@ -38,11 +38,11 @@ Open **Settings → Character → Character studio** or press **Ctrl+K** and sea
 
 ## Clipboard and optional engines
 
-Press **Ctrl+K → Clipboard tools** to preview copied text or paste manually. Select **Read aloud** for local playback. For a translation, summary or explanation, choose the answer language and confirm the model request. Salieri leaves the text out of chat history and memory. The selected provider receives the text when you confirm. Local Only disables those requests.
+Press **Ctrl+K → Clipboard tools** to preview copied text or paste manually. **Clean up** trims trailing spaces and blank lines. **Join lines** reflows wrapped paragraphs from PDFs. Use **Undo** to recover the original, then **Copy text** when ready. These edits run locally. Select **Read aloud** for local playback. For a translation, summary or explanation, choose the answer language and confirm the model request. Salieri leaves the text out of chat history and memory. The selected provider receives the text when you confirm. Local Only disables those requests.
 
 **Settings → Models → Clipboard model** uses the current provider and falls back to your chat model when blank. The global shortcut is off by default. Choose one under **Settings → Desktop → Clipboard tools** to open the preview from another app.
 
-Both bundled chibi voices work offline. For a separately installed engine, start VOICEVOX on port 50021 or AivisSpeech on port 10101, then choose it in **Settings → Voice → Speaking voice**. Enter a speaker style ID from that installation and try **Preview local engine**. The adapter sends speech text to the selected engine on this computer and accepts up to 2,000 characters per request.
+Both bundled chibi voices work offline. For a separately installed engine, start VOICEVOX on port 50021 or AivisSpeech on port 10101, then choose it in **Settings → Voice → Speaking voice**. Choose **Find installed voices** to pick a speaker by name or enter a style ID manually. Try **Preview local engine**. The adapter sends speech text to the selected engine on this computer in short segments. Use **Stop reading** to interrupt playback.
 
 ## Character cards in 0.6.1
 
