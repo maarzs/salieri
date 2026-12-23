@@ -6,7 +6,13 @@
 .studio-library{display:grid;gap:8px;min-height:165px;align-content:start}
 .studio-entry{display:flex;gap:6px;align-items:center}
 .studio-entry>button:first-child{flex:1;display:flex;align-items:center;gap:10px;text-align:left;overflow-wrap:anywhere}
-.studio-entry>button:first-child>span:first-child{flex:none;width:16px;height:30px;border-radius:5px}
+.studio-library input[type=search]{padding:7px 9px;font:inherit;min-width:0;width:100%}
+.studio-entry img{flex:none;width:40px;height:40px;object-fit:cover;object-position:50% 15%;background:var(--lift);border:2px solid;border-radius:50%}
+.studio-copy,.studio-entry,.studio-entry>button:first-child{min-width:0}
+.studio-copy b,.studio-copy small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.studio-exit[open]{display:grid;gap:12px;padding:18px;width:min(334px,90%);background:var(--surface);color:var(--ink);border-radius:16px;border:1px solid var(--line)}
+.studio-exit::backdrop{background:#080e14a8}
+.studio-exit div{display:flex;gap:10px;justify-content:flex-end}
 .studio-entry small{display:block}
 .studio-entry>div{display:grid;gap:3px}
 .studio-header h2,.studio-asset button:first-child,.studio-row>*,.pack-studio nav button {flex:1}

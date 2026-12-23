@@ -1,6 +1,9 @@
 import {useEffect, useState} from 'react';
 import {forgetPack, savedPacks, type PackEntry} from '../utils/packStore';
 
+import female from '../assets/mascots/female/portrait.png';
+import male from '../assets/mascots/male/portrait.png';
+
 type Props={
   active?:string;
   selected?:string;
@@ -9,6 +12,10 @@ type Props={
 
 export function PackLibrary({active,selected,preview}:Props){
   const [list,setList]=useState<PackEntry[]>();
+  const [filter,setFilter]=useState('');
+  const query=filter.trim().toLowerCase();
+  const visible=list?.filter(row=>!query || row.name.toLowerCase().includes(query) ||
+    row.card?.toLowerCase().includes(query));
   const [remove,confirm]=useState('');
   const [error,setError]=useState('');
   useEffect(()=>{
@@ -30,10 +37,14 @@ export function PackLibrary({active,selected,preview}:Props){
     {list && <small>{list.length
       ? 'Preview a saved design, then apply it when ready. Changes save as a new copy.'
       : 'Design a character or import a pack, then apply it to save your first copy here.'}</small>}
-    {list?.map(row=><div className="studio-entry" key={row.id}>
+    {list && (list.length>=5 || filter) && <input type="search" value={filter}
+      onChange={event=>{setFilter(event.target.value);confirm('');}}
+      placeholder="Filter by name or card" aria-label="Filter saved packs by name or card"/>}
+    {query && visible?.length===0 && <small>No matching packs.</small>}
+    {visible?.map(row=><div className="studio-entry" key={row.id}>
       <button onClick={()=>preview(row.id)} aria-pressed={selected===row.id}>
-        <span style={{backgroundColor:row.accent}}/>
-        <span><b>{row.name}</b>{active===row.id && ' · Active'}
+        <img src={row.avatar==='male'?male:female} alt="" style={{borderColor:row.accent}}/>
+        <span className="studio-copy"><b title={row.name}>{active===row.id && 'Active · '}{row.name}</b>
           <small>{row.card || row.avatar} · {row.saved?new Date(row.saved).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}):'Earlier version'}</small>
         </span>
       </button>

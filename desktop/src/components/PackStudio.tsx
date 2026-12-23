@@ -33,7 +33,14 @@ export function PackStudio({avatar,library,close,save,activeId,saving,result}:{
     return {...initial,card,name:initial===current ? initial.name : card?.name || initial.name};
   });
   const [source,setSource]=useState(current?.avatar===avatar ? activeId : undefined);
-  const [previous,undo]=useState<{pack:CompanionPack;source?:string}>();
+  const [previous,undo]=useState<{pack:CompanionPack;source?:string;dirty:boolean}>();
+  const [dirty,setDirty]=useState(false);
+  const exit=useRef<HTMLDialogElement>(null);
+  function requestClose(){
+    if(busy) return;
+    if(dirty) exit.current?.showModal();
+    else close();
+  }
   const [pending,expect]=useState('');
   const [tab,select]=useState('Look');
   const [face,show]=useState('Idle');
@@ -56,8 +63,9 @@ export function PackStudio({avatar,library,close,save,activeId,saving,result}:{
     },15000);
     return ()=>clearTimeout(timer);
   },[pending]);
-  function preview(next:CompanionPack,id?:string){
-    undo({pack,source});
+  function preview(next:CompanionPack,id?:string,edited=!id){
+    undo({pack,source,dirty});
+    setDirty(edited);
     set(next);setSource(id);select('Look');show('Idle');warn('');
   }
   const dialog=useRef<HTMLDialogElement>(null);
@@ -67,7 +75,7 @@ export function PackStudio({avatar,library,close,save,activeId,saving,result}:{
   const {art,...data}=pack;
   const {skin,motion}=pack;
   const readable=contrast(skin.ink,skin.panel)>=4.5 && contrast(skin.ink,skin.bubble)>=4.5 && contrast(skin.accent,skin.panel)>=3;
-  function change(p:Partial<CompanionPack>){warn('');set({...pack,...p});}
+  function change(p:Partial<CompanionPack>){warn('');setDirty(true);set({...pack,...p});}
   function choose(key:Slot){
     slot.current=key;
     file.current!.accept=key==='import'?'.json':key==='sound'?'.wav':'.png';
@@ -89,6 +97,7 @@ export function PackStudio({avatar,library,close,save,activeId,saving,result}:{
     const uri='data:'+(k==='sound'?'audio/wav':'image/png')+';base64,'+await dataUrl(f);
     const next=k==='sound'||k==='background'?{...data,[k]:uri}:{...data,layers:{...data.layers,[k]:uri}};
     set(await preparePack(parsePack(serializePack(next))));
+    setDirty(true);
     if(k!=='sound' && k!=='background') show(k==='base'||k==='hair'?'Idle':k[0].toUpperCase()+k.slice(1));
   }
   function remove(k:Exclude<Slot,'import'>){
@@ -119,6 +128,7 @@ export function PackStudio({avatar,library,close,save,activeId,saving,result}:{
     }
     const id=await storePack(normalized,source);
     setSource(id);
+    setDirty(false);
     expect(id);
     save({pack_id:id,pack_voice:pack.voice,mascot_character:pack.avatar,card_library:{active,cards}});
   }
@@ -130,7 +140,7 @@ export function PackStudio({avatar,library,close,save,activeId,saving,result}:{
     a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
   }
   const talking=['Talk','Wide','Round'].includes(face);
-  return <dialog ref={dialog} className="pack-studio" aria-label="Character studio" onCancel={e=>{e.preventDefault();if(!busy)close();}}>
+  return <dialog ref={dialog} className="pack-studio" aria-label="Character studio" onCancel={e=>{e.preventDefault();requestClose();}}>
     <input hidden ref={file} type="file" onChange={e=>{
       const f=e.target.files?.[0];e.target.value='';if(f) void run(()=>upload(f));
     }}/>
@@ -138,7 +148,7 @@ export function PackStudio({avatar,library,close,save,activeId,saving,result}:{
       <button disabled={busy} aria-pressed={tab==='Packs'} onClick={()=>select('Packs')}>Packs</button>
       <button disabled={busy} onClick={()=>choose('import')}>Import</button>
       <button disabled={busy} onClick={()=>void run(download)} title={pack.card?'Includes the full card, notes and examples':'Export this pack'}>Export</button>
-      <button disabled={busy} aria-label="Close studio" onClick={close}>×</button>
+      <button disabled={busy} aria-label="Close studio" onClick={requestClose}>×</button>
     </div>
     <div className="studio-preview" style={{backgroundColor:skin.panel,backgroundImage:pack.background?'url("'+pack.background+'")':undefined}}>
       <PackContext.Provider value={pack}>
@@ -196,8 +206,16 @@ export function PackStudio({avatar,library,close,save,activeId,saving,result}:{
     <div className="studio-footer">
       {error || !readable ? <span role="alert">{error||'Increase text or accent contrast in Look.'}</span> :
         <small>{pack.card?'Card included · '+pack.card.name:'Built-in personality'}<br/>Local pack · 12 MiB max</small>}
-      {previous && <button disabled={busy} onClick={()=>preview(previous.pack,previous.source)}>Undo load</button>}
+      {previous && <button disabled={busy} onClick={()=>preview(previous.pack,previous.source,previous.dirty)}>Undo load</button>}
       <button className="primary" disabled={busy||!readable} onClick={()=>void run(apply)}>{pending?'Saving…':'Apply & save'}</button>
     </div>
+    <dialog ref={exit} className="studio-exit" aria-label="Unsaved pack" onCancel={e=>e.stopPropagation()}>
+      <strong>Discard your changes?</strong>
+      <span>These edits only exist in the studio. Your saved packs will stay as they are.</span>
+      <div>
+        <button onClick={()=>exit.current?.close()}>Keep editing</button>
+        <button onClick={close}>Discard edits</button>
+      </div>
+    </dialog>
   </dialog>;
 }

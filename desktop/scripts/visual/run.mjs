@@ -394,6 +394,32 @@ async function studioAndClipboard(){
   await page.locator('.studio-entry button[aria-label^="Remove saved"]').click();
   await button(page,'Delete copy');
   await page.locator('.studio-entry').nth(1).waitFor({state:'detached'});
+  await page.locator('.studio-entry img').evaluate(img=>img.decode());
+  await snap(page,'studio-saved');
+  await button(page,'Details');
+  await page.locator('.pack-studio input[type=text]').fill('Unsaved draft');
+  await page.keyboard.press('Escape');
+  await button(page,'Keep editing');
+  assert.equal(await page.locator('.pack-studio input[type=text]').inputValue(),'Unsaved draft');
+  await button(page,'Close studio');
+  await button(page,'Discard edits');
+  for(const name of ['Spruce','Juniper','Pine','Snowdrop']){
+    await button(page,'Character studio');
+    await button(page,'Details');
+    await page.locator('.pack-studio input[type=text]').fill(name);
+    await button(page,'Apply & save');
+    await page.locator('.pack-studio').waitFor({state:'detached'});
+  }
+  await button(page,'Character studio');
+  await button(page,'Packs');
+  const filter=page.getByLabel('Filter saved packs by name or card');
+  await filter.fill('JUNIPER');
+  assert.equal(await page.locator('.studio-entry').count(),1);
+  await page.locator('.studio-entry button[aria-label^="Remove saved"]').click();
+  await button(page,'Delete copy');
+  await page.getByText('No matching packs.').waitFor();
+  await filter.fill('');
+  assert.equal(await page.locator('.studio-entry').count(),4);
   await button(page,'Close studio');
   await button(page,'Close settings');
   await page.keyboard.press('Control+k');

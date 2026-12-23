@@ -147,16 +147,24 @@ export const App: React.FC = () => {
 
   const inputDisabled = reading || isSaving || status === 'thinking' || status === 'working' || voiceBusy || !isConnected;
   const speechLevel = voice.speechLevel;
+  const suspendVoice=useCallback(()=>{
+    if(readId.current){
+      send({type:'cancel_read',read_id:readId.current});
+      readId.current=undefined;
+      setReading(false);
+    }
+    session.suspend();
+  },[session,send]);
   useEffect(() => {
-    const suspend = () => { if (document.hidden) session.suspend(); };
+    const suspend = () => { if (document.hidden) suspendVoice(); };
     document.addEventListener('visibilitychange', suspend);
-    const unlisten = listen('suspend-voice', session.suspend);
+    const unlisten = listen('suspend-voice', suspendVoice);
     return () => {
       document.removeEventListener('visibilitychange', suspend);
       unlisten.then(fn => fn());
       session.reset();
     };
-  }, [session]);
+  }, [session,suspendVoice]);
 
   // Return to a resting face after a reaction, without cutting off playback.
   useEffect(() => {
@@ -764,7 +772,7 @@ export const App: React.FC = () => {
       const content = typeof action==='string' ? 'Movement is paused. Check focus, quiet hours and reduced motion.' : petAction(action);
       return reply(content);
     }
-    session.suspend();
+    suspendVoice();
     if (!send({ type: 'chat', content: text, image, choice })) {
       setMemoryLine('Disconnected. Try again when connected.');
       return false;
@@ -785,10 +793,10 @@ export const App: React.FC = () => {
     dismissBubble();
     setPokeLine('');
     return true;
-  }, [send, dismissBubble, session, isExpanded, openCompanion, petAction, showBubble, collapse, canMove, roaming.travel, focus, setFocus]);
+  }, [send, dismissBubble, suspendVoice, isExpanded, openCompanion, petAction, showBubble, collapse, canMove, roaming.travel, focus, setFocus]);
 
   const stopReply = () => {
-    readId.current=undefined;
+    if(readId.current) return suspendVoice();
     setReading(false);
     session.pause();
     send({type:'stop_generation'});
@@ -840,7 +848,7 @@ export const App: React.FC = () => {
 
   const handleOpenSettings = () => {
     setJumpStudio(false);
-    session.suspend();
+    suspendVoice();
     setPreview(undefined);
     setShowSettings(true);
     setTestResult(null);
@@ -867,7 +875,7 @@ export const App: React.FC = () => {
   if (showSettings) {
     return withPack(
       <div className="app-container app-container--expanded">
-        <TitleBar onSuspend={session.suspend} onBack={() => setShowSettings(false)} />
+        <TitleBar onSuspend={suspendVoice} onBack={() => setShowSettings(false)} />
         <SettingsPanel jumpStudio={jumpStudio} packError={loaded?.error}
           settings={settings} memory={memory} sendMemory={sendMemory} usage={usage} onTheme={setPreview}
           inputs={inputs} send={send} connection={isConnected ? 'Local backend connected · '+serverVersion+
@@ -914,7 +922,7 @@ export const App: React.FC = () => {
           onClick={toggleExpand}
           size="small"
         />
-        } onCompanion={openCompanion} status={companionLabel} characterName={displayName} onSuspend={session.suspend} model={isConnected ? settings?.local_only ? 'Local Only' : settings?.model : 'Reconnecting...'} onBack={toggleExpand}
+        } onCompanion={openCompanion} status={companionLabel} characterName={displayName} onSuspend={suspendVoice} model={isConnected ? settings?.local_only ? 'Local Only' : settings?.model : 'Reconnecting...'} onBack={toggleExpand}
           onOpenSettings={handleOpenSettings}
           profiles={settings?.local_only ? undefined : settings?.profiles} onSwitch={name=>handleSaveSettings({switch_profile:name})}
           disabled={inputDisabled || isSaving} />

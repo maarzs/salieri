@@ -253,3 +253,32 @@ async def test_long_read_aloud_sends_ordered_local_parts(companion,monkeypatch):
     assert len(ws.frames("tts_audio"))==len(seen) and all(p["read_id"]=="sample" for p in ws.sent)
     assert ws.sent[-1]["type"]=="tts_done" and not ws.sent[-1]["audio_unavailable"]
     assert companion.llm.messages_seen is None
+
+
+async def test_read_cancel_stops_only_matching_narration(companion, monkeypatch):
+    import asyncio
+    pending = asyncio.Event()
+    calls = 0
+
+    async def packet(engine, text):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            pending.set()
+            await asyncio.Event().wait()
+        return {"type": "tts_audio", "audio": "sample"}
+
+    monkeypatch.setattr("server.tts_packet", packet)
+    ws = FakeWebSocket()
+    await companion.route(ws, dict(type="read_aloud", read_id="a", content="Once upon a time. " * 150))
+    await asyncio.wait_for(pending.wait(), 2)
+    await companion.route(ws, dict(type="cancel_read", read_id="older"))
+    assert not companion.request_task.done()
+    await companion.route(ws, dict(type="cancel_read", read_id="a"))
+    assert companion.request_task is None
+    assert len(ws.frames("tts_audio")) == 1
+    await companion.route(ws, dict(type="read_aloud", read_id="b", content="A new story."))
+    await companion.route(ws, dict(type="cancel_read", read_id="a"))
+    await asyncio.wait_for(companion.request_task, 2)
+    assert [p["read_id"] for p in ws.frames("tts_audio")] == ["a", "b"]
+    assert calls == 3

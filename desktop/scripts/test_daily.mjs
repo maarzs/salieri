@@ -37,10 +37,21 @@ try {
   browser = await chromium.launch({ headless: true, channel: 'msedge' });
   const page = await browser.newPage({ viewport: { width: 420, height: 680 }, deviceScaleFactor: 1.25 });
   page.setDefaultTimeout(15000);
-  let chatRequests=0;
-  page.on('websocket',ws=>ws.on('framesent',({payload})=>{
-    if (typeof payload==='string' && JSON.parse(payload).type==='chat') chatRequests++;
-  }));
+  let chatRequests=0, readId, cancelledRead, audioParts=0;
+  page.on('websocket',ws=>{
+    ws.on('framesent',({payload})=>{
+      if(typeof payload!=='string')return;
+      const packet=JSON.parse(payload);
+      if(packet.type==='chat') chatRequests++;
+      if(packet.type==='read_aloud') readId=packet.read_id;
+      if(packet.type==='cancel_read') cancelledRead=packet.read_id;
+    });
+    ws.on('framereceived',({payload})=>{
+      if(typeof payload!=='string')return;
+      const packet=JSON.parse(payload);
+      if(packet.type==='tts_audio' && packet.read_id && packet.read_id===readId && packet.audio) audioParts++;
+    });
+  });
   // Only native window management is stubbed. Keep the real useBackend and WebSocket.
   await page.addInitScript(port => {
     let id = 0;
@@ -87,7 +98,7 @@ try {
   async function snapshot(name) {
     if (process.env.SALIERI_SCREENSHOTS === '1') {
       await wait(350);
-      await page.screenshot({path:path.join(root,'visual-results',name+'-070.png')});
+      await page.screenshot({path:path.join(root,'visual-results',name+'-071.png')});
     }
   }
   await open();
@@ -291,10 +302,27 @@ try {
   assert.equal(await page.locator('#clipboard-tools-input').inputValue(),'She held the lantern. The path wound uphill.');
   await button('Undo').click();
   if(process.env.SALIERI_VOICE_TEST==='1'){
+    const stopReading=page.locator('.clipboard-tools').getByRole('button',{name:'Stop reading',exact:true});
     await button('Read aloud').click();
-    await button('Stop reading').waitFor({timeout:10000});
-    await button('Stop reading').click();
+    await stopReading.waitFor({timeout:10000});
+    for(let i=0;i<200 && !audioParts;i++) await wait(100);
+    assert.ok(audioParts>0,'Expected a real offline speech packet');
+    await stopReading.click();
     await button('Read aloud').waitFor({timeout:5000});
+    const previous=readId;
+    await page.locator('#clipboard-tools-input').fill('This paragraph is read on this device. '.repeat(40));
+    await button('Read aloud').click();
+    await stopReading.waitFor();
+    await page.evaluate(()=>{
+      Object.defineProperty(document,'hidden',{configurable:true,value:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete document.hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await button('Read aloud').waitFor({timeout:5000});
+    assert.ok(readId && previous!==readId);
+    assert.equal(cancelledRead,readId);
+    console.log('PASS Offline narration, stop, and targeted cancellation on simulated window hide.');
   }
   await button('Close clipboard tools').click();
   await button('Settings').click();

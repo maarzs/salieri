@@ -148,6 +148,7 @@ class SalieriBackend:
         self.stt = STTEngine()
         self.voice_tools = VoiceTools(self)
         self.request_task = None
+        self.read_request = None
         self.clipboard_request = None
         self.active_voice_call = False
         self.events = EventBus()
@@ -216,11 +217,16 @@ class SalieriBackend:
             await asyncio.gather(task, return_exceptions=True)
         if task is self.request_task:
             self.request_task = None
+            self.read_request = None
             self.clipboard_request = None
 
     async def route(self, websocket, data):
         # The socket reader must remain available for cancellation during inference.
         kind = data.get("type")
+        if kind == "cancel_read":
+            if data.get("read_id") and self.read_request == (data["read_id"], self.request_task):
+                await self.stop_request()
+            return
         if kind == "cancel_clipboard":
             # A late close must never cancel another turn or an unrelated chat.
             if self.clipboard_request == (data.get("id"), self.request_task):
@@ -247,6 +253,8 @@ class SalieriBackend:
                 await self.cancel_voice()
             await self.stop_request()
             self.request_task = asyncio.create_task(self.handle_message(websocket, data))
+            if kind == "read_aloud":
+                self.read_request = (data.get("read_id"), self.request_task)
         else:
             if kind in ("chat_library", "clear_history", "update_settings", "stt_start") and busy:
                 if kind == "stt_start":
