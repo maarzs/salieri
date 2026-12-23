@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { defaultPack, parsePack, serializePack, type Pack, type Layer } from '../utils/companionPack';
-import { contrast, PackContext, preparePack, storePack, type CompanionPack } from '../utils/packStore';
+import { PackLibrary } from './PackLibrary';
+import { contrast, getPack, PackContext, preparePack, storePack, type CompanionPack } from '../utils/packStore';
 import { serializeCard, type Library } from '../utils/cards';
 import type { SettingsPatch } from '../types';
 import { Mascot } from './Mascot';
@@ -21,19 +22,44 @@ async function dataUrl(file:File){
   for(let i=0;i<bytes.length;i+=16384) binary+=String.fromCharCode(...bytes.subarray(i,i+16384));
   return btoa(binary);
 }
-export function PackStudio({avatar,library,close,save}:{
+export function PackStudio({avatar,library,close,save,activeId,saving,result}:{
+  activeId?:string; saving:boolean; result:{ok:boolean;message:string}|null;
   avatar:Pack['avatar'];library:Library;close:()=>void;save:(patch:SettingsPatch)=>void;
 }){
   const current=useContext(PackContext);
   const card=library.cards[library.active];
   const [pack,set]=useState<CompanionPack>(()=>{
     const initial=current?.avatar===avatar ? current : {...defaultPack(avatar),art:{}};
-    return {...initial,card,name:card?.name || initial.name};
+    return {...initial,card,name:initial===current ? initial.name : card?.name || initial.name};
   });
+  const [source,setSource]=useState(current?.avatar===avatar ? activeId : undefined);
+  const [previous,undo]=useState<{pack:CompanionPack;source?:string}>();
+  const [pending,expect]=useState('');
   const [tab,select]=useState('Look');
   const [face,show]=useState('Idle');
   const [error,warn]=useState('');
-  const [busy,wait]=useState(false);
+  const [working,wait]=useState(false);
+  const busy=working || !!pending;
+  useEffect(()=>{
+    if(!pending || saving || !result) return;
+    if(result.ok && activeId===pending) close();
+    else {
+      warn('Saved in Packs. Could not activate it. '+result.message);
+      expect('');
+    }
+  },[pending,saving,result,activeId,close]);
+  useEffect(()=>{
+    if(!pending) return;
+    const timer=setTimeout(()=>{
+      warn('Saved in Packs. Check your connection before trying to activate it again.');
+      expect('');
+    },15000);
+    return ()=>clearTimeout(timer);
+  },[pending]);
+  function preview(next:CompanionPack,id?:string){
+    undo({pack,source});
+    set(next);setSource(id);select('Look');show('Idle');warn('');
+  }
   const dialog=useRef<HTMLDialogElement>(null);
   const file=useRef<HTMLInputElement>(null);
   const slot=useRef<Slot>('import');
@@ -57,8 +83,7 @@ export function PackStudio({avatar,library,close,save}:{
     const k=slot.current;
     if(f.size>12*1024*1024) throw Error('Choose a file under 12 MiB.');
     if(k==='import'){
-      set(await preparePack(parsePack(await f.text())));
-      select('Look');show('Idle');
+      preview(await preparePack(parsePack(await f.text())));
       return;
     }
     const uri='data:'+(k==='sound'?'audio/wav':'image/png')+';base64,'+await dataUrl(f);
@@ -92,9 +117,10 @@ export function PackStudio({avatar,library,close,save}:{
         active=cards.push(incoming)-1;
       }
     }
-    const id=await storePack(normalized);
+    const id=await storePack(normalized,source);
+    setSource(id);
+    expect(id);
     save({pack_id:id,pack_voice:pack.voice,mascot_character:pack.avatar,card_library:{active,cards}});
-    close();
   }
   async function download(){
     const url=URL.createObjectURL(new Blob([serializePack(data)],{type:'application/json'}));
@@ -109,6 +135,7 @@ export function PackStudio({avatar,library,close,save}:{
       const f=e.target.files?.[0];e.target.value='';if(f) void run(()=>upload(f));
     }}/>
     <div className="studio-header"><h2>Character studio</h2>
+      <button disabled={busy} aria-pressed={tab==='Packs'} onClick={()=>select('Packs')}>Packs</button>
       <button disabled={busy} onClick={()=>choose('import')}>Import</button>
       <button disabled={busy} onClick={()=>void run(download)} title={pack.card?'Includes the full card, notes and examples':'Export this pack'}>Export</button>
       <button disabled={busy} aria-label="Close studio" onClick={close}>×</button>
@@ -127,6 +154,8 @@ export function PackStudio({avatar,library,close,save}:{
     </div>
     <nav>{['Look','Layers','Face','Motion','Details'].map(v=><button key={v} aria-pressed={tab===v} onClick={()=>select(v)}>{v}</button>)}</nav>
     <fieldset disabled={busy}>
+      {tab==='Packs' && <PackLibrary active={activeId} selected={source}
+        preview={id=>void run(async()=>preview(await getPack(id),id))}/>}
       {tab==='Look' && <>
         <div className="studio-row">{Object.entries(palettes).map(([name,colors])=>
           <button key={name} style={{background:colors.panel,color:colors.accent}} onClick={()=>change({skin:colors})}>{name}</button>)}</div>
@@ -167,7 +196,8 @@ export function PackStudio({avatar,library,close,save}:{
     <div className="studio-footer">
       {error || !readable ? <span role="alert">{error||'Increase text or accent contrast in Look.'}</span> :
         <small>{pack.card?'Card included · '+pack.card.name:'Built-in personality'}<br/>Local pack · 12 MiB max</small>}
-      <button className="primary" disabled={busy||!readable} onClick={()=>void run(apply)}>Apply &amp; save</button>
+      {previous && <button disabled={busy} onClick={()=>preview(previous.pack,previous.source)}>Undo load</button>}
+      <button className="primary" disabled={busy||!readable} onClick={()=>void run(apply)}>{pending?'Saving…':'Apply & save'}</button>
     </div>
   </dialog>;
 }

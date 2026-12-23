@@ -32,7 +32,7 @@ function SectionHeading({title, jump, target}: {title: string; jump: string; tar
 }
 
 interface SettingsPanelProps {
-  packError?:string;
+  packError?:string; jumpStudio?:boolean;
   settings: Settings | null;
   memory: MemoryData;
   sendMemory: MemorySend;
@@ -51,7 +51,7 @@ interface SettingsPanelProps {
 }
 
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
-  packError, settings, memory, sendMemory, usage, onTheme,
+  packError, jumpStudio, settings, memory, sendMemory, usage, onTheme,
   models, inputs, send, connection,
   testResult,
   isSaving,
@@ -61,7 +61,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   selectedCharacter,
 }) => {
   const [studio,openStudio]=useState(false);
-  const [tab, setTab] = useState('Models');
+  const [tab, setTab] = useState(jumpStudio?'Character':'Models');
+  useEffect(()=>{if(jumpStudio) openStudio(true);},[jumpStudio]);
   useEffect(() => {
     if (tab === 'Voice') send({ type: 'list_microphones' });
   }, [tab, send]);
@@ -444,7 +445,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         </div>
         <div className="settings-section">
           <h2>Character pack</h2>
-          <span className="settings-field__hint">{packError || 'Edit expressions, motion, colors and sounds. Import or export a pack to keep a copy before replacing it.'}</span>
+          <span className="settings-field__hint">{packError || 'Choose Packs in Character studio to switch saved designs. Your art, colors and reactions stay on this device.'}</span>
           <div className="studio-launch">
             <button type="button" disabled={isSaving} className="pack-launch" onClick={()=>openStudio(true)}>Character studio</button>
             {settings.pack_id && <button type="button" disabled={isSaving} className="pack-launch" onClick={()=>onSave({...formValues(),pack_id:'',pack_voice:''})}>Restore built-in art and voice</button>}
@@ -463,7 +464,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               <option value="still">Still · expressions only</option>
             </select>
           </label>
-          {settings.pack_id && <span className="settings-field__hint">Character studio colors override these presets while the pack is active. Export before switching avatars to keep your artwork.</span>}
+          {settings.pack_id && <span className="settings-field__hint">Character studio colors override these presets while the pack is active. You can reopen this design from Packs.</span>}
           <div className="swatches">{(['forest','paper','twilight','character'] as const).map(t =>
             <button key={t} type="button" data-palette={t} aria-pressed={t===extra.theme}
               onClick={()=>{setExtra({...extra,theme:t});onTheme(t);}}>{t==='character'?'Match':t[0].toUpperCase()+t.slice(1)}</button>)}</div>
@@ -535,7 +536,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           </button>
         </div>
         </footer>}
-        {studio && <PackStudio avatar={character} library={library} close={()=>openStudio(false)}
+        {studio && <PackStudio activeId={settings.pack_id} saving={isSaving} result={testResult} avatar={character} library={library} close={()=>openStudio(false)}
           save={patch=>onSave({...formValues(),...patch})}/>}
     </div>
   );

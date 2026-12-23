@@ -1,5 +1,14 @@
 .pack-studio[open]{display:flex;flex-direction:column;gap:12px;padding:16px;font-size:14px;overflow:auto;max-height:min(740px,calc(100% - 24px))}
 .studio-header,.studio-footer,.pack-studio nav,.studio-row,.studio-asset,.studio-preview{display:flex;align-items:center;gap:6px}
+.studio-header h2{line-height:1.2}
+.pack-studio .studio-header button{padding:6px 8px}
+.pack-studio .studio-header button[aria-pressed=true],.studio-entry button[aria-pressed=true]{border-color:var(--mint);color:var(--mint)}
+.studio-library{display:grid;gap:8px;min-height:165px;align-content:start}
+.studio-entry{display:flex;gap:6px;align-items:center}
+.studio-entry>button:first-child{flex:1;display:flex;align-items:center;gap:10px;text-align:left;overflow-wrap:anywhere}
+.studio-entry>button:first-child>span:first-child{flex:none;width:16px;height:30px;border-radius:5px}
+.studio-entry small{display:block}
+.studio-entry>div{display:grid;gap:3px}
 .studio-header h2,.studio-asset button:first-child,.studio-row>*,.pack-studio nav button {flex:1}
 .studio-footer{justify-content:space-between;border-top:1px solid var(--line);padding-top:10px}
 .studio-footer button{flex:none}

@@ -326,6 +326,42 @@ async function studioAndClipboard(){
   await button(page,'Close studio');
   await button(page,'Restore built-in art and voice');
   await page.waitForFunction(()=>!document.documentElement.style.getPropertyValue('--surface'));
+  await button(page,'Close settings');
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox',{name:'Search actions and tasks'}).fill('pack');
+  await page.keyboard.press('Enter');
+  await button(page,'Packs');
+  await page.locator('.studio-entry').waitFor();
+  await snap(page,'studio-library');
+  await page.locator('.studio-entry button').first().click();
+  await button(page,'Layers');
+  await page.getByLabel('Remove Base').waitFor();
+  await button(page,'Apply & save');
+  await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--surface')==='#32202b');
+  await button(page,'Character studio');
+  await button(page,'Packs');
+  await page.locator('.studio-entry').first().waitFor();
+  assert.equal(await page.locator('.studio-entry').count(),1);
+  await button(page,'Look');
+  await button(page,'Lake');
+  await button(page,'Apply & save');
+  await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--surface')==='#10252b');
+  await button(page,'Character studio');
+  await button(page,'Packs');
+  await page.locator('.studio-entry').nth(1).waitFor();
+  assert.equal(await page.locator('.studio-entry').count(),2);
+  await page.locator('.studio-entry button[aria-label^="Remove saved"]').click();
+  await button(page,'Keep');
+  assert.equal(await page.locator('.studio-entry').count(),2);
+  await page.locator('.studio-entry button[aria-label^="Remove saved"]').click();
+  await button(page,'Delete copy');
+  await page.locator('.studio-entry').nth(1).waitFor({state:'detached'});
+  await button(page,'Close studio');
+  await button(page,'Close settings');
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox',{name:'Search actions and tasks'}).fill('stickers');
+  await page.keyboard.press('Enter');
+  await page.locator('.album').waitFor();
   await page.close();
 }
 
@@ -620,6 +656,7 @@ async function sprites(){
 const spriteOnly=process.argv.includes('--sprites');
 try {
   if(spriteOnly) await sprites();
+  else if(process.argv.includes('--studio')) await studioAndClipboard();
   else {await studioAndClipboard(); await testHome(); await scenes();}
 } finally {await browser.close();}
 if(spriteOnly) process.exit(failures.length ? 1 : 0);

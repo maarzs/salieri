@@ -14,6 +14,19 @@ function load(name) {
   return exports;
 }
 
+const {walkSample}=load('stride');
+test('walking follows travel distance across both directions and DPI settings',()=>{
+  const left=walkSample(-145,0,.5,1);
+  assert.equal(left.direction,-1);
+  assert.deepEqual({...left,direction:1},walkSample(145,0,.5,1));
+  assert.deepEqual(left,walkSample(-290,0,.5,2));
+  assert.deepEqual(left,walkSample(-290,0,.5,1,368));
+  assert.deepEqual(left,walkSample(-290,0,.25,1));
+  assert.ok(Math.abs(left.stride)>.5);
+  const quarter=walkSample(-184*.32,0,.25,1);
+  assert.ok(Math.abs(quarter.stride+1)<1e-8);
+  for(const t of [-1,0,1,3,NaN]) assert.deepEqual(walkSample(-145,0,t,1),{direction:-1,stride:0,passing:0});
+});
 const {act,restorePet} = load('pet');
 const {parsePetCommand: parse} = load('petCommands');
 const now = 1750000000000;

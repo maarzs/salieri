@@ -191,6 +191,7 @@ export function makeRig(ctx: Pen, sprite: HTMLImageElement, male: boolean, body:
     ctx.setTransform(ctx.canvas.width / 500, 0, 0, ctx.canvas.height / 500, 0, 0);
     ctx.clearRect(0,0,500,500);
     ctx.save();
+    if(movement.mirror){ctx.translate(500,0);ctx.scale(-1,1);}
     pivot(ctx,250,85,tilt,0,movement.seated ? -7 : 0);
     const hand=body(ctx,male,p,movement,sprite,()=>{
       ctx.save();

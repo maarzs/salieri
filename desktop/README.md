@@ -1,13 +1,19 @@
-# Salieri AI for Windows · 0.7.0
+# Salieri AI for Windows · 0.7.1
 
 If you have a local build, open `release/win-unpacked/Salieri AI.exe` directly. Leave its companion files in place.
 
 ## Start the portable app
 
-1. Extract the entire `Salieri-AI-0.7.0-windows-x64.zip` archive on Windows 10 or 11 x64 with WebView2. Keep the `backend` folder beside `Salieri AI.exe`.
+1. Extract the entire `Salieri-AI-0.7.1-windows-x64.zip` archive on Windows 10 or 11 x64 with WebView2. Keep the `backend` folder beside `Salieri AI.exe`.
 2. Close any earlier Salieri instance. Run `Salieri AI.exe` and wait for Settings.
 3. For an OpenAI-compatible API, enter your provider's base URL, key and model ID. A blank base URL selects the OpenAI API. **Load models** requests the endpoint's model list. You can always type the ID yourself. For Ollama, select the local provider, enter the host and choose an installed model.
 4. **Test** sends a short prompt to the entered endpoint and may be billed by your provider. **Save** applies the form. Close Settings and click the mascot to chat.
+
+## New in 0.7.1
+
+- After “remind me tomorrow at 3 pm to call Sam”, say “actually, 4” to move the reminder to 4 pm on the same day. Say “4 am” or “04:00” to switch to the morning.
+- Try “ingatkan aku besok jam 9 pagi untuk telepon ibu”, “ingetin saya lusa pukul 14.30 buat rapat” or “ingatkan aku dalam 30 menit untuk minum air”.
+- Use **Ctrl+K** to open the studio, room, stickers, diary or companion controls. Walking now follows the direction and distance traveled.
 
 ## Chat and Planner
 
@@ -23,9 +29,9 @@ If you have a local build, open `release/win-unpacked/Salieri AI.exe` directly. 
 
 ## Character studio in 0.7.0
 
-Open **Settings → Character → Character studio**. Pick a palette in **Look**, choose an expression in the preview and adjust the sliders in **Face** and **Motion**. **Details** sets a favorite snack, a bundled voice and an optional reaction sound. **Apply & save** saves the settings form and activates the pack.
+Open **Settings → Character → Character studio** or press **Ctrl+K** and search for **pack**. Pick a palette in **Look**, choose an expression in the preview and adjust the sliders in **Face** and **Motion**. **Details** sets a favorite snack, a bundled voice and an optional reaction sound. **Apply & save** saves the settings form and activates the pack.
 
-- **Export** saves a `.salieri.json` file. Keep a copy before switching avatars, replacing a pack or restoring the built-in art. The desktop stores one active pack in local WebView storage. When you select a custom character card, export includes its greetings, examples and notes. Use **Detach card** for an art-only export.
+- **Export** saves a `.salieri.json` file. Choose **Packs** to preview, restore or remove saved designs. New edits keep a separate local copy. Switching avatars and restoring the built-in art leave saved packs available. Export a pack before moving to another computer. When you select a custom character card, export includes its greetings, examples and notes. Use **Detach card** for an art-only export.
 - **Layers** accepts transparent PNGs up to 2048 × 2048. Start with the full character, then use the same canvas size and alignment for each overlay. Cover the original eyes with skin behind the closed lids. Try **Blink** to check the alignment. The jointed walk and fitted clothes need the built-in sprites.
 - Room backgrounds use PNG. Reaction sounds use WAV up to five seconds and follow the reaction audio settings. The complete file must fit in 12 MiB.
 - Scroll over the desktop character to resize. Hold Shift and click the head, cheek or hand for different reactions. Shift-drag a cheek for a gentle tug.
@@ -211,7 +217,7 @@ From `desktop`, run the following to type-check, build and verify a portable arc
 
 ~~~powershell
 npm run build
-python -m zipfile -e ../release/Salieri-AI-0.7.0-windows-x64.zip src-tauri/target/verify
+python -m zipfile -e ../release/Salieri-AI-0.7.1-windows-x64.zip src-tauri/target/verify
 ../backend/.venv/Scripts/python.exe scripts/smoke_windows.py src-tauri/target/verify
 ~~~
 

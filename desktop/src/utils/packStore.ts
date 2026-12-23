@@ -61,11 +61,57 @@ function transaction<T>(mode:IDBTransactionMode,run:(store:IDBObjectStore)=>IDBR
   });
 }
 
-export async function storePack(pack:Pack){
-  const id=crypto.randomUUID();
+// A saved design is immutable. Changing avatars or restoring defaults only
+// detaches it. The small index keeps artwork out of the list query.
+export type PackEntry = {
+  id:string; name:string; avatar:Pack['avatar']; accent:string; saved:number; card?:string; bytes:number;
+};
+
+function describe(pack:Pack,id:string,raw:string,saved=Date.now()):PackEntry{
+  return {id,name:pack.name,avatar:pack.avatar,accent:pack.skin.accent,
+    card:pack.card?.name,saved,bytes:new Blob([raw]).size};
+}
+const meta=(id:string)=>'index:'+id;
+
+export async function storePack(pack:Pack,sourceId?:string){
   const data=serializePack(pack);
-  await transaction('readwrite',s=>s.add(data,id));
+  if(sourceId && await transaction('readonly',s=>s.get(sourceId))===data) return sourceId;
+  const id=crypto.randomUUID();
+  const row=describe(pack,id,data);
+  await transaction('readwrite',s=>{
+    s.add(data,id);
+    return s.add(row,meta(id));
+  });
   return id;
+}
+
+export async function getPack(id:string){
+  return preparePack(parsePack(await transaction('readonly',s=>s.get(id))));
+}
+
+export async function savedPacks():Promise<PackEntry[]>{
+  const rows:PackEntry[]=await transaction('readonly',s=>s.getAll(IDBKeyRange.bound('index:','index;')));
+  const keys=await transaction('readonly',s=>s.getAllKeys());
+  const known=new Set(rows.map(r=>r.id));
+  // Index designs saved with 0.7.0 without rewriting the originals.
+  for(const key of keys){
+    if(typeof key!=='string' || !/^[0-9a-f-]{36}$/.test(key) || known.has(key)) continue;
+    const raw=await transaction('readonly',s=>s.get(key));
+    let pack:Pack;
+    try { pack=parsePack(raw); } catch { continue; }
+    const row=describe(pack,key,raw,0);
+    await transaction('readwrite',s=>s.put(row,meta(key)));
+    rows.push(row);
+  }
+  return rows.sort((a,b)=>b.saved-a.saved);
+}
+
+export async function forgetPack(id:string,active?:string){
+  if(id===active || !/^[0-9a-f-]{36}$/.test(id)) throw Error('Switch to another pack before deleting this one.');
+  await transaction('readwrite',s=>{
+    s.delete(id);
+    return s.delete(meta(id));
+  });
 }
 
 export function useActivePack(id=''){
@@ -73,12 +119,9 @@ export function useActivePack(id=''){
   useEffect(()=>{
     let alive=true;
     async function load(){
-      const pack=id ? await preparePack(parsePack(await transaction('readonly',s=>s.get(id)))) : undefined;
+      const pack=id ? await getPack(id) : undefined;
       if(!alive) return;
       set({id,pack});
-      // Only discard a previous version after settings confirmed the replacement.
-      if(loaded?.id && loaded.id!==id && loaded.pack)
-        void transaction('readwrite',s=>s.delete(loaded.id)).catch(()=>{});
     }
     void load().catch(()=>{if(alive) set({id,error:'Pack unavailable on this device. Import it again or restore the built-in character.'});});
     return ()=>{alive=false;};

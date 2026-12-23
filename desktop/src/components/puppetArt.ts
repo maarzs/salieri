@@ -126,7 +126,7 @@ function jacket(ctx:Pen,male:boolean,front:boolean) {
   ctx.restore();
 }
 
-export type Movement = { stride?:number; passing?:number; seated?:boolean; writing?:boolean; gesture?:Gesture };
+export type Movement = { mirror?:boolean; stride?:number; passing?:number; seated?:boolean; writing?:boolean; gesture?:Gesture };
 
 export function drawBody(ctx:Pen, male:boolean, pose:Pose, move:Movement, portrait:HTMLImageElement, drawHead:()=>void) {
   const {stride=0,seated=false,passing=0,gesture,writing}=move;

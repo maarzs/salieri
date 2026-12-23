@@ -2,17 +2,20 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { PhysicalPosition } from '@tauri-apps/api/dpi';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { invoke } from '@tauri-apps/api/core';
+import { walkSample, type WalkSample } from '../utils/stride';
 import { destination, type Bounds, type Trip } from '../utils/roam';
 
 export function useRoaming(blocked:boolean, hover:boolean, wander:boolean, perch:boolean, record:(kind:Trip)=>void) {
   const [gait,setGait]=useState<Trip>();
   const [shelf,setShelf]=useState(false);
   const token=useRef(0);
+  const step=useRef<WalkSample>();
   const pressed=useRef(false);
   const guard=useRef({blocked,hover});
   guard.current={blocked,hover};
   const cancel=useCallback(()=>{
     token.current++;
+    step.current=undefined;
     setGait(undefined);
     setShelf(false);
   },[]);
@@ -59,17 +62,21 @@ export function useRoaming(blocked:boolean, hover:boolean, wander:boolean, perch
       const duration=Math.min(4300,1000*distance/90);
       const start=performance.now(), win=getCurrentWindow();
       setShelf(false);
+      step.current=walkSample(dx,dy,0,scale,box.width);
       setGait('walk');
       // Wait for each move to land so a slow window manager never accumulates a queue.
       while (ok()) {
         const progress=duration ? Math.min(1,(performance.now()-start)/duration) : 1;
         const u=(1-Math.cos(Math.PI*progress))/2;
         await win.setPosition(new PhysicalPosition(Math.round(b.x+u*dx),Math.round(b.y+u*dy)));
+        if(!ok()) return;
+        step.current=walkSample(dx,dy,u,scale,box.width);
         if (progress===1) break;
         await new Promise(resolve=>setTimeout(resolve,34));
       }
       if (!ok()) return;
       if (trip==='perch') {
+        step.current=undefined;
         setGait('perch');
         setShelf(!target.window);
         record(trip);
@@ -94,5 +101,5 @@ export function useRoaming(blocked:boolean, hover:boolean, wander:boolean, perch
     const timer=setInterval(()=>travel(perch && (!wander || Math.random()<.5)?'perch':'walk',false),95000);
     return ()=>clearInterval(timer);
   },[blocked,gait,wander,perch,travel]);
-  return {travel,gait,shelf};
+  return {travel,gait,shelf,step};
 }

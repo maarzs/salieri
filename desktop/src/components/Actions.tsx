@@ -7,10 +7,12 @@ type Props = {
   start:(task?:number,minutes?:number)=>void;
   tasks:{id:number;title:string}[];
   timer:(seconds:number,title:string)=>void;
+  openPanel:(page:'Room'|'Diary'|'Life'|'Care'|'Stickers')=>void;
+  studio:()=>void;
   planner:(kind?:'Tasks'|'Notes'|'Reminders')=>void;
 };
 
-export function Actions({clipboard,close,localOnly,toggleLocal,focus,start,tasks,timer,planner}:Props) {
+export function Actions({clipboard,close,localOnly,toggleLocal,focus,start,tasks,timer,planner,openPanel,studio}:Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [query,setQuery] = useState('');
   const [index,setIndex] = useState(0);
@@ -37,6 +39,12 @@ export function Actions({clipboard,close,localOnly,toggleLocal,focus,start,tasks
     {title:'Clipboard tools',hint:'Translate, summarize or read',tags:'explain paste copy',run:()=>finish(clipboard)},
     {title:'Save note',hint:'Shared memory',run:()=>finish(()=>planner('Notes'))},
     {title:'Local Only',hint:localOnly?'On · no model calls':'Off · model enabled',run:()=>setPage('privacy'),tags:'offline privacy'},
+    {title:'Character studio',hint:'Saved packs and expressions',tags:'customize avatar character edit skin import export pack color motion',run:()=>finish(studio)},
+    {title:'Room',hint:'Decorate or work together',tags:'companion pet home desk focus',run:()=>finish(()=>openPanel('Room'))},
+    {title:'Stickers',hint:'View your collection',tags:'companion pet album diary',run:()=>finish(()=>openPanel('Stickers'))},
+    {title:'Diary',hint:'Revisit shared moments',tags:'companion pet journal memories',run:()=>finish(()=>openPanel('Diary'))},
+    {title:'Life',hint:'Walks, activities and sounds',tags:'companion pet idle stroll perch movement',run:()=>finish(()=>openPanel('Life'))},
+    {title:'Care',hint:'Treats, play and outfits',tags:'companion pet care feed play wardrobe',run:()=>finish(()=>openPanel('Care'))},
     ...(!focus ? [
       {title:'Focus session',hint:'Custom duration',run:()=>chooseFocus()},
       ...tasks.map(t=>({title:t.title,hint:'Focus on task',run:()=>chooseFocus(t.id)}))

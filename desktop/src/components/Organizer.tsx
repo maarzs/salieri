@@ -40,10 +40,11 @@ function dayLabel(day: string, today: string) {
   });
 }
 
-export function Organizer({board,send,focus,blocks,stats,onFocus,actions,closeActions,clipboard,localOnly,toggleLocal}: {
+export function Organizer({board,send,focus,blocks,stats,onFocus,actions,closeActions,clipboard,localOnly,toggleLocal,openPanel,studio}: {
   blocks: {end:number;minutes:number}[];
   board?: Board | null; send: Send; focus: Focus|null; stats:{minutes:number;count:number};
   onFocus:(id?:number,minutes?:number)=>void; actions:boolean; closeActions:()=>void;
+  openPanel:(page:'Room'|'Diary'|'Life'|'Care'|'Stickers')=>void; studio:()=>void;
   clipboard:()=>void; localOnly:boolean; toggleLocal:()=>void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -115,7 +116,7 @@ export function Organizer({board,send,focus,blocks,stats,onFocus,actions,closeAc
     dialog.current?.close();
   };
   return <>
-    {actions && <Actions clipboard={clipboard} close={closeActions} localOnly={localOnly} toggleLocal={toggleLocal}
+    {actions && <Actions openPanel={openPanel} studio={studio} clipboard={clipboard} close={closeActions} localOnly={localOnly} toggleLocal={toggleLocal}
       focus={focus} start={start} tasks={board?.tasks.filter(t=>!t.done)??[]}
       timer={(seconds,title)=>request('add_timer',undefined,{seconds,title})}
       planner={kind=>{

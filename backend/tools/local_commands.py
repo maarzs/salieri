@@ -151,8 +151,17 @@ def _focus(store, kind, ids, action="", lookup=False):
 
 def _resolve(text, store, memory, ref):
     """Resolve short replies against the exact ordered ids seen in this chat."""
-    text = re.sub(r"^(?:actually|no|wait|on second thought)[, ]+", "", text, flags=re.I)
+    initial = text
+    text = re.sub(r"^(?:actually|no|wait|on second thought|i meant)[, ]+", "", text, flags=re.I)
     cmd = text.lower().removesuffix(" instead")
+    if ref.kind == "reminder" and len(ref.ids) == 1 and not (ref.action or ref.lookup):
+        # Distinguish an immediate correction from a number selecting a list item.
+        corrected = text != initial or text.lower().endswith(" instead")
+        if (corrected or cmd.startswith("at ")) and re.fullmatch(
+            r"(?:(?:today|tomorrow|day after tomorrow) )?(?:at )?\d{1,2}(?::\d{2}){0,2} ?(?:am|pm)?"
+            r"|today|tomorrow|day after tomorrow|besok|in .+", cmd
+        ):
+            cmd = "make it " + cmd
     other_day = re.fullmatch(r"(?:(?:what|how) about |and |for |kalau )?(today|tomorrow|hari ini|besok)", cmd)
     if ref.lookup and other_day and ref.kind in ("task", "reminder"):
         return dispatch(f"which {ref.kind}s are due {other_day[1]}", store, memory)
@@ -240,10 +249,12 @@ def _resolve(text, store, memory, ref):
             return Result(event.get("error", f"Moved “{title}” to {day}."), event)
         if ref.kind == "reminder":
             seconds = duration(when.removeprefix("in "))
-            deadline = time.time()+seconds if seconds else parse_time(when) or parse_time("at "+when)
-            if when in ("tomorrow", "besok", "today"):
-                day = date.today() + timedelta(days=int(when != "today"))
-                deadline = datetime.combine(day, datetime.fromtimestamp(item["fire_at"]).time()).timestamp()
+            original = datetime.fromtimestamp(item["fire_at"])
+            deadline = (time.time()+seconds if seconds else
+                        parse_time(when, original=original) or parse_time("at "+when, original=original))
+            if when in ("tomorrow", "besok", "today", "day after tomorrow"):
+                day = "tomorrow" if when == "besok" else when
+                deadline = parse_time(f"{day} at {original:%H:%M:%S}")
             if deadline:
                 event = organize(dict(action="edit_reminder", id=ident, title=title, when=deadline), store, memory)
                 _focus(store, ref.kind, [ident])
@@ -257,11 +268,11 @@ def _resolve(text, store, memory, ref):
 
 
 def _schedule_topic(topic, when, store):
-    if when.lower() == "tomorrow":
-        when = "tomorrow at 9am"
+    if when.lower() in ("tomorrow", "day after tomorrow"):
+        when = when.lower() + " at 9am"
     seconds = duration(when[3:]) if when.lower().startswith("in ") else None
     deadline = time.time()+seconds if seconds else parse_time(when)
-    if deadline:
+    if deadline and deadline > time.time():
         return _create(store, topic, deadline, f"I'll remind you {when} to {topic}.")
     return _ask(store, "when:"+topic, "What time? Try “tomorrow at 9am”.")
 
@@ -283,7 +294,7 @@ def _reminder_time(reply):
         return "tomorrow at 9am"
     if duration(reply):
         return "in " + reply
-    if re.match(r"^(in |at |tomorrow|\d)", reply):
+    if re.match(r"^(in |at |today|tomorrow|day after tomorrow|\d)", reply):
         return "at " + reply if reply[0].isdigit() else reply
 
 
@@ -419,7 +430,12 @@ def _planner(text, store, memory):
         subject = re.sub(r"^(?:take a note:?|add (?:a )?task:?|remember that|i need to) ", "", history[0], flags=re.I)
         text = "remind me to " + subject[:350] + reference[1]
         cmd = text.lower()
-    about = re.fullmatch(r"remind me (?:about|to) (.+?)(?: (tomorrow(?: at .+)?|at .+|in .+))?", text, re.I)
+    # A title can contain prepositions ("check in at the hotel"). Match
+    # the actual time suffix before falling back to a prompt for missing time.
+    about = re.fullmatch(
+        r"remind me (?:about|to) (.+?) ((?:(?:today|tomorrow|day after tomorrow) )?"
+        r"at \d{1,2}(?::\d{2}){0,2} ?(?:am|pm)?|day after tomorrow|tomorrow)", text, re.I
+    ) or re.fullmatch(r"remind me (?:about|to) (.+?)(?: (in .+|at .+))?", text, re.I)
     if about:
         topic, when = about.groups()
         if not when:

@@ -135,13 +135,13 @@ def _to_24h(hour: int, ampm: Optional[str]) -> int:
     return hour
 
 
-def parse_time(natural_time: str) -> Optional[float]:
+def parse_time(natural_time: str, *, original: Optional[datetime] = None) -> Optional[float]:
     """Parse natural language time into Unix timestamp.
 
     Supports:
     - 'in N seconds / minutes' / 'in N hours' / 'in N days'
     - 'at HH:MM' or 'at H(am|pm)' (today, or tomorrow if already past)
-    - 'tomorrow at HH:MM'
+    - 'today', 'tomorrow' or 'day after tomorrow' followed by 'at HH:MM'
     - ISO format (YYYY-MM-DDTHH:MM:SS or YYYY-MM-DD HH:MM:SS)
     """
     natural_time = natural_time.strip()
@@ -154,32 +154,35 @@ def parse_time(natural_time: str) -> Optional[float]:
             return None
         return time.time() + seconds
 
-    match = re.match(r'^at\s+(\d{1,2})(?::(\d{2}))?(?::(\d{2}))?\s*(am|pm)?$', natural_time, re.I)
-    if match:
-        hour = _to_24h(int(match.group(1)), match.group(4))
-        minute = int(match.group(2) or 0)
-        second = int(match.group(3) or 0)
-        if not 0 <= hour <= 23 or minute > 59 or second > 59:
-            return None
-        now = datetime.now()
-        fire = now.replace(hour=hour, minute=minute, second=second, microsecond=0)
-        if fire < now:
-            fire = fire + timedelta(days=1)
-        return int(fire.timestamp())
-
-    match = re.match(
-        r'^tomorrow\s+at\s+(\d{1,2})(?::(\d{2}))?(?::(\d{2}))?\s*(am|pm)?$',
+    match = re.fullmatch(
+        r'(?:(today|tomorrow|day after tomorrow)\s+)?at\s+(\d{1,2})(?::(\d{2}))?(?::(\d{2}))?\s*(am|pm)?',
         natural_time, re.I,
     )
     if match:
-        hour = _to_24h(int(match.group(1)), match.group(4))
-        minute = int(match.group(2) or 0)
-        second = int(match.group(3) or 0)
+        day, raw_hour, minutes, seconds, suffix = match.groups()
+        hour = _to_24h(int(raw_hour), suffix)
+        minute, second = int(minutes or 0), int(seconds or 0)
         if not 0 <= hour <= 23 or minute > 59 or second > 59:
             return None
-        fire = datetime.now().replace(hour=hour, minute=minute, second=second, microsecond=0)
-        fire = fire + timedelta(days=1)
-        return int(fire.timestamp())
+        now = datetime.now()
+        anchor = now
+        if day:
+            anchor += timedelta(days={"today": 0, "tomorrow": 1, "day after tomorrow": 2}[day.lower()])
+        elif original is not None:
+            # Clock-only corrections retain the date. "Make it 4" after 3 pm
+            # keeps the afternoon. Explicit 04:00, 4 am and 16:00 win.
+            anchor = original
+            if not suffix and not raw_hour.startswith("0") and original.hour >= 12 and 1 <= hour < 12:
+                hour += 12
+        fire = anchor.replace(hour=hour, minute=minute, second=second, microsecond=0)
+        if fire <= now:
+            if day or original is not None:
+                return None
+            fire += timedelta(days=1)
+        # A nonexistent local wall time during the spring transition must
+        # not silently change by an hour.
+        stamp = int(fire.timestamp())
+        return stamp if datetime.fromtimestamp(stamp) == fire else None
 
     iso_patterns = [
         '%Y-%m-%dT%H:%M:%S',

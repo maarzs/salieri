@@ -4,6 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import maleNeutral from '../assets/mascots/male/portrait.png';
 import femaleNeutral from '../assets/mascots/female/portrait.png';
+import type { WalkSample } from '../utils/stride';
 import { perform, gaitAt } from './puppet';
 import { drawBody, puppetImages } from './puppetArt';
 import { PackContext } from '../utils/packStore';
@@ -34,6 +35,7 @@ interface MascotProps {
   work?: boolean;
   rare?: {kind:RareKind;start:number};
   gait?: 'walk'|'perch';
+  step?:React.RefObject<WalkSample|undefined>;
   onCarry?: () => void;
   onPat?: () => void;
   onWave?: () => void;
@@ -47,7 +49,7 @@ interface MascotProps {
 
 export const Mascot: React.FC<MascotProps> = ({
   character, emotion, isSpeaking, speechLevel, speechShape, status = 'idle',
-  onClick, onPoke, onPetMenu, onPat, onWave, onResize, preview, onCarry, shelf, work, rare, gait, outfit, reaction, size = 'normal', motionMode = 'full',
+  onClick, onPoke, onPetMenu, onPat, onWave, onResize, preview, onCarry, shelf, work, rare, gait, step, outfit, reaction, size = 'normal', motionMode = 'full',
 }) => {
   const activePack=React.useContext(PackContext);
   const pack=activePack?.avatar===character ? activePack : undefined;
@@ -120,8 +122,10 @@ export const Mascot: React.FC<MascotProps> = ({
       const held=!!p.drag;
       const tilt=p.still ? 0 : spring(now,now-speed.current.at<100 ? speed.current.vx : 0,held);
       const seated=gait==='perch'&&!held;
+      const walking=gait==='walk' && !p.still && !held ? step?.current : undefined;
+      const mirror=walking?.direction===1 && !pack?.art.base;
       const {stride,passing}=!p.still && !held && gait
-        ? gaitAt(time,seated)
+        ? walking ?? gaitAt(time,seated)
         : {stride:held&&!p.still ? Math.sin(time*8)*.5 : 0,passing:0};
       const writing=!!work && !held && deskImage.complete && deskImage.naturalWidth>0;
       if (writing) {
@@ -147,6 +151,7 @@ export const Mascot: React.FC<MascotProps> = ({
       if(preview==='Blush') pose.blush=1;
       if(preview==='Talk' || preview==='Wide' || preview==='Round') pose.jaw=.65;
       const body=perform(pose,gesture,stride,passing,seated);
+      if(mirror) body.x=-body.x;
       if(pack){
         body.smile*=pack.expression.smile;
         body.jaw=Math.min(1,body.jaw*pack.expression.mouth);
@@ -154,7 +159,7 @@ export const Mascot: React.FC<MascotProps> = ({
       }
       const hand=pack?.art.base ? drawLayers(ctx!,pack,body,tilt,stride) : draw(body,
         outfit ? () => drawOutfit(ctx!, male, outfit) : undefined,tilt,
-        {stride,passing,seated,writing,gesture});
+        {stride,passing,seated,writing,gesture,mirror});
       if (writing) drawDesk(ctx!,male,time,p.still);
       if (moment) drawActivity(ctx!,male,moment.activity,t,p.still,paintItem,hand);
       if (rare) drawRare(ctx!,rare.kind,age,p.still);
@@ -211,7 +216,7 @@ export const Mascot: React.FC<MascotProps> = ({
       unsub?.then(fn => fn());
       wake.current = () => {};
     };
-  }, [character, size, motionMode, pack, preview]);
+  }, [character, size, motionMode, pack, preview, step]);
 
   const poke = () => {
     const p = input.current;

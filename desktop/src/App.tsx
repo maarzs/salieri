@@ -74,6 +74,7 @@ export const App: React.FC = () => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [status, setStatus] = useState<AppStatus>('connecting');
   const [emotion, setEmotion] = useState<string>('neutral');
+  const [jumpStudio,setJumpStudio]=useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [inputs, setInputs] = useState<string[]>();
@@ -788,6 +789,7 @@ export const App: React.FC = () => {
   };
 
   const handleOpenSettings = () => {
+    setJumpStudio(false);
     session.suspend();
     setPreview(undefined);
     setShowSettings(true);
@@ -816,7 +818,7 @@ export const App: React.FC = () => {
     return withPack(
       <div className="app-container app-container--expanded">
         <TitleBar onSuspend={session.suspend} onBack={() => setShowSettings(false)} />
-        <SettingsPanel packError={loaded?.error}
+        <SettingsPanel jumpStudio={jumpStudio} packError={loaded?.error}
           settings={settings} memory={memory} sendMemory={sendMemory} usage={usage} onTheme={setPreview}
           inputs={inputs} send={send} connection={isConnected ? 'Local backend connected · '+serverVersion+
             (lastPong ? ' · Last heartbeat '+new Date(lastPong).toLocaleTimeString() : '') : 'Reconnecting to local backend'}
@@ -895,7 +897,8 @@ export const App: React.FC = () => {
         />
         <InputArea name={displayName} key={chatId} tools={<>
         {sleep && <button className="settings-link" onClick={()=>handleSendMessage('wake up')}>Wake</button>}
-        <Organizer blocks={log.blocks} board={board} send={send} stats={stats} focus={focus}
+        <Organizer openPanel={page=>{openCompanion();setInitialPage(page);}}
+          studio={()=>{handleOpenSettings();setJumpStudio(true);}} blocks={log.blocks} board={board} send={send} stats={stats} focus={focus}
           actions={actions} clipboard={()=>void openClipboard()} closeActions={()=>setActions(false)}
           localOnly={!!settings?.local_only} toggleLocal={()=>handleSaveSettings({local_only:!settings?.local_only})}
           onFocus={(taskId,minutes=25)=>setFocus({...beginFocus(minutes,Date.now()),taskId})}/>
@@ -929,7 +932,7 @@ export const App: React.FC = () => {
         onRead={toggleExpand}
       />
       <Mascot
-        gait={roaming.gait} shelf={roaming.shelf} work={concentrating && companion.home.work}
+        gait={roaming.gait} step={roaming.step} shelf={roaming.shelf} work={concentrating && companion.home.work}
         onResize={step=>{if(!expandedWindow && isConnected && !inputDisabled && !isSpeaking) setWheelSize(v=>Math.min(300,Math.max(120,(v??scale)+step)));}}
         onCarry={()=>companion.record('carry')}
         character={selectedCharacter}
