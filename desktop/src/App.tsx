@@ -20,7 +20,7 @@ import { InputArea } from './components/InputArea';
 import { VoiceCall } from './components/VoiceCall';
 import { Timers, type Timer } from './components/Timers';
 import { FocusControl } from './components/FocusControl';
-import { advance, beginFocus, clock as focusClock, toggleFocus, remaining, restore, storageKey, todayStats, type Focus } from './utils/focus';
+import { advance, beginFocus, startPlan, clock as focusClock, toggleFocus, remaining, restore, storageKey, todayStats, type Focus } from './utils/focus';
 import { TitleBar } from './components/TitleBar';
 import { SettingsPanel } from './components/SettingsPanel';
 import { useBackend } from './hooks/useBackend';
@@ -45,6 +45,7 @@ export const App: React.FC = () => {
     clearTimeout(req.timer);
     if(error) req.reject(new Error(error)); else req.resolve(text);
   },[]);
+  const planMessage=useRef<import('./components/PlanMessage').Capture>(null);
   const [actions,setActions] = useState(false);
   const [board, setBoard] = useState<Board>();
   const [clock, setClock] = useState(Date.now);
@@ -247,9 +248,11 @@ export const App: React.FC = () => {
       setLog(prev=>advance(prev,time));
       setClock(time);
       if (quiet || desktop.quiet || isVoiceCall || Date.now()-focus.end>30000) return;
-      const line = done ? 'Break’s over. Ready for another round?' :
+      const line = done ? (focus.plan && focus.round ? focus.round<focus.plan.rounds
+        ? 'Ready for round '+(focus.round+1)+'? Tap play when you are.'
+        : 'All rounds finished. Nicely done!' : 'Break’s over. Ready for another round?') :
         linkedTask && !linkedTask.done ? 'Time for a break. Finished “'+linkedTask.title.slice(0,65)+'”? Check it off in Planner.' :
-        'Good work. Take five minutes to stretch.';
+        'Good work. Take a '+(focus.plan?.rest??5)+'-minute break.';
       setEmotion('happy');
       setPokeLine(line);
       if (!isExpanded && !showSettings && !isSpeaking) showBubble(line);
@@ -755,7 +758,8 @@ export const App: React.FC = () => {
       const change=command.kind==='pause' && !focus.paused || command.kind==='resume' && !!focus.paused;
       const next=change ? toggleFocus(focus,time) : focus;
       if (change) setFocus(next);
-      const status=phase+(next.paused?' paused':'')+' · '+focusClock(remaining(next,time))+' left.';
+      const progress=next.plan && next.plan.rounds>1 ? ' · '+next.round+'/'+next.plan.rounds : '';
+      const status=next.waiting ? 'Round '+next.round+' is ready. Say “resume focus” to begin.' : phase+progress+(next.paused?' paused':'')+' · '+focusClock(remaining(next,time))+' left.';
       return reply(command.kind==='start' ? status+' Stop it first to start a new session.' : status);
     }
     const action = !image && !choice && parsePetCommand(text);
@@ -942,7 +946,7 @@ export const App: React.FC = () => {
             toolRequest.current={id,resolve,reject,timer:window.setTimeout(()=>cancelClipboard('Request timed out.'),50000)};
             if(!send({type:'clipboard_tool',id,action,content,language})) endTool('Reconnect to the local service.');
           })}/>}
-        <ChatArea onClearHistory={handleClearHistory} drafts={drafts} card={card} board={board} onChoice={(text,token)=>handleSendMessage(text,undefined,token)}
+        <ChatArea onPlan={(kind,title)=>planMessage.current?.(kind,title)} onClearHistory={handleClearHistory} drafts={drafts} card={card} board={board} onChoice={(text,token)=>handleSendMessage(text,undefined,token)}
           localOnly={!!settings?.local_only} onActions={()=>setActions(true)} send={chatSend} onSend={handleSendMessage} onStop={stopReply} disabled={inputDisabled} speaking={isSpeaking}
           character={selectedCharacter} onStart={text=>setDraft(prev=>prev ? prev+'\n'+text : text)}
           onKeep={text=>{pendingNote.current=true;sendMemory('save_memory',undefined,text);}}
@@ -956,11 +960,11 @@ export const App: React.FC = () => {
         />
         <InputArea name={displayName} key={chatId} tools={<>
         {sleep && <button className="settings-link" onClick={()=>handleSendMessage('wake up')}>Wake</button>}
-        <Organizer openPanel={page=>{openCompanion();setInitialPage(page);}}
+        <Organizer captureRef={planMessage} openPanel={page=>{openCompanion();setInitialPage(page);}}
           studio={()=>{handleOpenSettings();setJumpStudio(true);}} blocks={log.blocks} board={board} send={send} stats={stats} focus={focus}
           actions={actions} clipboard={()=>void openClipboard()} closeActions={()=>setActions(false)}
           localOnly={!!settings?.local_only} toggleLocal={()=>handleSaveSettings({local_only:!settings?.local_only})}
-          onFocus={(taskId,minutes=25)=>setFocus({...beginFocus(minutes,Date.now()),taskId})}/>
+          onFocus={(taskId,minutes=25,plan)=>setFocus(plan?startPlan(plan,Date.now(),taskId):{...beginFocus(minutes,Date.now()),taskId})}/>
         <FocusControl value={focus} change={setFocus} />
         </>}
           imageTarget={settings && !settings.local_only ? settings.profile_name + ' · ' + settings.model : undefined}

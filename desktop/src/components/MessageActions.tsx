@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Icon } from './Icon';
+import {PlanMessage,type Capture} from './PlanMessage';
 import { Message } from '../types';
 
 export type Resend = (text: string, image?: string) => void;
@@ -10,13 +11,14 @@ type Props = {
   disabled: boolean;
   onSend: Resend;
   onRead: () => void;
+  onPlan: Capture;
 };
 
 const compact = new Intl.DateTimeFormat(undefined, {hour:'numeric', minute:'2-digit'});
 const stamp = new Intl.DateTimeFormat(undefined, {dateStyle:'medium', timeStyle:'short'});
 const imagePrefix = '▧ Image shared\n';
 
-export const MessageActions = ({message, prompt, disabled, onSend, onRead}: Props) => {
+export const MessageActions = ({message, prompt, disabled, onSend, onRead, onPlan}: Props) => {
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState('');
   const [text, setText] = useState('');
@@ -55,6 +57,10 @@ export const MessageActions = ({message, prompt, disabled, onSend, onRead}: Prop
         catch { setCopied('Select text and press Ctrl+C'); }
       }}>{copied || 'Copy'}</button>
       <button type="button" disabled={disabled} onClick={onRead}>Read aloud</button>
+      {!disabled && <PlanMessage text={message.content} onPick={(kind,title)=>{
+        setExpanded(false);
+        onPlan(kind,title);
+      }}/>}
       {isUser && <button type="button" disabled={disabled} onClick={resend}>Edit &amp; resend</button>}
       {!isUser && message.source === 'ai' && canRepeat &&
         <button type="button" disabled={disabled} onClick={resend}

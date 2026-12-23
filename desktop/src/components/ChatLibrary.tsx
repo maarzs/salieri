@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
+import {readPins,togglePin,pinnedFirst} from '../utils/chatPins';
 import { Icon } from './Icon';
 import './chatLibrary.css';
 
+const pinKey='salieri.pinnedChats.v1';
 type Thread = { id: number; title: string; count: number };
 type Hit = { id: number; thread: number; role: string; text: string; time: string };
 type Result = {
@@ -25,6 +27,16 @@ export function ChatLibrary({onClearHistory, drafts, onActions,send, disabled, s
   const modal = useRef<HTMLDialogElement>(null);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [active, setActive] = useState<number>();
+  const [pins,setPins]=useState(()=>{
+    try{return readPins(localStorage.getItem(pinKey));}catch{return [];}
+  });
+  function pin(id:number){
+    const next=togglePin(pins.filter(p=>threads.some(t=>t.id===p)),id);
+    if(!next){setNotice('Unpin a chat first. You can pin up to ten.');return;}
+    setPins(next);
+    try{localStorage.setItem(pinKey,JSON.stringify(next));setNotice('');}
+    catch{setNotice('Could not save pinned chats to this device.');}
+  }
   const [hits, setHits] = useState<Hit[]>([]);
   const [query, setQuery] = useState('');
   const [more, setMore] = useState(false);
@@ -123,12 +135,19 @@ export function ChatLibrary({onClearHistory, drafts, onActions,send, disabled, s
         <button className="settings-btn" disabled={locked || !query.trim()}>Search</button>
       </form>
       <div className="chat-results">
-        {!query.trim() && threads.map(thread =>
-          <button key={thread.id} disabled={locked} aria-current={thread.id === active}
+        {!query.trim() && pinnedFirst(threads,pins).map(thread =>
+          <div key={thread.id} className="chat-thread">
+          <button disabled={locked} aria-current={thread.id === active}
             onClick={() => thread.id === active ? modal.current?.close() : request('switch',{thread:thread.id})}>
             <strong>{drafts.get(thread.id)?.trim() && <em>Draft · </em>}{thread.title}</strong>
             <span>{thread.id === active ? 'Current · ' : ''}{thread.count} {thread.count === 1 ? 'exchange' : 'exchanges'}</span>
-          </button>)}
+          </button>
+          <button className="pin-chat" disabled={locked} onClick={()=>pin(thread.id)}
+            aria-label={(pins.includes(thread.id)?'Unpin ':'Pin ')+thread.title}
+            aria-pressed={pins.includes(thread.id)}>
+            {pins.includes(thread.id)?'Unpin':'Pin'}
+          </button>
+          </div>)}
         {hits.map(hit => <button key={hit.id} disabled={locked} title="Open this chat"
           onClick={() => request('switch',{thread:hit.thread, match:(hit.role === 'You' ? 'h-u-' : 'h-s-') + hit.id})}>
           <strong>{threads.find(t=>t.id === hit.thread)?.title}</strong>

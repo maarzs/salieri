@@ -6,6 +6,7 @@ import { Actions } from './Actions';
 import type {Focus} from '../utils/focus';
 import './organizer.css';
 
+type Plan = import('../utils/focusPlan').FocusPlan;
 type Tab = 'Week' | 'Today' | 'Tasks' | 'Reminders' | 'Notes';
 type Draft = { kind: Exclude<Tab, 'Today'|'Week'>; id?: number; title: string; day?: string };
 type Send = (packet: Record<string, unknown>) => void;
@@ -40,10 +41,11 @@ function dayLabel(day: string, today: string) {
   });
 }
 
-export function Organizer({board,send,focus,blocks,stats,onFocus,actions,closeActions,clipboard,localOnly,toggleLocal,openPanel,studio}: {
+export function Organizer({captureRef,board,send,focus,blocks,stats,onFocus,actions,closeActions,clipboard,localOnly,toggleLocal,openPanel,studio}: {
   blocks: {end:number;minutes:number}[];
   board?: Board | null; send: Send; focus: Focus|null; stats:{minutes:number;count:number};
-  onFocus:(id?:number,minutes?:number)=>void; actions:boolean; closeActions:()=>void;
+  captureRef:React.Ref<import('./PlanMessage').Capture>;
+  onFocus:(id?:number,minutes?:number,plan?:Plan)=>void; actions:boolean; closeActions:()=>void;
   openPanel:(page:'Room'|'Diary'|'Life'|'Care'|'Stickers')=>void; studio:()=>void;
   clipboard:()=>void; localOnly:boolean; toggleLocal:()=>void;
 }) {
@@ -96,6 +98,13 @@ export function Organizer({board,send,focus,blocks,stats,onFocus,actions,closeAc
   const filtering = !!query.trim() || scope!=='All';
   const addKind = tab==='Today' ? 'Tasks' : tab;
   const edit = (value: Draft) => { setDraft(value); setRemove(false); };
+  React.useImperativeHandle(captureRef,()=> (kind,title)=>{
+    resetSearch();
+    setTab(kind);
+    edit({kind,title,day:kind==='Tasks'?today:kind==='Reminders'?local(new Date(Date.now()+900000)):undefined});
+    if(!board) request();
+    dialog.current?.showModal();
+  });
   const save = (e: React.FormEvent) => {
     e.preventDefault();
     if (!draft) return;
@@ -110,13 +119,19 @@ export function Organizer({board,send,focus,blocks,stats,onFocus,actions,closeAc
   const done = due.filter(t=>t.done && t.day===today).length;
   const open = due.filter(t=>!t.done);
   const linked = board?.tasks.find(t=>t.id===focus?.taskId);
-  const start = (id?:number, minutes?:number) => {
+  const start = (id?:number, minutes?:number,plan?:Plan) => {
     if (focus) return;
-    onFocus(id,minutes);
+    onFocus(id,minutes,plan);
     dialog.current?.close();
   };
   return <>
     {actions && <Actions openPanel={openPanel} studio={studio} clipboard={clipboard} close={closeActions} localOnly={localOnly} toggleLocal={toggleLocal}
+      board={board} openItem={item=>{
+        resetSearch();
+        setTab(item.kind);
+        edit(item);
+        dialog.current?.showModal();
+      }}
       focus={focus} start={start} tasks={board?.tasks.filter(t=>!t.done)??[]}
       timer={(seconds,title)=>request('add_timer',undefined,{seconds,title})}
       planner={kind=>{
@@ -160,8 +175,9 @@ export function Organizer({board,send,focus,blocks,stats,onFocus,actions,closeAc
         {!board ? <p>Loading planner…</p> : <>
           {board.error && <p role="alert">{board.error}</p>}
           {draft ? <form onSubmit={save}>
+            {draft.title.length>500 && <small role="alert">Shorten this by {draft.title.length-500} characters to save it. The chat will stay unchanged.</small>}
             <strong>{draft.id ? 'Edit' : 'New'} {draft.kind.slice(0,-1).toLowerCase()}</strong>
-            <textarea rows={draft.kind==='Notes'?5:2} autoFocus required maxLength={500} aria-label="Text"
+            <textarea rows={draft.kind==='Notes'?5:2} autoFocus required maxLength={draft.title.length>500?undefined:500} aria-label="Text"
               placeholder={draft.kind==='Tasks'?'What needs doing?':draft.kind==='Notes'?'Write a note…':'Remind me to…'}
               value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/>
             {draft.kind!=='Notes' && <input required type={draft.kind==='Tasks'?'date':'datetime-local'} aria-label="Due"
@@ -169,7 +185,7 @@ export function Organizer({board,send,focus,blocks,stats,onFocus,actions,closeAc
             <footer>
               {draft.id && <button type="button" className="danger" onClick={()=>setRemove(!remove)}>{remove?'Keep':'Delete'}</button>}
               <button type="button" onClick={()=>setDraft(undefined)}>Cancel</button>
-              <button type="submit" aria-pressed="true" formNoValidate={remove} disabled={saving || (!remove && !draft.title.trim())}>
+              <button type="submit" aria-pressed="true" formNoValidate={remove} disabled={saving || (!remove && (!draft.title.trim() || draft.title.length>500))}>
                 {remove?'Confirm delete':'Save'}</button>
             </footer>
           </form> : <>

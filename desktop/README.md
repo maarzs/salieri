@@ -11,6 +11,13 @@ If you have a local build, open `release/win-unpacked/Salieri AI.exe` directly. 
 
 ## New in 0.7.1
 
+- Open **••• → Plan** on a message to draft a task, note or reminder. You can edit the text and date before saving. The chat and your composer draft stay in place. Use **Ctrl+K** and type a few words to find saved items again.
+- Open **Chats** and choose **Pin** to keep up to ten conversations at the top. Only their IDs are saved in local browser storage.
+- Search **Ctrl+K** for **pomodoro**. Pick Sprint, Classic or Deep, or set your own focus time, break and number of rounds. A break starts when the work timer finishes. Press play to begin the next round. The time estimate includes the final break. **Planner → Week** shows your best focus day, average session and comparison with the previous seven days.
+- Open **Companion → Care → Wardrobe** and choose **Save outfit**. Name up to three combinations, tap a name to wear it again or choose **Update** to replace it with your current outfit. Care now uses the favorite snack from your active character pack.
+- In **Clipboard tools**, **Links** keeps unique HTTP and HTTPS links, and **Emails** keeps unique addresses. Both work on the preview, without visiting links or replacing your clipboard. Use **Undo** or **Copy text** after reviewing the result.
+- Indonesian timers understand “pasang timer satu setengah jam”, “timer seperempat jam” and “timer dua puluh lima menit”.
+
 - Type “focus for 12 minutes”, “study with me for half an hour” or “mulai fokus 20 menit”. Try “pause focus”, “resume focus”, “how much focus time is left?” or “stop focus”. These controls work locally in the composer. They leave ordinary timers alone.
 - In **Companion → Room**, pick Rain, Shore or Fire to preview a soundscape and use it during focus. Choose Off to clear it. Soundscapes start off, are synthesized locally and follow the sound effects volume. They pause during breaks, calls, speech and quiet hours.
 
@@ -30,7 +37,7 @@ If you have a local build, open `release/win-unpacked/Salieri AI.exe` directly. 
 - When Salieri proposes a task, say “actually, tomorrow” or “call it Bring extra chairs.” Check the revised draft before choosing **Add it**. Say “never mind” to drop it. Suggestions expire after a few minutes.
 - When a reminder fires, **Snooze 10 min** or **Dismiss** it in chat. After a restart, the newest outstanding alert appears above the conversation. Salieri keeps up to five alerts from the last 24 hours. A recurring reminder that missed several dates fires once on return and resumes its normal schedule.
 
-## Character studio in 0.7.0
+## Character studio
 
 Open **Settings → Character → Character studio** or press **Ctrl+K** and search for **pack**. Pick a palette in **Look**, choose an expression in the preview and adjust the sliders in **Face** and **Motion**. **Details** sets a favorite snack, a bundled voice and an optional reaction sound. **Apply & save** saves the settings form and activates the pack.
 
@@ -182,7 +189,7 @@ In **Settings → Voice**, select a microphone, test its signal, set spoken lang
 
 ## Daily chat test
 
-With an up-to-date Windows build in `release/win-unpacked`, run `npm.cmd run vite:build` and `npm.cmd run test:daily` from `desktop`. The test opens the production interface in headless Edge on localhost port 5174. It starts the packaged backend with a temporary Local Only profile and uses the real clock and database. It checks the visible answers, follows a timer through pause, resume, cancellation and a separate expiry, then reloads the chat and checks the history, reminder and saved note. It needs no API key. Set `$env:SALIERI_VOICE_TEST="1"` to also play both offline previews. The test replaces native window controls and uses no chat provider.
+With an up-to-date Windows build in `release/win-unpacked`, run `npm.cmd run vite:build` and `npm.cmd run test:daily` from `desktop`. The test opens the production interface in headless Edge on localhost port 5174. It starts the packaged backend with a temporary Local Only profile and uses the real clock and database. It checks the visible answers, follows a timer through pause, resume, cancellation and a separate expiry, then reloads the chat and checks the history, reminder and saved note. It needs no API key. Set `$env:SALIERI_VOICE_TEST="1"` to also play both offline previews and verify narration cancellation. Set `$env:SALIERI_ROUND_TEST="1"` to run a one-minute work block and one-minute break, reload the interface and resume the second round. The test replaces native window controls and uses no chat provider.
 
 ## Data and keys
 

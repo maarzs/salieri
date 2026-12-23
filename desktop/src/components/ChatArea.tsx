@@ -11,6 +11,7 @@ import { MessageActions, type Resend } from './MessageActions';
 
 interface ChatAreaProps extends LibraryProps {
   onSend: Resend;
+  onPlan: import('./PlanMessage').Capture;
   board?: Board;
   onChoice: (text:string, token:string) => void;
   card?:Card;
@@ -29,7 +30,7 @@ interface ChatAreaProps extends LibraryProps {
 }
 
 export const ChatArea: React.FC<ChatAreaProps> = ({
-  onClearHistory, drafts, card, character, board, onChoice, onStart, onKeep, connected, onSend, send, onActions, localOnly, disabled, onStop, speaking,
+  onClearHistory, drafts, card, character, board, onChoice, onStart, onKeep, connected, onSend, onPlan, send, onActions, localOnly, disabled, onStop, speaking,
   messages,
   messagesEndRef, scrollHeight, chatId,
   isThinking,
@@ -159,7 +160,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           <div key={msg.id} id={msg.id} className={'message message--' + msg.role}>
             {msg.role === 'salieri' ? <ReplyText text={msg.content} local={msg.source === "local"} /> :
               msg.role === 'user' ? <div className="bubble-text">{msg.content}</div> : msg.content}
-            <MessageActions message={msg}
+            <MessageActions message={msg} onPlan={onPlan}
               prompt={msg.role === 'system' && msg.failed
                 ? messages.slice(0,index).reverse().find(item => item.role === 'user')
                 : messages[index-1]?.role === 'user' ? messages[index-1] : undefined}

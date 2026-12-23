@@ -1,0 +1,10 @@
+.focus-fields{display:grid;gap:10px}
+.focus-fields [role=group]{display:flex;gap:6px}
+.planner .focus-fields button{display:grid;flex:1;padding:8px 3px;gap:3px;background:var(--lift);border-radius:10px;color:var(--ink)}
+.planner .focus-fields button[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--mint);color:var(--mint)}
+.focus-fields b{text-transform:capitalize}
+.actions .focus-fields label{grid-template-columns:54px 1fr 50px;align-items:center}
+.actions .focus-fields input[type=range]{padding:0;accent-color:var(--mint);min-width:0;width:100%;height:24px}
+.focus-fields output{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink)}
+.focus-fields small{line-height:1.45}
+.active-timer .focus-round{display:block;font-size:10px;line-height:1.15;color:var(--mint)}

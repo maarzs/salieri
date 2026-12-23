@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 
+import {weekRecap} from '../utils/weekRecap';
 import { weekDays, parseLocalISODate, type FocusBlock, type Routine } from '../utils/week';
 import './focusWeek.css';
 
@@ -31,10 +32,9 @@ export function FocusWeek({ blocks, today, routines }: FocusWeekProps) {
     () => Math.max(1, ...days.map((d) => d.minutes)),
     [days],
   );
-  const totalMinutes = useMemo(
-    () => days.reduce((sum, d) => sum + d.minutes, 0),
-    [days],
-  );
+  const recap = useMemo(()=>weekRecap(blocks,todayDate ?? new Date()),[blocks,todayDate]);
+  const totalMinutes=recap.total;
+  const delta=totalMinutes-recap.previous;
 
   const hasAnyFocus = totalMinutes > 0;
   const hasAnyRoutines = routines.length > 0;
@@ -44,8 +44,10 @@ export function FocusWeek({ blocks, today, routines }: FocusWeekProps) {
       <header className="fw-head">
         <h3 id="focus-week-heading">Last 7 days</h3>
         <p className="fw-sub">
-          {formatMinutes(totalMinutes)} focused · Minutes and routines by day
-          {todayDate ? "" : " (using device date)"}.
+          {formatMinutes(totalMinutes)} focused
+          {recap.best && <> · {formatMinutes(recap.average)} per session on average
+            <br/>Best day · {recap.best.toLocaleDateString(undefined,{weekday:'short'})} ({formatMinutes(recap.bestMinutes)})</>}
+          {recap.previous>0 && <>{delta===0?' · Same as last week':' · '+formatMinutes(Math.abs(delta))+(delta>0?' more':' less')+' than last week'}</>}
         </p>
       </header>
 

@@ -210,6 +210,10 @@ try {
   await button('Chats').click();
   const original = page.locator('.chat-results button').filter({hasText:'what time is it now'});
   await original.waitFor({timeout:5000});
+  const pin=original.locator('..').getByRole('button',{name:/^Pin /});
+  await pin.click();
+  await original.locator('..').getByRole('button',{name:/^Unpin /}).waitFor();
+  assert.match(await page.locator('.chat-thread').first().innerText(),/what time is it now/);
   await snapshot('chats');
   await original.click();
   await replies.first().waitFor({timeout:5000});
@@ -270,6 +274,32 @@ try {
   }
   console.log('PASS All seven local WebP sheets decoded, with visible art and expected transparency.');
   const priorRequests=chatRequests;
+  await button('Chats').click();
+  await page.locator('.chat-thread').first().getByRole('button',{name:/^Unpin /}).waitFor();
+  await button('Close chats').click();
+  const priorDraft=await box.inputValue();
+  const source=page.locator('.message--user').last();
+  const text=await source.locator('.bubble-text').innerText();
+  await source.getByRole('button',{name:'Message actions'}).click();
+  await button('Plan').click();
+  await button('Plan Notes').click();
+  const field=page.locator('.agenda textarea[aria-label=Text]');
+  assert.equal(await field.inputValue(),text.trim());
+  await field.fill('Lantern sketch for Thursday');
+  await page.locator('.agenda').getByRole('button',{name:'Save',exact:true}).click();
+  await page.locator('.agenda article').filter({hasText:'Lantern sketch'}).waitFor();
+  await button('Close planner').click();
+  await page.keyboard.press('Control+k');
+  const finder=page.getByRole('combobox',{name:'Search actions and tasks'});
+  await finder.fill('thursday lantern');
+  await page.locator('.actions [role=option]').filter({hasText:'Lantern sketch'}).waitFor();
+  await finder.press('Enter');
+  assert.equal(await field.inputValue(),'Lantern sketch for Thursday');
+  await page.locator('.agenda').getByRole('button',{name:'Cancel'}).click();
+  await button('Close planner').click();
+  assert.equal(await box.inputValue(),priorDraft);
+  console.log('PASS Pinned chat, editable message to note and keyboard planner search.');
+
   await page.evaluate(()=>{
     window.petVoices=0;
     const start=AudioBufferSourceNode.prototype.start;
@@ -297,6 +327,14 @@ try {
   assert(await button('Summarize').isDisabled());
   assert(await button('Explain').isDisabled());
   assert(await button('Read aloud').isEnabled());
+  const clipboardInput=page.locator('#clipboard-tools-input');
+  await clipboardInput.fill('Meet (https://example.org/page). Ask lee@example.org or Lee@example.org');
+  await button('Links').click();
+  assert.equal(await clipboardInput.inputValue(),'https://example.org/page');
+  await button('Undo').click();
+  await button('Emails').click();
+  assert.equal(await clipboardInput.inputValue(),'lee@example.org');
+  await button('Undo').click();
   await page.locator('#clipboard-tools-input').fill('She held the lantern.\nThe path wound uphill.');
   await button('Join lines').click();
   assert.equal(await page.locator('#clipboard-tools-input').inputValue(),'She held the lantern. The path wound uphill.');
@@ -374,6 +412,35 @@ try {
   await checkFocus(0,false);
   await command('mulai fokus 12 menit');
   await checkFocus(12,false);
+  if(process.env.SALIERI_ROUND_TEST==='1'){
+    await button('Expand chat').press('Enter');
+    await command('stop focus');
+    await checkFocus(0,false);
+    await page.keyboard.press('Control+k');
+    await finder.fill('pomodoro');
+    await finder.press('Enter');
+    await page.locator('.focus-fields button').filter({hasText:'sprint'}).click();
+    await page.getByLabel('Focus minutes').fill('1');
+    await page.getByLabel('Break minutes').press('Home');
+    await button('Start focus').click();
+    await checkFocus(1,false);
+    const readLog=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('salieri.focus.v1')));
+    const startLog=await readLog();
+    assert.deepEqual(startLog.active.plan,{work:1,rest:1,rounds:2});
+    console.log('Running one real minute of focus and a one-minute break.');
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('salieri.focus.v1')).active?.phase==='break',null,{timeout:75000});
+    assert.equal((await readLog()).blocks.length,startLog.blocks.length+1);
+    await button('Start round 2').waitFor({timeout:75000});
+    await checkFocus(1,true);
+    await open();
+    await checkFocus(1,true);
+    await button('Start round 2').click();
+    await checkFocus(1,false);
+    assert.equal((await readLog()).blocks.length,startLog.blocks.length+1);
+    await button('End timer').click();
+    await checkFocus(0,false);
+    console.log('PASS Timed break, second round restart, resume and end. One completed block.');
+  }
   assert.equal(chatRequests,priorRequests);
   console.log('PASS Room, WAV playback, collectible, focus desk and local session controls. Zero chat requests.');
   assert(!log.includes('HTTP Request: POST'));

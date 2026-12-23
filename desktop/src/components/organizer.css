@@ -52,10 +52,12 @@
 @media (max-width:390px) { .action-key kbd { display:none; } }
 .local-banner { font-size:12px; padding:8px 14px; background:var(--lift); color:var(--mint); }
 .planner.actions { width:min(92%,420px); height:auto; max-height:88%; }
+.planner.actions:has(form) {height:fit-content;overflow-y:auto}
+.planner.actions:has(form) form{flex:none}
 .actions[open] { display:flex; flex-direction:column; gap:12px; }
 .actions [role=listbox] { min-height:0; overflow-y:auto; }
 .actions [role=option] { width:100%; justify-content:space-between; padding:10px; gap:12px; color:var(--ink); font-size:14px; }
-.actions [role=option] span { overflow:hidden; text-overflow:ellipsis; }
+.actions [role=option] span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .actions [role=option] small { flex:none; }
 .actions [role=option][aria-selected=true] { background:var(--lift); color:var(--mint); box-shadow:inset 3px 0 var(--mint); }
 .actions label { display:grid; gap:5px; color:var(--muted); font-size:13px; min-width:0; }

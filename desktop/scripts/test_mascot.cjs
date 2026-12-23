@@ -11,7 +11,10 @@ function load(name) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   const exports = {};
-  vm.runInNewContext(outputText, { exports }, { filename: file });
+  vm.runInNewContext(outputText, { exports,require: id=>{
+    assert.equal(id,'./focusPlan');
+    return load('../utils/focusPlan');
+  } }, { filename: file });
   return exports;
 }
 
@@ -318,4 +321,32 @@ test('shoes stay separated through a full gait and return to the starting pose',
 test('a planned gesture suppresses the independent idle stretch',()=>{
   const sample=motion(false,()=>.3);
   for(const time of [0,7.1,8.4]) assert.equal(sample(time,{...idle,engaged:true}).reach,0);
+});
+
+test('multi-round plans never count unattended rounds, even after restart',()=>{
+  const {startPlan,advance,restore,toggleFocus}=load('../utils/focus');
+  const min=60000;
+  const first=startPlan({work:15,rest:3,rounds:2},0,45);
+  const log={active:first,blocks:[]};
+  const rest=advance(log,15*min);
+  assert.equal(rest.active.phase,'break');
+  assert.equal(rest.active.end,18*min);
+  const waited=advance(rest,18*min);
+  assert.equal(waited.active.round,2);
+  assert.equal(waited.active.waiting,true);
+  assert.equal(waited.active.paused,15*min);
+  assert.equal(waited.active.taskId,45);
+  for(const snapshot of [log,rest,waited]){
+    const wake=restore(JSON.stringify(snapshot),500*min);
+    assert.equal(wake.blocks.length,1);
+    assert.equal(wake.active.paused,15*min);
+    const resumed=toggleFocus(wake.active,501*min);
+    assert.equal(resumed.end,516*min);
+    const done=advance({...wake,active:resumed},530*min);
+    assert.equal(done.blocks.length,2);
+    assert.equal(done.active,null);
+  }
+  const corrupt=restore(JSON.stringify({...log,active:{...first,round:999}}),60*min);
+  assert.equal(corrupt.active,null);
+  assert.equal(corrupt.blocks.length,1);
 });

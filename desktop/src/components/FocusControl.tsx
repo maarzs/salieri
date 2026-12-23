@@ -27,9 +27,11 @@ export function FocusControl({ value, change }: {
   </div>;
   const left = remaining(value,now);
   return <div className="focus-choice active-timer">
-    <time>{value.phase === 'break' ? 'Break ' : ''}{clock(left)}</time>
+    <time>{value.plan && value.plan.rounds>1 && <small className="focus-round">
+      {value.waiting?'Ready':value.phase==='break'?'Break':'Round'} {value.round}/{value.plan.rounds}
+    </small>}{value.phase==='break' && (value.plan?.rounds??1)===1?'Break ':''}{clock(left)}</time>
     <button onClick={()=>{ const time = Date.now(); setNow(time); change(toggleFocus(value,time)); }}
-      aria-label={value.paused?'Resume':'Pause'} title={value.paused?'Resume':'Pause'}>
+      aria-label={value.waiting?'Start round '+value.round:value.paused?'Resume':'Pause'} title={value.paused?'Resume':'Pause'}>
       <Icon name={value.paused?'play':'pause'} size={15}/></button>
     <button onClick={()=>change(null)} aria-label="End timer" title="End timer"><Icon name="close" size={14}/></button>
     <progress value={value.duration-left} max={value.duration} />

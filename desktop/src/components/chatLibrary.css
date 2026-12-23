@@ -18,6 +18,10 @@
   width: 100%; padding: 9px 10px; margin-bottom: 2px; overflow-wrap: anywhere;
 }
 .chat-results button[aria-current=true] { background: var(--lift); color: var(--mint); }
+.chat-thread{display:flex;align-items:center;gap:5px}
+.chat-thread button:first-child{min-width:0}
+.chat-thread button.pin-chat{width:50px;align-items:center;flex:none;font-size:12px;color:var(--muted)}
+.chat-thread button.pin-chat[aria-pressed=true]{color:var(--mint);background:var(--lift)}
 .chat-results strong { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat-results span { color: var(--muted); font-size: 12px; }
 .message-info, .message-actions {
