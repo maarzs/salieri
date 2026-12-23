@@ -1,0 +1,163 @@
+.room-weather {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 2;
+  contain: layout paint;
+  isolation: isolate;
+  opacity: .9;
+}
+
+.room-weather::before,
+.room-weather::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  will-change: opacity, transform;
+}
+
+/* Place rain behind the resident, inside the arched window. */
+.room-weather[data-scene="rain"] {
+  z-index: 0;
+  clip-path: polygon(33% 58%, 34% 35%, 37% 17%, 43% 11%, 50% 10%, 57% 11%, 63% 17%, 66% 35%, 67% 58%);
+}
+.room-weather[data-scene="rain"]::before {
+  left: 30%;
+  top: -5%;
+  width: 40%;
+  height: 57%;
+  opacity: .55;
+  background:
+    repeating-linear-gradient(
+      104deg,
+      transparent 0 6px,
+      rgba(196, 224, 255, .30) 6px 7px,
+      transparent 7px 13px
+    ),
+    repeating-linear-gradient(
+      97deg,
+      transparent 0 11px,
+      rgba(168, 202, 242, .22) 11px 12px,
+      transparent 12px 21px
+    );
+  background-size: 100% 46px, 100% 78px;
+  -webkit-mask-image: radial-gradient(120% 92% at 50% 6%, #000 46%, transparent 86%);
+  mask-image: radial-gradient(120% 92% at 50% 6%, #000 46%, transparent 86%);
+  animation: room-rain 1.35s linear infinite;
+}
+
+.room-weather[data-scene="rain"]::after {
+  left: 30%;
+  top: 4%;
+  width: 40%;
+  height: 50%;
+  opacity: .3;
+  background:
+    repeating-linear-gradient(
+      92deg,
+      transparent 0 17px,
+      rgba(204, 230, 255, .26) 17px 18px,
+      transparent 18px 31px
+    );
+  background-size: 100% 96px;
+  -webkit-mask-image: linear-gradient(transparent, #000 30%, #000 74%, transparent);
+  mask-image: linear-gradient(transparent, #000 30%, #000 74%, transparent);
+  animation: room-rain 2.1s linear infinite;
+}
+
+@keyframes room-rain {
+  from { transform: translate3d(0,-1%,0); opacity:.12; }
+  45% { opacity:.7; }
+  to { transform: translate3d(-3%,12%,0); opacity:.12; }
+}
+
+.room-weather[data-scene="fire"]::before {
+  left: -8%;
+  bottom: -10%;
+  width: 56%;
+  height: 46%;
+  opacity: .6;
+  background: radial-gradient(
+    ellipse 78% 88% at 28% 92%,
+    rgba(255, 168, 84, .42),
+    rgba(255, 126, 58, .20) 46%,
+    transparent 72%
+  );
+  animation: room-fire-a 5.4s ease-in-out infinite;
+}
+
+.room-weather[data-scene="fire"]::after {
+  right: -8%;
+  bottom: -10%;
+  width: 50%;
+  height: 40%;
+  opacity: .45;
+  background: radial-gradient(
+    ellipse 74% 86% at 72% 94%,
+    rgba(255, 190, 110, .38),
+    rgba(255, 140, 66, .16) 48%,
+    transparent 74%
+  );
+  animation: room-fire-b 6.8s ease-in-out infinite;
+}
+
+@keyframes room-fire-a {
+  0%, 100% { opacity: .58; transform: scale(1, 1); }
+  22%      { opacity: .68; transform: scale(1.02, 1.03); }
+  41%      { opacity: .5;  transform: scale(.98, .99); }
+  63%      { opacity: .72; transform: scale(1.03, 1.05); }
+  82%      { opacity: .56; transform: scale(1, 1.01); }
+}
+
+@keyframes room-fire-b {
+  0%, 100% { opacity: .44; transform: scale(1, 1); }
+  18%      { opacity: .56; transform: scale(.99, 1.04); }
+  37%      { opacity: .4;  transform: scale(1.02, .98); }
+  58%      { opacity: .6;  transform: scale(1.01, 1.06); }
+  79%      { opacity: .46; transform: scale(.98, 1.01); }
+}
+
+.room-weather[data-scene="shore"]::before {
+  inset: 6% -6% 12% -6%;
+  opacity: .5;
+  background:
+    radial-gradient(38% 26% at 24% 42%, rgba(168, 226, 238, .34), transparent 68%),
+    radial-gradient(42% 24% at 68% 58%, rgba(196, 240, 248, .28), transparent 70%),
+    radial-gradient(30% 20% at 48% 26%, rgba(140, 208, 226, .26), transparent 66%),
+    repeating-linear-gradient(
+      118deg,
+      transparent 0 22px,
+      rgba(206, 240, 250, .14) 22px 30px,
+      transparent 30px 54px
+    );
+  -webkit-mask-image: linear-gradient(102deg, transparent, #000 22%, #000 78%, transparent);
+  mask-image: linear-gradient(102deg, transparent, #000 22%, #000 78%, transparent);
+  animation: room-shore 11s ease-in-out infinite;
+}
+
+.room-weather[data-scene="shore"]::after {
+  inset: 16% 6% 4% 6%;
+  opacity: .34;
+  background:
+    radial-gradient(34% 20% at 72% 72%, rgba(184, 234, 246, .3), transparent 70%),
+    radial-gradient(28% 18% at 34% 78%, rgba(150, 214, 232, .26), transparent 68%);
+  animation: room-shore 15.5s ease-in-out infinite reverse;
+}
+
+@keyframes room-shore {
+  0%, 100% { opacity: .34; transform: translate3d(-1.2%, .6%, 0) scale(1.01); }
+  35%      { opacity: .52; transform: translate3d(.9%, -1%, 0) scale(1.04); }
+  70%      { opacity: .4;  transform: translate3d(1.4%, .8%, 0) scale(1.02); }
+}
+.home-scene[data-still=true] .room-weather::before,
+.home-scene[data-still=true] .room-weather::after { animation:none; }
+@media (prefers-reduced-motion: reduce) {
+  .room-weather[data-scene]::before,.room-weather[data-scene]::after{animation:none}
+}
+.home-room:has(.home-mix) .home-scene {height:clamp(267px,calc(100vh - 304px),430px);margin-bottom:12px}
+.home-mix {display:flex;align-items:center;gap:5px;margin:11px 0 3px;padding-top:8px;border-top:1px solid var(--line)}
+.home-mix strong{font-size:12px;flex:1}
+.home-mix button{font-size:12px;padding:6px 9px;background:var(--lift)}
+.home-room .home-mix button[aria-pressed=true]{background:var(--mint);color:var(--on-accent)}
+.home-room .mix-note{display:block;line-height:1.4;color:var(--muted);font-size:12px}

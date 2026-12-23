@@ -29,8 +29,10 @@ function update(value: number) {
   listeners.forEach(fn => fn());
 }
 
+export const useEffectsVolume=()=>useSyncExternalStore(subscribe,()=>level);
+
 export function SoundControl({ compact = false }: { compact?: boolean }) {
-  const volume = useSyncExternalStore(subscribe, () => level);
+  const volume = useEffectsVolume();
   if (compact) {
     const label = volume ? 'Mute sound effects' : 'Enable sound effects';
     return <button type="button" aria-label={label} title={label} onClick={() => {
@@ -45,6 +47,6 @@ export function SoundControl({ compact = false }: { compact?: boolean }) {
         onChange={e => update(Number(e.target.value))}
         onPointerUp={() => playCue('pat')} onKeyUp={() => playCue('pat')}/>
     </label>
-    <p className="connection-note">Applies immediately to companion actions, rewards and timers. Set to zero to mute effects without changing spoken replies.</p>
+    <p className="connection-note">Applies immediately to companion actions, focus sounds, rewards and timers. Set to zero to mute effects without changing spoken replies.</p>
   </>;
 }

@@ -285,3 +285,33 @@ export async function playReaction(data:string) {
     schedule(playing,ctx.currentTime,ctx.currentTime+buffer.duration);
   } catch { /* Typing, pet actions and cues keep working without an audio device. */ }
 }
+
+/** Loop a locally generated sound through the same mute and volume controls as cues. */
+export function loopScene(samples:Float32Array,rate:number){
+  const ctx=output();
+  if(!ctx || !master) return;
+  const buffer=ctx.createBuffer(1,samples.length,rate);
+  buffer.getChannelData(0).set(samples);
+  const source=ctx.createBufferSource();
+  source.buffer=buffer;
+  source.loop=true;
+  const gain=ctx.createGain();
+  gain.gain.value=0;
+  gain.gain.setTargetAtTime(.52,ctx.currentTime,.15);
+  source.connect(gain);
+  gain.connect(master);
+  const dispose=()=>{
+    source.onended=null;
+    active.delete(source);
+    source.disconnect();
+    gain.disconnect();
+  };
+  active.set(source,dispose);
+  source.onended=dispose;
+  source.start();
+  return ()=>{
+    if(!active.has(source)) return;
+    gain.gain.setTargetAtTime(0,ctx.currentTime,.035);
+    source.stop(ctx.currentTime+.2);
+  };
+}

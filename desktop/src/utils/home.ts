@@ -1,9 +1,10 @@
+import type { Scene } from './ambience';
 import type { RoomItem } from '../components/RoomObject';
 import type { RareKind } from '../components/rareArt';
 
 export const furniture: RoomItem[] = ['lamp','plant','books','radio','pillow','desk'];
 export type Room = (RoomItem|null)[];
-export type Home = { layout:Room; light:boolean; voices:boolean; wander:boolean; perch:boolean; work:boolean };
+export type Home = { scene:Scene|'off';layout:Room; light:boolean; voices:boolean; wander:boolean; perch:boolean; work:boolean };
 
 export function restoreHome(raw:string|null):Home {
   let stored:Partial<Home> = {};
@@ -11,7 +12,9 @@ export function restoreHome(raw:string|null):Home {
   const layout = stored.layout;
   const valid = Array.isArray(layout) && layout.length===6 &&
     layout.every((item,i)=>item===null || (furniture.includes(item) && layout.indexOf(item)===i));
-  return {layout:valid ? layout : [...furniture], light:stored.light!==false, voices:stored.voices!==false,
+  const scene=stored.scene;
+  return {scene:scene==='rain'||scene==='shore'||scene==='fire'?scene:'off',
+    layout:valid ? layout : [...furniture], light:stored.light!==false, voices:stored.voices!==false,
     wander:stored.wander===true, perch:stored.perch===true, work:stored.work!==false};
 }
 

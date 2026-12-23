@@ -4,7 +4,9 @@ import { ClipboardTools } from './components/ClipboardTools';
 import { PetPanel } from './components/PetPanel';
 import { version } from '../package.json';
 import { useRoaming } from './hooks/useRoaming';
+import { useSoundscape } from './hooks/useSoundscape';
 import { usePet } from './hooks/usePet';
+import { focusCommand } from './utils/focusCommand';
 import { parsePetCommand } from './utils/petCommands';
 import React, { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -18,7 +20,7 @@ import { InputArea } from './components/InputArea';
 import { VoiceCall } from './components/VoiceCall';
 import { Timers, type Timer } from './components/Timers';
 import { FocusControl } from './components/FocusControl';
-import { advance, beginFocus, remaining, restore, storageKey, todayStats, type Focus } from './utils/focus';
+import { advance, beginFocus, clock as focusClock, toggleFocus, remaining, restore, storageKey, todayStats, type Focus } from './utils/focus';
 import { TitleBar } from './components/TitleBar';
 import { SettingsPanel } from './components/SettingsPanel';
 import { useBackend } from './hooks/useBackend';
@@ -202,6 +204,8 @@ export const App: React.FC = () => {
   const companion = usePet(selectedCharacter === 'male', board,
     !isExpanded && !showSettings && !isVoiceCall && !voiceBusy && !isSpeaking && !quiet && !desktop.quiet &&
     !concentrating && !draft && !bubbleVisible && !rest && status === 'idle' && settings?.motion !== 'still', card, pack);
+  const [roomPreview,previewRoom]=useState(false);
+  useSoundscape(companion.home.scene,(roomPreview || concentrating) && !silenceEffects && !showSettings && !rest && !desktop.playing);
   const {dispatch: petAction, setOpen: setPetOpen} = companion;
   const [initialPage,setInitialPage]=useState('Care');
   const openCompanion = useCallback(() => {
@@ -677,7 +681,8 @@ export const App: React.FC = () => {
     companion.home.wander,companion.home.perch,companion.record);
   const collapse=useCallback(()=>{setPetOpen(false);setIsExpanded(false);dismissBubble();},[setPetOpen,dismissBubble]);
   const petPanel = companion.open && <PetPanel initialPage={initialPage} name={displayName} companion={companion} character={selectedCharacter}
-    motionMode={settings?.motion} actions={{working:concentrating,focusBusy:!!focus,canMove,
+    motionMode={settings?.motion} actions={{working:concentrating,focusBusy:!!focus,canMove,previewRoom,
+      still:settings?.motion==='still',quiet:silenceEffects || !!rest || !!desktop.playing,
       start:()=>{if (!focus) {setFocus(beginFocus(25,Date.now()));collapse();}},
       travel:trip=>{if (canMove) {collapse();roaming.travel(trip);}}
     }}/>;
@@ -719,7 +724,33 @@ export const App: React.FC = () => {
   };
 
   const handleSendMessage = useCallback((text: string, image?: string, choice?: string) => {
-    const action = !image && parsePetCommand(text);
+    const reply=(content:string)=>{
+      if (isExpanded) {
+        setMessages(prev=>[...prev,{id:'pet-'+Date.now()+'-'+prev.length,role:'system',content,timestamp:Date.now()}]);
+      } else showBubble(content);
+    };
+    const command=!image && !choice && focusCommand(text);
+    if (command) {
+      const time=Date.now();
+      if (command.kind==='range') return reply('Choose a focus time from 1 to 180 minutes.');
+      if (!focus) {
+        if (command.kind!=='start') return reply('No session running. Try “focus for 15 minutes”.');
+        setFocus(beginFocus(command.minutes,time));
+        collapse();
+        return;
+      }
+      const phase=focus.phase==='focus'?'Focus':'Break';
+      if (command.kind==='stop') {
+        setFocus(null);
+        return reply(phase+' stopped.');
+      }
+      const change=command.kind==='pause' && !focus.paused || command.kind==='resume' && !!focus.paused;
+      const next=change ? toggleFocus(focus,time) : focus;
+      if (change) setFocus(next);
+      const status=phase+(next.paused?' paused':'')+' · '+focusClock(remaining(next,time))+' left.';
+      return reply(command.kind==='start' ? status+' Stop it first to start a new session.' : status);
+    }
+    const action = !image && !choice && parsePetCommand(text);
     if (action === 'open') { openCompanion(); return; }
     if (action==='Room' || action==='Stickers' || action==='Diary' || action==='Life') {
       openCompanion();
@@ -729,17 +760,9 @@ export const App: React.FC = () => {
     if (action) {
       if (action==='walk' || action==='perch') {
         if (canMove) {collapse(); roaming.travel(action); return;}
-      } else if (action==='together' && !focus) {
-        setFocus(beginFocus(25,Date.now()));
-        collapse();
-        return;
       }
-      const content = action==='together' ? 'A session is already open. Use the timer to manage it.' :
-        typeof action==='string' ? 'Movement is paused. Check focus, quiet hours and reduced motion.' : petAction(action);
-      if (isExpanded) {
-        setMessages(prev=>[...prev,{id:'pet-'+Date.now()+'-'+prev.length,role:'system',content,timestamp:Date.now()}]);
-      } else showBubble(content);
-      return;
+      const content = typeof action==='string' ? 'Movement is paused. Check focus, quiet hours and reduced motion.' : petAction(action);
+      return reply(content);
     }
     session.suspend();
     if (!send({ type: 'chat', content: text, image, choice })) {

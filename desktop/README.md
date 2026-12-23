@@ -11,6 +11,9 @@ If you have a local build, open `release/win-unpacked/Salieri AI.exe` directly. 
 
 ## New in 0.7.1
 
+- Type “focus for 12 minutes”, “study with me for half an hour” or “mulai fokus 20 menit”. Try “pause focus”, “resume focus”, “how much focus time is left?” or “stop focus”. These controls work locally in the composer. They leave ordinary timers alone.
+- In **Companion → Room**, pick Rain, Shore or Fire to preview a soundscape and use it during focus. Choose Off to clear it. Soundscapes start off, are synthesized locally and follow the sound effects volume. They pause during breaks, calls, speech and quiet hours.
+
 - After “remind me tomorrow at 3 pm to call Sam”, say “actually, 4” to move the reminder to 4 pm on the same day. Say “4 am” or “04:00” to switch to the morning.
 - Try “ingatkan aku besok jam 9 pagi untuk telepon ibu”, “ingetin saya lusa pukul 14.30 buat rapat” or “ingatkan aku dalam 30 menit untuk minum air”.
 - Use **Ctrl+K** to open the studio, room, stickers, diary or companion controls. Walking now follows the direction and distance traveled.

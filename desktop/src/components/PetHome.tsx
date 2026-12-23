@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { usePet } from '../hooks/usePet';
 import { arrange, furniture } from '../utils/home';
 import { moments, stickers, type Moment } from '../utils/moments';
@@ -6,17 +6,23 @@ import type { Trip } from '../utils/roam';
 import { playCue } from '../utils/sfx';
 import { RoomObject, type RoomItem } from './RoomObject';
 import { Sticker } from './Illustration';
+import { useEffectsVolume } from './SoundControl';
+import './weather.css';
 import './home.css';
 
 type Pet=ReturnType<typeof usePet>;
 export type HomeActions={
   working:boolean; focusBusy:boolean; start:()=>void;
+  previewRoom:(playing:boolean)=>void; still:boolean; quiet:boolean;
   travel:(trip:Trip)=>void; canMove:boolean;
 };
 const labels:Record<RoomItem,string>={plant:'Water plant', lamp:'Switch lamp', books:'Read a book',radio:'Play music',pillow:'Take a nap',desk:'Focus for 25 minutes'};
 const spots=['Upper left','Upper right','Middle left','Middle right','Lower left','Lower right'];
 export function Room({pet:c,actions,children}:{pet:Pet;actions:HomeActions;children:ReactNode}) {
-  const {layout,light}=c.home;
+  const {layout,light,scene}=c.home;
+  const volume=useEffectsVolume();
+  const {previewRoom}=actions;
+  useEffect(()=>()=>previewRoom(false),[previewRoom]);
   const [editing,edit]=useState(false);
   const [choice,choose]=useState<RoomItem|null>('plant');
   const [note,tell]=useState('');
@@ -47,7 +53,8 @@ export function Room({pet:c,actions,children}:{pet:Pet;actions:HomeActions;child
   }
   const rare=c.rare?.kind;
   return <section className="home-room">
-    <div className="home-scene" data-light={light && layout.includes('lamp')} data-edit={editing}>
+    <div className="home-scene" data-still={actions.still} data-light={light && layout.includes('lamp')} data-edit={editing}>
+      {scene!=='off' && <div className="room-weather" data-scene={scene} aria-hidden="true"/>}
       <div className="home-resident">{children}</div>
       {layout.map((item,i)=><button key={i} className="home-prop" data-item={item} disabled={!editing && !item}
         aria-label={editing?spots[i]+', '+(item||'empty'):item?labels[item]:spots[i]}
@@ -67,6 +74,17 @@ export function Room({pet:c,actions,children}:{pet:Pet;actions:HomeActions;child
       {layout.map((item,i)=>item && <button key={item} onClick={()=>touch(item,i)}>{item==='desk' && actions.focusBusy?'Session open':labels[item]}</button>)}
       {!layout.some(Boolean) && 'Choose Decorate to put the furniture back.'}
     </div>}
+    {!editing && <>
+      <div className="home-mix" role="group" aria-label="Focus sounds">
+        <strong>Focus sounds</strong>
+        {(['off','rain','shore','fire'] as const).map(kind=><button key={kind} aria-pressed={scene===kind}
+          onClick={()=>{
+            c.configure({scene:kind});
+            previewRoom(kind!=='off');
+          }}>{kind==='off'?'Off':kind==='rain'?'Rain':kind==='shore'?'Shore':'Fire'}</button>)}
+      </div>
+      {scene!=='off' && <small className="mix-note">{!volume?'Unmute sound effects to hear the room.':actions.quiet?'Quiet mode is on.':'Preview here. Plays during focus, pauses on breaks.'}</small>}
+    </>}
   </section>;
 }
 

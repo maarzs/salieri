@@ -128,9 +128,14 @@ async function testHome(){
   // Count actual decoded clip starts separately from synthesized oscillators.
   await p.evaluate(()=>{
     window.coos=0;
+    window.scenes=[];
+
     const start=AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start=function(...args){
-      if(this.buffer?.sampleRate && this.buffer.duration>.4) window.coos++;
+      if(this.loop && this.buffer?.duration===18){
+        window.scenes.push(this);
+        this.addEventListener('ended',()=>window.scenes.splice(window.scenes.indexOf(this),1));
+      } else if(this.buffer?.sampleRate && this.buffer.duration>.4) window.coos++;
       return start.apply(this,args);
     };
   });
@@ -176,6 +181,15 @@ async function testHome(){
   for(let i=0;i<3;i++) await button(p,'Poke');
   await p.locator('.pet-stage [data-rare=sneeze]').waitFor();
   await button(p,'Room');
+  const mix=p.getByRole('group',{name:'Focus sounds'});
+  await mix.getByRole('button',{name:'Rain'}).click();
+  await p.waitForFunction(()=>window.scenes.length===1,null,{timeout:4000});
+  assert.ok(await p.locator('.home-room').evaluate(el=>el.scrollHeight<=el.clientHeight+1),'Room controls should fit the default window');
+  await snap(p,'room-rain');
+  await mix.getByRole('button',{name:'Fire'}).click();
+  await p.locator('.room-weather[data-scene=fire]').waitFor();
+  await mix.getByRole('button',{name:'Off'}).click();
+  await p.waitForFunction(()=>window.scenes.length===0,null,{timeout:4000});
   const prop=name=>p.locator('.home-prop[aria-label="'+name+'"]').click();
   for(let i=0;i<3;i++) await prop('Switch lamp');
   assert.ok((await stored('journal')).stickers.comet);

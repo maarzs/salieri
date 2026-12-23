@@ -177,7 +177,6 @@ test('direct desktop requests stay local without swallowing planning or general 
   assert.equal(parse('Please show our diary!'),'Diary');
   assert.equal(parse('Can you walk around my desktop?'),'walk');
   assert.equal(parse('sit on this window'),'perch');
-  assert.equal(parse('Study with me for 25 minutes'),'together');
   for (const text of ['Remind me to go for a walk','What is a diary?','plan a walk around the city','work with me on a story']) assert.equal(parse(text),null);
 });
 
@@ -189,4 +188,39 @@ test('offline text tools keep paragraphs, lists, code and deliberate line breaks
   const code='~~~js\n  a;\n  b;\n~~~';
   assert.equal(unwrapText(code),code);
   assert.equal(wordCount('Satu dua tiga. A café!'),5);
+});
+
+test('local focus commands are distinct from timers and ordinary chat',()=>{
+  const {focusCommand:parse}=load('focusCommand');
+  for(const [text,minutes] of [
+    ['focus for 15 minutes',15],['Salieri, could you please study with me for 25 minutes?',25],
+    ['focus together for 20 min',20],['work with me',25],["let’s focus for half an hour",30],
+    ['start a 12-minute focus session',12],['begin a 7 minute pomodoro',7],
+    ['mulai fokus 30 menit',30],['fokus selama 10 menit',10],['Pomodoro',25],['focus for 3h',180],
+  ])assert.deepEqual(parse(text),{kind:'start',minutes},text);
+  for(const [text,kind] of [
+    ['Pause focus!','pause'],['resume my focus timer','resume'],['stop focus','stop'],
+    ['how much focus time is left?','status'],['berapa sisa waktu fokus?','status'],
+    ['jeda fokus','pause'],['lanjutkan fokus','resume'],['akhiri sesi fokus','stop'],
+    ['focus for 181m','range'],['focus for 0m','range']
+  ])assert.deepEqual(parse(text),{kind},text);
+  for(const text of ['start a timer','pause timer','cancel timer','how much time is left?',
+    "don't pause focus",'what if I stop focus?','how do I focus','"focus for 15 minutes"',
+    'work with me on a story','focus on the second sentence','remind me to focus for 10 minutes'])
+    assert.equal(parse(text),null,text);
+});
+
+test('soundscapes are deterministic, level matched and continuous at loop boundaries',()=>{
+  const {ambience}=load('ambience');
+  assert.equal(ambience('rain',22050,NaN,713).length,0);
+  const rms=a=>Math.sqrt(a.reduce((s,v)=>s+v*v,0)/a.length);
+  for(const scene of ['rain','shore','fire']){
+    const data=ambience(scene,22050,18,713);
+    assert.equal(data.length,22050*18);
+    assert.deepEqual(data,ambience(scene,22050,18,713));
+    assert.ok(data.every(v=>Math.abs(v)<=.5));
+    assert.ok(Math.abs(rms(data)-.07)<.002,scene);
+    assert.ok(rms(data.slice(-1000))>.012 && rms(data.slice(0,1000))>.012,scene);
+    assert.ok(Math.abs(data[0]-data.at(-1))<.25,scene);
+  }
 });

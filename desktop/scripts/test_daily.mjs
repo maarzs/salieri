@@ -322,7 +322,32 @@ try {
   await box.press('Enter');
   await page.locator('.app-container--compact [data-work=true]').waitFor({timeout:6500});
   assert.equal(chatRequests,priorRequests);
-  console.log('PASS Room, WAV playback, collectible, focus desk. Zero chat requests.');
+  const checkFocus=async (duration,paused)=>page.waitForFunction(([duration,paused])=>{
+    const f=JSON.parse(localStorage.getItem('salieri.focus.v1'))?.active;
+    return duration ? f?.duration===duration*60000 && !!f.paused===paused : f===null;
+  },[duration,paused],{timeout:3000});
+  await checkFocus(25,false);
+  await button('Expand chat').press('Enter');
+  const command=async text=>{await box.fill(text);await box.press('Enter');};
+  await command('pause focus');
+  await checkFocus(25,true);
+  await command('pause focus');
+  await command('start a 12 minute focus session');
+  await page.getByText(/Stop it first/).waitFor();
+  await checkFocus(25,true);
+  await command('resume focus');
+  await checkFocus(25,false);
+  const notices=page.locator('.message--system');
+  const nextNotice=await notices.count();
+  await command('how much focus time is left?');
+  await notices.nth(nextNotice).filter({hasText:/^Focus · [0-9]+:[0-9]{2} left[.]/}).waitFor();
+  await checkFocus(25,false);
+  await command('stop focus');
+  await checkFocus(0,false);
+  await command('mulai fokus 12 menit');
+  await checkFocus(12,false);
+  assert.equal(chatRequests,priorRequests);
+  console.log('PASS Room, WAV playback, collectible, focus desk and local session controls. Zero chat requests.');
   assert(!log.includes('HTTP Request: POST'));
   console.log('PASS Daily chat, timer firing, history, note and reminder recovery. Local Only.');
 } finally {
