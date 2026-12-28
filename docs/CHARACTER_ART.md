@@ -7,7 +7,15 @@ The original body rigs use two transparent portraits created with the built-in O
 | Botanist | [Original](../desktop/src/assets/mascots/female/neutral.png) | [Portrait](../desktop/src/assets/mascots/female/portrait.png) |
 | Gentleman | [Original](../desktop/src/assets/mascots/male/neutral.png) | [Portrait](../desktop/src/assets/mascots/male/portrait.png) |
 
-## Faces in 0.8.0
+## Tiny 3D in 0.8.0
+
+The default characters use local Three.js geometry. The scientist and conductor share a joint hierarchy with separate hair, clothes and facial details. Their eyes and mouth use a transparent texture mapped onto the curved face. The background stays transparent so clicks can pass through the spaces around the silhouette.
+
+[The desktop bridge](../desktop/scripts/chibi/desktop.mjs) shares a WebGL surface between views. It renders the current pose into the same 500 × 500 canvas used for pointer tests and postcards. Custom packs, the **Illustrated 2D** setting and WebGL failures use the illustrated renderer.
+
+From `desktop`, use `node --test scripts/chibi/motion.test.mjs` for the motion checks. Run `npm run visual -- --tiny` to test both characters, rotation, style persistence and the fallback. The resulting `visual-results/tiny-female.png` and `tiny-male.png` are transparent renders for the corresponding `src/assets/mascots/<character>/tiny.png` thumbnails. Use `node scripts/test_sfx.mjs` to check ten effects in an offline audio context and render `visual-results/interaction-sounds.wav`.
+
+## Illustrated faces in 0.8.0
 
 The [head sheet](../desktop/src/assets/mascots/heads.png) was generated with ImageGen using the two original Salieri sprites above as references. Its two 887 × 887 tiles have blank faces. The renderer draws the irises, highlights, eyebrows, lids, blush and mouth in the same coordinate space as the head. The neck pivot compensates for the shorter body. The botanist has two visible eyes and the gentleman’s fringe covers his left side on screen.
 

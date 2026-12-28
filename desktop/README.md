@@ -13,6 +13,14 @@ If you have a local build, open `release/win-unpacked/Salieri AI.exe` directly. 
 
 **Right-click Salieri** or press **Alt+M** in the focused compact window. Use the arrow keys to choose a shortcut, Enter to open it and Escape to close it. **Shift+F10** still opens Care directly. Click the character for regular chat.
 
+### Try the 3D characters
+
+The built-in scientist and conductor start in **Tiny 3D**. Open **Settings → Character → Appearance** and choose an action. Drag the preview or use the Turn slider to see it from another angle. Try Coffee with the scientist or Conduct with the maestro. The preview leaves your inventory and bond unchanged.
+
+Choose **Illustrated 2D** in the same section for the original rig. This preference takes effect immediately and stays on this device. Custom character packs use their illustrated artwork. Salieri also falls back to 2D if WebGL 2 is unavailable.
+
+On the desktop, drag to carry the character and let go to hear the landing. Shift-click the head to pat or the hand to wave. Adjust the effects in **Settings → Desktop → Sound effects**.
+
 ### Put files in Pocket
 
 Drag files to the character or choose **Pocket → Add files**. Collect up to 12 files totaling 32 MiB. **Pack ZIP** prepares a copy with unique names for duplicates. Select a PNG, JPEG or WebP and choose **Resize JPEG** for a copy up to 1600 pixels on its longest side. Transparent areas turn white. Select **Save** to keep the result.

@@ -72,6 +72,7 @@ try {
   const replies = page.locator('.message--salieri');
   async function open() {
     await page.goto('http://localhost:5174/');
+    await page.locator('.mascot canvas[data-style="3d"]:visible').first().waitFor();
     await page.getByRole('button', { name: 'Expand chat' }).press('Enter');
     await page.locator('.title-bar').getByText('Local Only', { exact: true }).waitFor();
   }

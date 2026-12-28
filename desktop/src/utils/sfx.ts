@@ -1,7 +1,7 @@
 /**
  * Local Web Audio cues. Audio data is synthesized in memory.
  */
-export type Cue = 'pat'|'poke'|'ball'|'sip'|'bite'|'music'|'wave'|'nap'|'read'|'equip'|'buy'|'reward'|'timer';
+export type Cue = 'pat'|'poke'|'ball'|'sip'|'bite'|'music'|'wave'|'nap'|'read'|'equip'|'buy'|'reward'|'timer'|'lift'|'land'|'pack'|'open';
 
 let context: AudioContext | undefined;
 let master: GainNode | undefined;
@@ -125,19 +125,23 @@ function makeVoice(ctx: AudioContext, opts: NoteOpts) {
   }
 }
 
-function noiseBurst(ctx: AudioContext, at: number, dur: number, gain: number, pan = 0) {
+function noiseBurst(ctx: AudioContext, at: number, dur: number, gain: number, pan = 0, sweep: [number,number] = [1480,630]) {
   const length = Math.max(1, Math.floor(ctx.sampleRate * dur));
   const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
   const data = buffer.getChannelData(0);
   for (let i = 0; i < length; i++) {
-    const fade = Math.min(1, i / (length * 0.15), (length - i) / (length * 0.35));
+    // Rounded pressure envelope avoids a static hiss when sounds overlap.
+    const fade = Math.sin(Math.PI*i/length)**2;
     data[i] = (Math.random() * 2 - 1) * fade;
   }
   const src = ctx.createBufferSource();
   src.buffer = buffer;
   const filter = ctx.createBiquadFilter();
   filter.type = 'lowpass';
-  filter.frequency.value = 900 + Math.random() * 300;
+  const start = ctx.currentTime + at;
+  const drift=.94+Math.random()*.12;
+  filter.frequency.setValueAtTime(sweep[0]*drift,start);
+  filter.frequency.exponentialRampToValueAtTime(sweep[1]*drift,start+dur);
   const env = ctx.createGain();
   env.gain.value = gain;
   let out: AudioNode = env;
@@ -150,7 +154,6 @@ function noiseBurst(ctx: AudioContext, at: number, dur: number, gain: number, pa
   src.connect(filter);
   filter.connect(env);
   out.connect(master!);
-  const start = ctx.currentTime + at;
   schedule(src, start, start + dur + .01, filter, env, out);
 }
 
@@ -160,6 +163,7 @@ function baseNote(cue: Cue): number {
     pat: 523.25, poke: 392.0, ball: 440.0, sip: 493.88, bite: 415.3,
     music: 523.25, wave: 466.16, nap: 329.63, read: 392.0, equip: 587.33,
     buy: 493.88, reward: 659.25, timer: 783.99,
+    lift: 349.23, land: 196.0, pack: 440.0, open: 587.33,
   };
   const jitter = 1 + (Math.random() - 0.5) * 0.04;
   return roots[cue] * jitter;
@@ -173,27 +177,31 @@ function render(ctx: AudioContext, cue: Cue) {
 
   switch (cue) {
     case 'pat':
-      note(root, 0, 0.16, 0.13, 'marimba');
-      note(root * 1.5, 0.07, 0.16, 0.09, 'marimba');
+      noiseBurst(ctx, 0, .08, .035, pan);
+      note(root, 0, 0.16, 0.11, 'marimba');
+      note(root * 1.5, 0.07, 0.16, 0.075, 'marimba');
       break;
     case 'poke':
-      note(root, 0, 0.12, 0.12, 'pop', { slideTo: root * 1.4 });
-      note(root * 0.6, 0.02, 0.2, 0.06, 'foley');
+      noiseBurst(ctx, 0, .04, .04, -pan);
+      note(root, 0, 0.12, 0.105, 'pop', { slideTo: root * 1.4 });
+      note(root * 0.6, 0.02, 0.2, 0.055, 'foley');
       break;
     case 'ball':
-      note(root, 0, 0.16, 0.14, 'pop', { slideTo: root * 0.55 });
-      note(root * 1.2, 0.08, 0.14, 0.1, 'marimba');
+      noiseBurst(ctx, 0, .05, .035, pan);
+      note(root, 0, 0.16, 0.125, 'pop', { slideTo: root * 0.55 });
+      note(root * 1.2, 0.08, 0.14, 0.085, 'marimba');
       break;
     case 'sip':
-      noiseBurst(ctx, 0, .15, .08, pan);
-      note(root * .77, .12, .19, .09, 'pop', {slideTo:root * 1.35});
-      note(root, 0.02, 0.16, 0.08, 'pop', { slideTo: root * 1.7 });
+      noiseBurst(ctx, 0, .16, .043, pan, [660,1550]);
+      noiseBurst(ctx, .04, .07, .035, -pan);
+      note(root * .77, .12, .19, .08, 'pop', {slideTo:root * 1.35});
+      note(root, 0.02, 0.16, 0.07, 'pop', { slideTo: root * 1.7 });
       break;
     case 'bite':
-      noiseBurst(ctx, 0, .055, .18, pan);
-      noiseBurst(ctx, .052, .04, .11, -pan);
-      noiseBurst(ctx, .095, .06, .07, pan);
-      note(root * .78, .015, .15, .09, 'pop', { slideTo: root * .49 });
+      noiseBurst(ctx, 0, .05, .098, pan, [3100,1150]);
+      noiseBurst(ctx, .052, .035, .09, -pan);
+      noiseBurst(ctx, .092, .055, .06, pan);
+      note(root * .78, .015, .15, .085, 'pop', { slideTo: root * .49 });
       break;
     case 'music':
       [1, 1.5, 1.25, 1.875].forEach((m, i) => note(root * m, i * .125, .26, .09, 'marimba'));
@@ -206,9 +214,31 @@ function render(ctx: AudioContext, cue: Cue) {
       note(root * 0.75, 0.16, 0.4, 0.07, 'marimba');
       break;
     case 'read':
-      note(root, 0, 0.1, 0.08, 'marimba');
-      note(root * 1.25, 0.07, 0.12, 0.08, 'marimba');
-      noiseBurst(ctx, .02, .21, .078, pan);
+      noiseBurst(ctx, 0, .12, .032, pan, [700,2350]);
+      noiseBurst(ctx, .1, .14, .035, -pan);
+      note(root, 0, 0.1, 0.072, 'marimba');
+      note(root * 1.25, 0.07, 0.12, 0.072, 'marimba');
+      break;
+    case 'lift':
+      noiseBurst(ctx, 0, .19, .029, -pan, [420,2350]);
+      note(root*.84, .01, .28, .075, 'pop', {slideTo:root*1.74});
+      note(root*1.42, .069, .15, .042, 'marimba');
+      break;
+    case 'land':
+      noiseBurst(ctx, 0, .076, .054, pan, [1160,300]);
+      note(root*1.24, 0, .27, .096, 'pop', {slideTo:root*.5});
+      note(root*.74, .041, .19, .043, 'marimba');
+      break;
+    case 'pack':
+      noiseBurst(ctx, 0, .092, .042, pan, [900,3000]);
+      noiseBurst(ctx, .072, .09, .038, -pan, [2700,880]);
+      note(root * 1.25, .13, .17, .082, 'pop', { slideTo: root * 1.05 });
+      note(root, .02, .1, .045, 'foley');
+      break;
+    case 'open':
+      noiseBurst(ctx, 0, .035, .055, pan);
+      note(root, 0, .09, .085, 'pop', { slideTo: root * .9 });
+      note(root * 1.5, .05, .09, .055, 'marimba');
       break;
     case 'equip':
       note(root, 0, 0.12, 0.11, 'bell');
@@ -232,7 +262,7 @@ function render(ctx: AudioContext, cue: Cue) {
 export function playCue(cue: Cue) {
   if (muted || !volume || (active.size >= 14 && cue !== 'timer')) return;
   const now = performance.now();
-  if (now - (lastPlayed.get(cue) ?? -Infinity) < (cue === 'timer' || cue === 'reward' ? 500 : 135)) return;
+  if (now - (lastPlayed.get(cue) ?? -Infinity) < (cue === 'timer' || cue === 'reward' ? 500 : cue === 'lift' || cue === 'land' ? 180 : 135)) return;
   try {
     const ctx = output();
     if (!ctx) return;

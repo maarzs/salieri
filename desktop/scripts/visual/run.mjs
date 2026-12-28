@@ -24,7 +24,7 @@ const bundle = await build({root,configFile:false,logLevel:'error',
     {find:/^@tauri-apps\/api\/(core|event|window)$/,replacement:shell},
   ]},
   esbuild:{jsx:'automatic'},
-  build:{write:false,assetsInlineLimit:Infinity,rollupOptions:{input:path.join(here,'fixture.jsx')}}});
+  build:{write:false,assetsInlineLimit:Infinity,rollupOptions:{input:path.join(here,'fixture.jsx'),output:{inlineDynamicImports:true}}}});
 const code = bundle.output.find(f=>f.isEntry).code;
 const css = bundle.output.filter(f=>f.fileName.endsWith('.css')).map(f=>f.source).join('\n');
 const browser = await chromium.launch({headless:true,channel:process.env.VISUAL_CHANNEL ||
@@ -41,6 +41,20 @@ async function open(query='',scale=1,width=380,height=404){
   page.on('console',m=>{if(m.type()==='error') fail(m.text());});
   await page.clock.setFixedTime(new Date('2026-05-08T14:00:00+07:00'));
   await page.addInitScript(()=>{
+    if(location.search.includes('lose-context')){
+      const original=HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext=function(type,...opts){
+        const result=original.call(this,type,...opts);
+        if(type==='webgl2')window.loseContext=()=>result.getExtension('WEBGL_lose_context').loseContext();
+        return result;
+      };
+    }
+    if(location.search.includes('no-webgl')){
+      const original=HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext=function(type,...opts){
+        return type==='webgl2'?null:original.call(this,type,...opts);
+      };
+    }
     window.WebSocket=class {constructor(){throw new Error('Unexpected WebSocket in visual fixture');}};
     navigator.mediaDevices && (navigator.mediaDevices.getUserMedia=()=>{throw new Error('Unexpected microphone request');});
   });
@@ -912,15 +926,76 @@ async function sprites(){
   console.log('22 sprite poses checked',file);
 }
 
+async function tinyStudy(){
+  for(const kind of ['female','male']){
+    const page=await open('character='+kind+'&animate');
+    const canvas=page.locator('canvas[data-style="3d"]');
+    await canvas.waitFor();
+    const png=Buffer.from(await canvas.evaluate(c=>c.toDataURL().split(',')[1]),'base64');
+    const {data,width,height}=PNG.sync.read(png);
+    assert.equal(width,500);
+    assert.equal(height,500);
+    let pixels=0;
+    for(let j=3;j<data.length;j+=4)if(data[j]>16)pixels++;
+    assert.ok(pixels>38000 && pixels<195000,'transparent mascot silhouette');
+    assert.equal(data[3],0);
+    assert.equal(data[(width*250+250)*4+3],255);
+    fs.writeFileSync(read('tiny-'+kind),png);
+    await chat(page);
+    await button(page,'Settings');
+    await button(page,'Character');
+    await button(page,'Appearance');
+    const preview=page.locator('.tiny-study canvas[data-style="3d"]');
+    await preview.waitFor();
+    const action=page.getByLabel('Try an action');
+    await action.selectOption('signature');
+    await snap(page,'tiny-settings-'+kind);
+    const frame=()=>preview.evaluate(c=>c.toDataURL());
+    const front=await frame();
+    await page.getByRole('slider',{name:/Turn/}).press('End');
+    await page.waitForFunction(old=>document.querySelector('.tiny-study canvas').toDataURL()!==old,front);
+    await button(page,'Front view');
+    const poses=new Map([[front,'signature']]);
+    for(const id of ['pat','wave','nap','walk','lift','idle']){
+      // Walking deliberately stays idle with reduced motion. Exercise it with movement enabled.
+      await page.emulateMedia({reducedMotion:id==='walk'?'no-preference':'reduce'});
+      await action.selectOption(id);
+      await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+      assert.equal(await preview.count(),1);
+      const shot=await frame();
+      assert.ok(!poses.has(shot),kind+' '+id+' repeated '+poses.get(shot));
+      poses.set(shot,id);
+    }
+    assert.equal(poses.size,7,kind+' must show distinct actions');
+    const style=page.getByRole('combobox',{name:'Character style'});
+    await style.selectOption('2d');
+    assert.equal(await page.evaluate(()=>localStorage.getItem('salieri.character.style')),'2d');
+    await button(page,'Close settings');
+    await page.locator('.mascot canvas[data-style="2d"]').first().waitFor();
+    await page.reload();
+    await page.locator('.mascot canvas[data-style="2d"]').first().waitFor();
+    await page.close();
+  }
+  const lost=await open('lose-context');
+  await lost.locator('canvas[data-style="3d"]').waitFor();
+  await lost.evaluate(()=>window.loseContext());
+  await lost.locator('canvas[data-style="2d"]:visible').waitFor();
+  await lost.close();
+  const fallback=await open('no-webgl');
+  await fallback.locator('canvas[data-style="2d"]:visible').waitFor();
+  await fallback.close();
+  console.log('PASS 3D style, rotation, poses, 2D persistence and WebGL fallback.');
+}
 const spriteOnly=process.argv.includes('--sprites');
 try {
-  if(spriteOnly) await sprites();
+  if(process.argv.includes('--tiny'))await tinyStudy();
+  else if(spriteOnly) await sprites();
   else if(process.argv.includes('--studio')) await studioAndClipboard();
   else if(process.argv.includes('--desk')) await creativeDesk();
   else if(process.argv.includes('--pocket')) await companionDesk();
-  else {await companionDesk(); await studioAndClipboard(); await creativeDesk(); await testHome(); await scenes();}
+  else {await tinyStudy(); await companionDesk(); await studioAndClipboard(); await creativeDesk(); await testHome(); await scenes();}
 } finally {await browser.close();}
-if(spriteOnly) process.exit(failures.length ? 1 : 0);
+if(spriteOnly||process.argv.includes('--tiny')) process.exit(failures.length ? 1 : 0);
 
 console.log(shots.length,'screens captured',meta);
 const manifest = path.join(baseline,'manifest.json');

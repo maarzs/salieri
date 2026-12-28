@@ -87,3 +87,14 @@
 .character-voices button[aria-current=true] { border-color:var(--mint); }
 .character-voices span { font-size:12px; color:var(--muted); }
 .character-voices .voice-sample { margin-top:5px; color:var(--mint); font-weight:600; }
+
+.tiny-study { display:grid; grid-template-columns:1.15fr 1fr; align-items:center; gap:10px; margin-top:8px; }
+.tiny-turn { touch-action:none; cursor:grab; }
+.tiny-turn:active { cursor:grabbing; }
+.tiny-picks { display:grid; min-width:0; gap:6px; }
+.tiny-picks .settings-field { margin:0; }
+.tiny-picks input { min-width:0; width:100%; }
+.tiny-picks button { color:var(--mint); border:0; background:none; text-align:left; padding:3px 0; cursor:pointer; }
+.tiny-study .tiny-fallback { display:none; grid-column:1/-1; }
+.tiny-study:has(canvas[data-style="2d"]) .tiny-fallback { display:block; }
+.tiny-study:has(canvas[data-style="2d"]) .tiny-picks { display:none; }

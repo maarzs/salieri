@@ -24,9 +24,10 @@ export function face(head,green){
     ctx.fillStyle=col;ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);ctx.fill();
   }
   let last='';
-  return (p,gazeX,gazeY)=>{
+  return (p,gazeX,gazeY,q)=>{
     const b=Math.round(p.blink*10)/10,s=Math.round(p.smile*15)/15;
-    const key=[b,s,Math.round(p.blush*10),Math.round(gazeX*16),Math.round(gazeY*16)].join();
+    const mouth=Math.round((q?.jaw||0)*12)/12;
+    const key=[mouth,q?.shape,q?.talking,q?.shocked,q?.grumpy,q?.hurt,q?.curious,b,s,Math.round(p.blush*10),Math.round(gazeX*16),Math.round(gazeY*16)].join();
     if(key===last)return;
     last=key;
     ctx.resetTransform();ctx.clearRect(0,0,1024,768);ctx.translate(512,384);ctx.lineCap='round';
@@ -36,13 +37,15 @@ export function face(head,green){
       blush.addColorStop(0,'rgba(255,96,84,'+(.29+p.blush*.65)+')');blush.addColorStop(1,'rgba(255,122,96,0)');
       oval(61,60,85,58,blush);
       for(let j=0;j<3;j++){ctx.save();ctx.translate(35+j*20,57);shape('M0 0l10 17','#f28374',4);ctx.restore();}
-      ctx.save();ctx.translate(0,-100-(sign===1?s*10:0));
+      ctx.save();ctx.translate(0,-100-(sign===1?s*10:0)-(q?.shocked?38:q?.curious&&sign===1?32:0));
+      if(q?.hurt)ctx.rotate(.55);
+      if(q?.grumpy)ctx.rotate(-.22);
       shape(green?'M-85 14 Q-72 36 -35 29 L65 -2 L76 -27 Q20 -16 -85 14':'M-86 28 Q-50 -12 72 -30 Q-22 -4 -53 23Z',ink);
       ctx.restore();
       if(b>.84){
         shape(s>.6?'M-81 14 Q0 -70 87 1 Q4 -49 -81 14':'M-84 -3 Q-4 61 92 -16 Q10 33 -84 -3',ink,12);
       }else{
-        ctx.translate(0,18*b);ctx.scale(1,1-b*.91);
+        ctx.translate(0,18*b);ctx.scale(1,(1-b*.91)*(q?.shocked?1.32:1));
         if(!green)ctx.rotate(-.13);
         const eye='M-82 -34 Q-83 48 -4 50 Q74 54 87 -42 Z';
         shape(eye,'#fffaf2');ctx.save();ctx.clip(new Path2D(eye));
@@ -60,7 +63,13 @@ export function face(head,green){
       ctx.restore();
     }
     ctx.save();ctx.translate(0,174);ctx.scale(1.21,1.21);
-    if(s<0)shape('M-26 9 Q0 -15 26 9','#853732',8);
+    if(mouth>.06 || q?.talking){
+      const width=q.shape==='round'?20:q.shape==='wide'?48:33;
+      if(mouth>.06 && q.shape!=='closed'){
+        oval(0,1,width,5+mouth*38,'#722234');
+        if(mouth>.3)oval(0,mouth*21,width*.68,mouth*12,'#f78883');
+      }else shape('M-24 0 Q0 7 24 0','#883831',7);
+    }else if(s<0)shape('M-26 9 Q0 -15 26 9','#853732',8);
     else if(s>.75){
       shape('M-41 -4 Q-13 12 40 -5 Q26 48 0 44 Q-31 46 -41 -4','#762439');
       shape('M-25 18 Q0 3 26 18 Q0 57 -25 18','#f78779');

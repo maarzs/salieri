@@ -7,9 +7,9 @@ export const deskImage=new Image();
 deskImage.src=deskUrl;
 
 // Standalone focused-work desk overlay for body doubling. 500x500 canvas.
-export function drawDesk(ctx: CanvasRenderingContext2D, male: boolean, t: number, still: boolean): void {
+export function drawDesk(ctx: CanvasRenderingContext2D, male: boolean, t: number, still: boolean, tiny=false): void {
   ctx.save();
-  ctx.translate(10,0);
+  ctx.translate(10,tiny?24:0);
   const w = still ? 0 : t;
   const ink = '#3b2a20';
   const line = (width: number, color = ink) => { ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.lineWidth = width; ctx.strokeStyle = color; };
@@ -45,7 +45,7 @@ export function drawDesk(ctx: CanvasRenderingContext2D, male: boolean, t: number
   ctx.beginPath(); ctx.moveTo(246, penY + 1); ctx.lineTo(penX + 1, penY + 1); line(2, 'rgba(45,51,64,.65)'); ctx.stroke();
 
   const lift = writing ? Math.sin(writePhase * 30) * 3 * dwell : 2.4;
-  for (const side of [-1,1] as const) {
+  if(!tiny)for (const side of [-1,1] as const) {
     const arm=armPose(male,side,0,0);
     const shoulder={x:arm.shoulder.x-10,y:arm.shoulder.y};
     const target={x:side<0 ? 173 : penX+16,y:300-lift};

@@ -5,6 +5,7 @@ import type {JobProp} from './pocketArt';
 import type {Outfit} from '../utils/pet';
 import {shrinkPicture,validatePocket} from '../utils/pocketFiles';
 import Packer from '../utils/pack.worker?worker';
+import {playCue} from '../utils/sfx';
 import './pocket.css';
 
 const size=(n:number)=>n<1024?n+' B':n<1048576?Math.ceil(n/1024)+' KB':(n/1048576).toFixed(1)+' MB';
@@ -29,6 +30,7 @@ export function Pocket({files,change,close,character,motion,outfit,error,setErro
   const job:JobProp|undefined=error?'oops':result?'packed':busy==='Packing'?'parcel':!file?undefined:
     picture(file)?'picture':files.length>1?'parcel':'paper';
   useEffect(()=>()=>worker.current?.terminate(),[]);
+  useEffect(()=>{if(result)playCue('pack');},[result]);
   useEffect(()=>{
     if(!result){setLink('');return;}
     const url=URL.createObjectURL(result.blob);

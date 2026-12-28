@@ -88,9 +88,9 @@ export function figure(stage,kind){
     root.add(m);effects.push(m);
   }
   let prev,weight=1;
-  function update(action,t,clock,dt,gx,gy){
+  function update(action,t,clock,dt,gx,gy,frame){
     const p=pose(kind,action,t,clock+(g?0:1.29));
-    const a=1-Math.exp(-dt*13);
+    const a=frame?.snap ? 1 : 1-Math.exp(-dt*13);
     if(action==='carry'){p.smile=-.5;p.blush=.65;p.armL=p.armR=1.14;p.liftL=p.liftR=.92;p.legL=Math.sin(t*10)*.4;p.legR=-p.legL;}
     if(action==='perform'&&!g)p.liftR=.28+.17*Math.sin(t*7.3);
     waving=T.MathUtils.lerp(waving,+(action==='wave'),a);
@@ -98,6 +98,30 @@ export function figure(stage,kind){
       p.liftR=1.01;
       p.armR=2.09+.34*Math.sin(t*6.3);
       p.smile=.84;
+    }
+    if(frame){
+      const {pose:q,tilt,still,seat,stride,passing}=frame;
+      if(action==='walk'){
+        // Window displacement owns the stride. The feet must stop when Windows stops.
+        p.legL=-stride*.46;p.legR=-p.legL;
+        p.stepL=Math.max(0,-passing)*.13;p.stepR=Math.max(0,passing)*.13;
+        p.liftL=stride*.34;p.liftR=-p.liftL;
+        p.sway=stride*.035;p.lean=stride*.035;p.yaw=-passing*.08;
+      }
+      if(seat){p.legL=1.23;p.legR=1.17;p.stepL=p.stepR=.026;}
+      p.blink=action==='sleep'||action==='pat'?1:q.closed;
+      if(q.hurt||q.grumpy||action==='carry')p.smile=-.6;
+      else if(q.happy)p.smile=Math.max(p.smile,.68);
+      if(q.shocked || q.curious)p.smile=.12;
+      p.tilt-=q.angle*.72+tilt*.08;p.lean-=tilt*.135;
+      p.nod+=q.nod*.014;p.bounce-=q.rise*.006;
+      p.hair-=q.lag*.58;
+      p.blush=Math.max(p.blush,q.blush*.6);
+      p.armL+=q.reach*.63;p.armR+=q.reach*.63;
+      if(q.listening){p.tilt+=.11;p.turn+=.08;}
+      if(q.curious){p.tilt-=.1;p.turn-=.06;}
+      if(frame.writing){p.liftL=1.04;p.liftR=1.18;p.armR=.08;}
+      if(still){p.sway=p.bounce=p.yaw=p.lean=p.hair=0;}
     }
     if(prev)for(const k of Object.keys(p))if(k!=='blink')p[k]=T.MathUtils.lerp(prev[k],p[k],a);
     prev=p;
@@ -108,7 +132,7 @@ export function figure(stage,kind){
     body.rotation.set(0,p.yaw,p.lean);
     head.rotation.set(p.nod+gy*.115*attention,p.turn+gx*.24*attention,p.tilt,'YXZ');
     loose.rotation.z=p.hair*.75-p.tilt*.52;tuft.rotation.z=p.hair*2.7;
-    draw(p,gx*attention,gy*attention);
+    draw(p,gx*attention,gy*attention,frame?.pose);
     prop.visible=weight>.02;prop.scale.setScalar(weight);
     if(g){
       const sip=Math.max(0,Math.sin(Math.min(1,(t%3.2)/1.152)*Math.PI));
@@ -120,15 +144,24 @@ export function figure(stage,kind){
       arm.position.z=s>0?waving*.238:0;
       arm.position.x=s*(.353+(s>0?waving*.046:0));
       arm.rotation.set(-p['lift'+side],0,s*p['arm'+side],'ZXY');
-      if(g){
+      if(frame?.object){
+        const pos=frame.object;
+        const ball=frame.item==='ball';
+        reach.set(s*(frame.item==='book' ? .249 : .194),ball?1.12:pos.y-.052,ball ? .72 : pos.z+.08).sub(arm.position);
+        arm.scale.y=reach.length()/.652;
+        arm.quaternion.setFromUnitVectors(down,reach.normalize());
+        hand.visible=true;hand.scale.setScalar(1);
+      }else if(g){
         reach.set(s*.312,prop.position.y-.092,prop.position.z-.13).sub(arm.position);
         arm.scale.y=1+hold*(reach.length()/.536-1);
         target.setFromUnitVectors(down,reach.normalize());
         arm.quaternion.slerp(target,hold);
         hand.scale.setScalar(Math.max(.001,1-hold));hand.visible=hold<.97;
       }
+      if(!g&&!frame?.object)arm.scale.y=1;
       leg.rotation.x=-p['leg'+side];leg.position.y=.677+p['step'+side];
     }
+
     for(const [j,m] of effects.entries()){
       const love=action==='pat';
       m.visible=love||(!g&&action==='perform'&&j%2===0);
@@ -140,5 +173,5 @@ export function figure(stage,kind){
     }
     return p;
   }
-  return {root,head,update};
+  return {root,head,body,update};
 }

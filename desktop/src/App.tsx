@@ -58,6 +58,7 @@ export const App: React.FC = () => {
   const checks=useCheckIns(clock);
   const [tray,setTray]=useState<'pocket'|'checkins'>();
   const [orbit,setOrbit]=useState(false);
+  useEffect(()=>{if(orbit)playCue('open');},[orbit]);
   // Keep unsent text in this window only, never in history or model context.
   const {chatId,drafts,draft,setDraft,selectChat,recovery}=useChatDrafts();
   const [reading,setReading] = useState(false);

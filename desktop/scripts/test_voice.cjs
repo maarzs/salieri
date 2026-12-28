@@ -319,6 +319,10 @@ function soundRig() {
     currentTime = 0;
     state = 'suspended';
     createGain = node;
+    sampleRate = 24000;
+    createBuffer(_,length){return {getChannelData:()=>new Float32Array(length)};}
+    createBufferSource(){return Object.assign(this.createOscillator(),{type:'noise'});}
+    createBiquadFilter(){return {...node(),frequency:param};}
     resume() {return ready.then(()=>{this.state = 'running';});}
     createOscillator(){
       const source = {...node(), frequency:param, start(t){this.startAt=t;}, stop(t=0){this.stopAt=t;}};
@@ -355,5 +359,23 @@ test('quiet hours or zero volume cancel a pending cue even after re-enabling',as
     assert.equal(sources.length,0);
     sfx.playCue('pat');
     assert.ok(sources.length>0);
+  }
+});
+
+test('interaction cues layer foley and tones, rate-limit repeats and stop on mute', async()=>{
+  for(const cue of ['lift','land','open','pack','pat','poke','ball','sip','bite','read']){
+    const {sfx,sources,unlock}=soundRig();
+    sfx.playCue(cue);
+    await unlock();
+    assert.ok(sources.some(s=>s.type==='noise'),cue);
+    assert.ok(sources.some(s=>s.type!=='noise'),cue);
+    assert.ok(sources.every(s=>s.startAt>=0&&s.stopAt>s.startAt&&s.stopAt<1),cue);
+    const n=sources.length;
+    sfx.playCue(cue);
+    assert.equal(n,sources.length);
+    sfx.setSfxVolume(0);
+    assert.ok(sources.every(s=>s.disconnected&&s.stopAt===0));
+    sfx.playCue('timer');
+    assert.equal(n,sources.length);
   }
 });

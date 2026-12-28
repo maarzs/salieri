@@ -70,6 +70,7 @@ def main():
     with ZipFile(temporary, "w", compression=ZIP_DEFLATED, compresslevel=4) as archive:
         archive.write(executable, "Salieri AI.exe")
         archive.write(ROOT / "LICENSE", "LICENSE")
+        archive.write(DESKTOP / "node_modules/three/LICENSE", "THREE-LICENSE.txt")
         archive.write(ROOT / "docs/VOICE.md", "VOICE.md")
         for name in FILES:
             archive.write(MODEL / name, Path("backend/speech_model") / name)
