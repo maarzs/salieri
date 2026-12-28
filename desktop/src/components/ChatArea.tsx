@@ -30,7 +30,7 @@ interface ChatAreaProps extends LibraryProps {
 }
 
 export const ChatArea: React.FC<ChatAreaProps> = ({
-  onClearHistory, drafts, card, character, board, onChoice, onStart, onKeep, connected, onSend, onPlan, send, onActions, localOnly, disabled, onStop, speaking,
+  onClearHistory, drafts, recovery, card, character, board, onChoice, onStart, onKeep, connected, onSend, onPlan, send, onActions, localOnly, disabled, onStop, speaking,
   messages,
   messagesEndRef, scrollHeight, chatId,
   isThinking,
@@ -100,7 +100,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   }, [target, messages, loadingMore, hasMore, onLoadMore, connected]);
   return (
     <div className="chat-area">
-      <ChatLibrary onClearHistory={onClearHistory} drafts={drafts} localOnly={localOnly} onActions={onActions} send={send} disabled={disabled || loadingMore} isThinking={isThinking} speaking={speaking}
+      <ChatLibrary recovery={recovery} onClearHistory={onClearHistory} drafts={drafts} localOnly={localOnly} onActions={onActions} send={send} disabled={disabled || loadingMore} isThinking={isThinking} speaking={speaking}
         onStop={onStop} onJump={setTarget}/>
       {missed && <AlertActions key={missed.id} alert={missed} missed send={send} disabled={!connected || disabled} />}
       <dialog className="keep-note" ref={dialog} aria-labelledby="keep-title">

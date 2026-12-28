@@ -1,5 +1,5 @@
 """Shared local operations for the planner and typed commands."""
-from datetime import date
+from datetime import date, datetime
 from tools.routines import apply_routine, routines
 import math
 import time
@@ -50,6 +50,15 @@ def _when(data):
     if type(when) not in (float, int) or not time.time() < when < 253370764800:
         raise ValueError("Choose a time in the future.")
     return when
+
+
+def _repeat(data, fire_at):
+    repeat = data.get("recurring")
+    if repeat not in (None, "daily", "weekdays", "weekly"):
+        raise ValueError("Choose daily, weekdays, weekly, or no repeat.")
+    if repeat == "weekdays" and datetime.fromtimestamp(fire_at).weekday() >= 5:
+        raise ValueError("Choose a weekday for the first reminder.")
+    return repeat
 
 
 def _seconds(data):
@@ -136,7 +145,8 @@ def _apply(data, store, memory):
     elif action == "remove_task":
         db.execute("DELETE FROM tasks WHERE id=?", (ident,))
     elif action == "add_reminder":
-        store.add_reminder(_text(data), _when(data))
+        when = _when(data)
+        store.add_reminder(_text(data), when, _repeat(data, when))
     elif action in ("dismiss", "snooze_alert"):
         row = db.execute("SELECT message FROM recent_alerts WHERE id=?", (ident,)).fetchone()
         if not row:
@@ -146,8 +156,13 @@ def _apply(data, store, memory):
             store.add_reminder(row[0], time.time()+_seconds(data))
     elif action in ("edit_reminder", "snooze", "remove_reminder"):
         if action == "edit_reminder":
-            cur = db.execute("UPDATE reminders SET message=?, fire_at=? WHERE id=? AND kind='reminder'",
-                             (_text(data), _when(data), ident))
+            message, when = _text(data), _when(data)
+            if "recurring" in data:
+                cur = db.execute("UPDATE reminders SET message=?, fire_at=?, recurring=? WHERE id=? AND kind='reminder'",
+                                 (message, when, _repeat(data, when), ident))
+            else:
+                cur = db.execute("UPDATE reminders SET message=?, fire_at=? WHERE id=? AND kind='reminder'",
+                                 (message, when, ident))
         elif action == "snooze":
             cur = db.execute("UPDATE reminders SET fire_at=fire_at+? WHERE id=? AND kind='reminder'",
                              (_seconds(data), ident))

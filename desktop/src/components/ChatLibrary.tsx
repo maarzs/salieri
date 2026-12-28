@@ -13,6 +13,7 @@ type Result = {
 
 export type LibraryProps = {
   onClearHistory: () => void;
+  recovery:{remember:boolean; toggle:(on:boolean)=>void; error:string};
   drafts: ReadonlyMap<number, string>;
   onActions:()=>void;
   localOnly:boolean;
@@ -23,7 +24,7 @@ export type LibraryProps = {
   onStop: () => void;
 };
 
-export function ChatLibrary({onClearHistory, drafts, onActions,send, disabled, speaking, isThinking, onStop, onJump}: LibraryProps & {onJump: (id:string) => void}) {
+export function ChatLibrary({onClearHistory, drafts, recovery, onActions,send, disabled, speaking, isThinking, onStop, onJump}: LibraryProps & {onJump: (id:string) => void}) {
   const modal = useRef<HTMLDialogElement>(null);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [active, setActive] = useState<number>();
@@ -157,6 +158,12 @@ export function ChatLibrary({onClearHistory, drafts, onActions,send, disabled, s
         {more && hits.length > 0 && <button disabled={locked}
           onClick={() => request('search',{query, before:hits.at(-1)?.id})}>More matches</button>}
       </div>
+      <label className="recover-drafts">
+        <input type="checkbox" checked={recovery.remember} onChange={e=>recovery.toggle(e.target.checked)}/>
+        Remember unsent text on this device
+      </label>
+      {recovery.remember && <small>Last 20 text drafts. Turn off to erase saved copies.</small>}
+      {recovery.error && <small role="alert">{recovery.error}</small>}
       <p role="status">{busy ? 'Working…' : notice || 'Saved memories are shared across chats.'}</p>
       <button className="settings-btn" disabled={locked || !threads.find(t=>t.id === active)?.count}
         onClick={() => request('export')}>Export current chat to Downloads (.txt)</button>

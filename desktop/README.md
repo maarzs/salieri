@@ -11,6 +11,12 @@ If you have a local build, open `release/win-unpacked/Salieri AI.exe` directly. 
 
 ## New in 0.7.1
 
+- In **Companion → Room → Garden**, choose a seed. Water it once per day or finish focus sessions to grow it. After three steps, pick your flower to unlock a postcard stamp. Your plant can wait as long as you like.
+- Type “make a postcard” or “buat kartu pos”. Choose a scene, pose and caption for your companion in their current outfit. **Copy image** or **Save PNG** produces a 1000 × 800 image locally.
+- Press **Ctrl+K**, type `1:30 tea` and press Enter for a 90-second timer. Try `task buy rice`, `note book list` or `remind water plants` to open a planner draft. Reminders can repeat daily, on weekdays or weekly.
+- **Chats → Remember unsent text on this device** is off by default. When enabled, the app saves up to 20 drafts of up to 20,000 characters each in plain text in local WebView storage. Attachments stay out of storage. Turning this off erases persisted drafts and leaves the current session’s text in place.
+- Use **Wrap** on long lines of code in replies, or copy the whole code block with one click.
+
 - Open **••• → Plan** on a message to draft a task, note or reminder. You can edit the text and date before saving. The chat and your composer draft stay in place. Use **Ctrl+K** and type a few words to find saved items again.
 - Open **Chats** and choose **Pin** to keep up to ten conversations at the top. Only their IDs are saved in local browser storage.
 - Search **Ctrl+K** for **pomodoro**. Pick Sprint, Classic or Deep, or set your own focus time, break and number of rounds. A break starts when the work timer finishes. Press play to begin the next round. The time estimate includes the final break. **Planner → Week** shows your best focus day, average session and comparison with the previous seven days.

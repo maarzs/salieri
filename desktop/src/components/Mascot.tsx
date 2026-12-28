@@ -41,6 +41,7 @@ interface MascotProps {
   onWave?: () => void;
   onResize?: (step:number)=>void;
   preview?:string;
+  onStillFrame?:(canvas:HTMLCanvasElement)=>void;
   outfit?: Outfit;
   reaction?: Reaction;
   onPoke?: (streak: number) => void;
@@ -49,7 +50,7 @@ interface MascotProps {
 
 export const Mascot: React.FC<MascotProps> = ({
   character, emotion, isSpeaking, speechLevel, speechShape, status = 'idle',
-  onClick, onPoke, onPetMenu, onPat, onWave, onResize, preview, onCarry, shelf, work, rare, gait, step, outfit, reaction, size = 'normal', motionMode = 'full',
+  onClick, onPoke, onPetMenu, onPat, onWave, onResize, preview, onStillFrame, onCarry, shelf, work, rare, gait, step, outfit, reaction, size = 'normal', motionMode = 'full',
 }) => {
   const activePack=React.useContext(PackContext);
   const pack=activePack?.avatar===character ? activePack : undefined;
@@ -165,6 +166,7 @@ export const Mascot: React.FC<MascotProps> = ({
       if (rare) drawRare(ctx!,rare.kind,age,p.still);
       el.hidden = false;
       img.hidden = true;
+      if(p.still)onStillFrame?.(el);
       if (!p.still) timer = setTimeout(queue, pose.fast || moment || held || tilt || gait || rare ? 12 : pose.asleep ? 136 : 67);
     }
     function begin() {
@@ -216,7 +218,7 @@ export const Mascot: React.FC<MascotProps> = ({
       unsub?.then(fn => fn());
       wake.current = () => {};
     };
-  }, [character, size, motionMode, pack, preview, step]);
+  }, [character, size, motionMode, pack, preview, step, onStillFrame]);
 
   const poke = () => {
     const p = input.current;

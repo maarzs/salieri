@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { restoreGarden, tendGarden, type Gardening } from '../utils/garden';
 import { restoreHome, secrets, type Home } from '../utils/home';
 import { remember, restoreJournal, type Moment } from '../utils/moments';
 import type { RareKind } from '../components/rareArt';
@@ -13,11 +14,12 @@ const clips = import.meta.glob<string>('../assets/reactions/*.wav', {eager:true,
 function read(key:string) {
   try { return localStorage.getItem(key); } catch { return null; }
 }
+const gardenKey='salieri.garden.v1';
 const homeKey = 'salieri.home.v1', journalKey = 'salieri.journal.v1';
 const key = 'salieri.pet.v1';
 export type Reaction = { activity: Activity; start: number; idle?: boolean };
 
-export function usePet(male: boolean, board: Board | null | undefined, allowIdle: boolean, card?:Card, pack?:Pack) {
+export function usePet(male: boolean, board: Board | null | undefined, allowIdle: boolean, card?:Card, pack?:Pack, lastFocus=0) {
   const [open, setOpen] = useState(false);
   const [pet, setPet] = useState(() => {
     try { return restorePet(localStorage.getItem(key), Date.now()); }
@@ -27,6 +29,9 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
   const [line, setLine] = useState('');
   const [unsaved, setUnsaved] = useState(false);
   const [home,setHome]=useState(()=>restoreHome(read(homeKey)));
+  const [garden,setGarden]=useState(()=>restoreGarden(read(gardenKey),lastFocus));
+  const tend=useCallback((action:Gardening)=>setGarden(g=>tendGarden(g,action)),[]);
+  useEffect(()=>{if(lastFocus)tend({type:'focus',end:lastFocus});},[lastFocus,tend]);
   const [journal,setJournal]=useState(()=>restoreJournal(read(journalKey)));
   const [rare,setRare]=useState<{kind:RareKind;start:number}>();
   const sequence=useRef(secrets());
@@ -95,12 +100,13 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
   useEffect(() => {
     try {
       localStorage.setItem(key, JSON.stringify(pet));
+      localStorage.setItem(gardenKey,JSON.stringify(garden));
       localStorage.setItem(homeKey,JSON.stringify(home));
       localStorage.setItem(journalKey,JSON.stringify(journal));
       setUnsaved(false);
     }
     catch { setUnsaved(true); }
-  }, [pet,home,journal]);
+  }, [pet,home,journal,garden]);
   useEffect(() => {
     const timer = setInterval(() => dispatch({type:'tick'}), 60000);
     return () => clearInterval(timer);
@@ -153,6 +159,6 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
   }, [allowIdle, open, pet.mode, reaction, line, discover]);
 
   const favorite=pack?.favorite ?? (male?'coffee':'tea');
-  return {favorite,home,configure,journal,record,secret,rare,open, setOpen, pet, dispatch, line, unsaved,
+  return {favorite,garden,tend,home,configure,journal,record,secret,rare,open, setOpen, pet, dispatch, line, unsaved,
     reaction: reaction?.idle && (!allowIdle || open) ? undefined : reaction};
 }

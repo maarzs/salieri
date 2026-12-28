@@ -120,6 +120,96 @@ async function chat(page,width=420,height=680){
   await page.locator('.chat-nav').waitFor();
   await page.locator('canvas:visible').waitFor();
 }
+async function creativeDesk(){
+  const page=await open();
+  await chat(page);
+  async function action(name){
+    await page.keyboard.press('Control+k');
+    const field=page.getByRole('combobox',{name:'Search actions and tasks'});
+    await field.fill(name);
+    await field.press('Enter');
+  }
+  const plant=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('salieri.garden.v1')));
+  await action('garden');
+  await button(page,'Plant Tulip');
+  await button(page,'Water');
+  await page.locator('.garden-stage button:disabled').waitFor();
+  assert.equal((await plant()).growth,1);
+  await snap(page,'garden-sprout');
+  await button(page,'Room');
+  await page.locator('[data-item=plant]').click();
+  assert.equal((await plant()).growth,1);
+  // Exercise a recovered focus session and a second day of watering.
+  await page.evaluate(()=>{
+    const g=JSON.parse(localStorage.getItem('salieri.garden.v1'));
+    localStorage.setItem('salieri.garden.v1',JSON.stringify({...g,watered:'2026-05-07',lastFocus:0}));
+    localStorage.setItem('salieri.focus.v1',JSON.stringify({blocks:[{end:Date.now()-10000,minutes:10}],active:null}));
+  });
+  await page.reload();
+  await chat(page);
+  await action('garden');
+  assert.equal((await plant()).growth,2);
+  await button(page,'Water');
+  await page.getByRole('button',{name:'Pick flower'}).waitFor();
+  await snap(page,'garden-bloom');
+  await button(page,'Pick flower');
+  assert.equal((await plant()).blooms.tulip,1);
+  await button(page,'Care');
+  await button(page,'Wardrobe');
+  await page.locator('.pet-grid button').filter({hasText:'Cat ears'}).click();
+  await button(page,'Diary');
+  await button(page,'Postcard');
+  await page.getByLabel('Postcard caption').fill('You did it. Time for a little tea!');
+  const exportBtn=page.getByRole('button',{name:'Save PNG'});
+  await page.locator('.card-save:enabled').waitFor();
+  assert.equal(await page.getByLabel('Postage stamp').inputValue(),'tulip');
+  await snap(page,'postcard-lake');
+  const initial=await page.locator('.postcard>canvas').evaluate(c=>c.toDataURL());
+  await button(page,'Read');
+  await page.locator('.card-save:enabled').waitFor();
+  assert.notEqual(initial,await page.locator('.postcard>canvas').evaluate(c=>c.toDataURL()));
+  await button(page,'Study');
+  await page.locator('.card-save:enabled').waitFor();
+  await snap(page,'postcard-study');
+  const [png]=await Promise.all([
+    page.waitForEvent('download',{timeout:9000}),
+    exportBtn.click().then(async()=>{
+      await page.locator('.postcard [role=status]').filter({hasText:/PNG/}).waitFor();
+      assert.equal(await page.locator('.postcard [role=status]').innerText(),'PNG download requested.');
+    })
+  ]);
+  assert.match(png.suggestedFilename(),/^2026-05-08-Salieri.*\.png$/);
+  const bytes=fs.readFileSync(await png.path());
+  const image=PNG.sync.read(bytes);
+  assert.deepEqual([image.width,image.height],[1000,800]);
+  assert.equal(bytes.toString('base64'),(await page.locator('.postcard>canvas').evaluate(c=>c.toDataURL())).split(',')[1]);
+  fs.writeFileSync(path.join(out,'export-postcard.png'),bytes);
+  await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+    write:async items=>{window.imageSize=(await items[0].getType('image/png')).size;}
+  }}));
+  await button(page,'Copy image');
+  await page.getByText('Image copied.',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>window.imageSize),bytes.length);
+  await button(page,'Close companion');
+  await action('task Pick up the flowers');
+  await page.locator('.agenda textarea').waitFor();
+  await page.locator('.date-picks button').filter({hasText:'Mon'}).click();
+  assert.equal(await page.getByLabel('Due',{exact:true}).inputValue(),'2026-05-11');
+  await snap(page,'date-picks');
+  await button(page,'Close planner');
+  const sample='echo\n'+'abc'.repeat(55);
+  await page.evaluate(code=>{
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async str=>{window.copied=str;}}});
+    const ticks=String.fromCharCode(96).repeat(3);
+    window.visual.emit({type:'history',history:[{id:999,source:'ai',timestamp:Date.now(),user_message:'Can I copy the code?',response:ticks+'\n'+code+'\n'+ticks}]});
+  },sample);
+  await button(page,'Copy code');
+  assert.equal(await page.evaluate(()=>window.copied),sample);
+  await button(page,'Wrap lines');
+  await snap(page,'code-wrap');
+  await page.close();
+}
+
 async function testHome(){
   const p=await open('animate');
   const mascot=p.locator('.app-container--compact > .mascot');
@@ -738,7 +828,8 @@ const spriteOnly=process.argv.includes('--sprites');
 try {
   if(spriteOnly) await sprites();
   else if(process.argv.includes('--studio')) await studioAndClipboard();
-  else {await studioAndClipboard(); await testHome(); await scenes();}
+  else if(process.argv.includes('--desk')) await creativeDesk();
+  else {await studioAndClipboard(); await creativeDesk(); await testHome(); await scenes();}
 } finally {await browser.close();}
 if(spriteOnly) process.exit(failures.length ? 1 : 0);
 

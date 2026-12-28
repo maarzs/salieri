@@ -16,7 +16,7 @@ const root = createRoot(document.querySelector('#root'));
 const now = Date.now();
 const blocks = [20, 0, 60, 30, 90, 45, 25].flatMap((minutes,i)=>
   minutes ? [{minutes,end:now-(6-i)*86400000}] : []);
-localStorage.setItem(storageKey, JSON.stringify({active:null,blocks}));
+if(!localStorage.getItem(storageKey))localStorage.setItem(storageKey, JSON.stringify({active:null,blocks}));
 
 if (phase) {
   const voice = {phase,level:.78,notice:'',heard:phase==='listening'?'':'What’s on my schedule today?',

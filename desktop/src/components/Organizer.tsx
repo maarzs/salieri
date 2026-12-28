@@ -2,13 +2,15 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon';
 import { Routines, type Routine } from './Routines';
 import { FocusWeek } from './FocusWeek';
+import {nextTaskDate,dayDistance} from '../utils/taskDates';
+import {RepeatPicker} from './RepeatPicker';
 import { Actions } from './Actions';
 import type {Focus} from '../utils/focus';
 import './organizer.css';
 
 type Plan = import('../utils/focusPlan').FocusPlan;
 type Tab = 'Week' | 'Today' | 'Tasks' | 'Reminders' | 'Notes';
-type Draft = { kind: Exclude<Tab, 'Today'|'Week'>; id?: number; title: string; day?: string };
+type Draft = { kind: Exclude<Tab, 'Today'|'Week'>; id?: number; title: string; day?: string; recurring?:string };
 type Send = (packet: Record<string, unknown>) => void;
 export type Board = {
   routines: Routine[];
@@ -46,7 +48,7 @@ export function Organizer({captureRef,board,send,focus,blocks,stats,onFocus,acti
   board?: Board | null; send: Send; focus: Focus|null; stats:{minutes:number;count:number};
   captureRef:React.Ref<import('./PlanMessage').Capture>;
   onFocus:(id?:number,minutes?:number,plan?:Plan)=>void; actions:boolean; closeActions:()=>void;
-  openPanel:(page:'Room'|'Diary'|'Life'|'Care'|'Stickers')=>void; studio:()=>void;
+  openPanel:(page:'Room'|'Diary'|'Life'|'Care'|'Stickers'|'Garden'|'Postcard')=>void; studio:()=>void;
   clipboard:()=>void; localOnly:boolean; toggleLocal:()=>void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -97,7 +99,14 @@ export function Organizer({captureRef,board,send,focus,blocks,stats,onFocus,acti
   const notes = (board?.notes ?? []).filter(n=>match(n.content));
   const filtering = !!query.trim() || scope!=='All';
   const addKind = tab==='Today' ? 'Tasks' : tab;
-  const edit = (value: Draft) => { setDraft(value); setRemove(false); };
+  const edit = (value: Draft) => {
+    if(value.kind==='Reminders' && value.id){
+      const original=board?.reminders.find(r=>r.id===value.id);
+      setDraft({...value,recurring:original?.recurring??''});
+    }else setDraft(value);
+    setRemove(false);
+  };
+  const invalidRepeat=draft?.recurring==='weekdays' && !!draft.day && [0,6].includes(new Date(draft.day).getDay());
   React.useImperativeHandle(captureRef,()=> (kind,title)=>{
     resetSearch();
     setTab(kind);
@@ -107,10 +116,11 @@ export function Organizer({captureRef,board,send,focus,blocks,stats,onFocus,acti
   });
   const save = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!draft) return;
+    if (!draft || (invalidRepeat&&!remove)) return;
     const type = draft.kind==='Notes'?'note':draft.kind==='Tasks'?'task':'reminder';
     const action = remove ? 'remove_'+type : draft.id ? 'edit_'+type : type==='note' ? type : 'add_'+type;
     request(action, draft.id, { title:draft.title, day:draft.day,
+      recurring:type==='reminder'?draft.recurring||null:undefined,
       when:type==='reminder' ? new Date(draft.day!).getTime()/1000 : undefined });
     setSaving(true);
   };
@@ -134,11 +144,11 @@ export function Organizer({captureRef,board,send,focus,blocks,stats,onFocus,acti
       }}
       focus={focus} start={start} tasks={board?.tasks.filter(t=>!t.done)??[]}
       timer={(seconds,title)=>request('add_timer',undefined,{seconds,title})}
-      planner={kind=>{
+      planner={(kind,title='')=>{
         const next = kind || 'Today';
         setTab(next);
         resetSearch();
-        if (kind) edit({kind,title:'',day:kind==='Tasks'?today:local(new Date(Date.now()+900000))});
+        if (kind) edit({kind,title,day:kind==='Tasks'?today:local(new Date(Date.now()+900000))});
         else setDraft(undefined);
         request();
         dialog.current?.showModal();
@@ -182,10 +192,20 @@ export function Organizer({captureRef,board,send,focus,blocks,stats,onFocus,acti
               value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})}/>
             {draft.kind!=='Notes' && <input required type={draft.kind==='Tasks'?'date':'datetime-local'} aria-label="Due"
               value={draft.day} onChange={e=>setDraft({...draft,day:e.target.value})}/>}
+            {draft.kind==='Reminders' && <RepeatPicker value={draft.recurring??''} day={draft.day??''}
+              onChange={recurring=>setDraft({...draft,recurring})}/>}
+            {draft.kind==='Tasks' && <div className="date-picks" role="group" aria-label="Quick dates">
+              {(['today','tomorrow','weekend','monday'] as const).map((target,i)=>{
+                const date=nextTaskDate(today,target);
+                return <button key={target} type="button" title={dayLabel(date,today)}
+                  aria-pressed={draft.day===date} onClick={()=>setDraft({...draft,day:date})}>
+                  {['Today','Tomorrow','Sat','Mon'][i]}</button>;
+              })}
+            </div>}
             <footer>
               {draft.id && <button type="button" className="danger" onClick={()=>setRemove(!remove)}>{remove?'Keep':'Delete'}</button>}
               <button type="button" onClick={()=>setDraft(undefined)}>Cancel</button>
-              <button type="submit" aria-pressed="true" formNoValidate={remove} disabled={saving || (!remove && (!draft.title.trim() || draft.title.length>500))}>
+              <button type="submit" aria-pressed="true" formNoValidate={remove} disabled={saving || (!remove && (invalidRepeat || !draft.title.trim() || draft.title.length>500))}>
                 {remove?'Confirm delete':'Save'}</button>
             </footer>
           </form> : <>
@@ -213,7 +233,7 @@ export function Organizer({captureRef,board,send,focus,blocks,stats,onFocus,acti
                 <input type="checkbox" checked={t.done} aria-label={t.title} onChange={()=>request('toggle_task',t.id)}/>
                 <span className={t.done?'done':''}>{t.title}
                   {(tab!=='Today' || t.day<today) && <small className={!t.done && t.day<today?'danger':''}>
-                    {!t.done && t.day<today && 'Overdue · '}{dayLabel(t.day,today)}
+                    {!t.done && t.day<today && 'Overdue '+dayDistance(t.day,today)+'d · '}{dayLabel(t.day,today)}
                   </small>}
                 </span>
                 {!t.done && !focus && <button onClick={()=>start(t.id)} title="Start 25 minutes of focus">

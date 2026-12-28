@@ -1,6 +1,6 @@
 import type { Action, Food, Wear } from './pet';
 
-export type PetCommand = Action | 'open' | 'Room' | 'Stickers' | 'Diary' | 'Life' | 'walk' | 'perch';
+export type PetCommand = Action | 'open' | 'Postcard' | 'Garden' | 'Room' | 'Stickers' | 'Diary' | 'Life' | 'walk' | 'perch';
 
 
 type Noun = {kind: 'food'; item: Food} | {kind: 'wear'; item: Wear};
@@ -29,6 +29,8 @@ export function parsePetCommand(text: string): PetCommand | null {
     .replace(/\s+/g, ' ').replace(/^(?:salieri,? )?(?:please,? )?/, '').replace(/,? please$/, '');
 
   const direct=s.replace(/^(?:can|could|would) you (?:please )?/, '').replace(/\?$/, '');
+  if (/^(?:open|show|visit)(?: me)? (?:the |your |our |my )?(?:window |flower )?garden$/.test(direct)||direct==='buka kebun') return 'Garden';
+  if (/^(?:open|make|create|take) (?:a |the |my )?postcard$/.test(direct)||direct==='buat kartu pos') return 'Postcard';
   if (/^(?:open|show)(?: me)? (?:the |your |our |my )?(?:companion |pet )?room$/.test(direct)) return 'Room';
   if (/^(?:open|show)(?: me)? (?:the |your |our |my )?(?:companion |pet )?(?:diary|sticker book)$/.test(direct)) return direct.endsWith('sticker book')?'Stickers':'Diary';
   if (/^(?:open|show)(?: me)? (?:the )?(?:companion|pet) settings$/.test(direct)) return 'Life';

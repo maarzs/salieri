@@ -91,7 +91,6 @@ button:hover:not(:disabled) { color: var(--ink); background: color-mix(in srgb, 
 .speech-bubble__read { display: block; font-size: 12px; font-weight: 600; margin-top: 4px; color: #216746; }
 .speech-bubble__text { white-space: normal; }
 .message code { font-size: .92em; padding: 1px 4px; border-radius: 4px; background: #0003; }
-.message .code-block { display: block; white-space: pre; overflow-x: auto; padding: 8px; }
 .speech-bubble__thinking, .loading-dots { display: flex; gap: 4px; padding: 6px 1px; }
 .speech-bubble__thinking span, .loading-dots span {
   width: 6px;
@@ -222,7 +221,7 @@ button:hover:not(:disabled) { color: var(--ink); background: color-mix(in srgb, 
 .welcome button span { color: var(--mint); font-size: 18px; }
 .welcome button:hover:not(:disabled) { background: transparent; color: var(--mint); }
 .message--salieri code { background: var(--lift); padding: 2px 5px; border-radius: 5px; }
-.message--salieri .code-block { padding: 10px; margin-top: 6px; }
+.message--salieri .code-pre code { padding:0; font-size:inherit; background:none; white-space:inherit }
 .music-note { position: absolute; right: calc(50% - var(--mascot-size)*.48); bottom: calc(70px + var(--mascot-size)*.7); font-size: 25px; color: var(--mint);
   animation: drift 1s ease-in-out infinite; pointer-events: none; text-shadow: 0 1px 3px #0007; }
 .app-container--expanded > :not(.title-bar) { animation: enter .18s ease-out; }

@@ -1,0 +1,27 @@
+.garden-view{margin:0 -15px 14px;position:relative;height:clamp(232px,42vh,360px);overflow:hidden;
+  background:linear-gradient(#081a2d8c,transparent 30%),url('../assets/illustrations/morning.webp') center 48%/cover}
+.garden-view:before{content:"";position:absolute;inset:81% 0 0;
+  background:repeating-linear-gradient(178deg,#542a160a 0 1px,transparent 1px 5px),linear-gradient(#fff2af,#e99e56 3%,#ce814e 60%,#ffc995 64%,#aa6135 68%,#632e21);
+  box-shadow:0 -4px 15px #35172723}
+.garden-pot,.garden-friend{position:absolute;bottom:6%;aspect-ratio:1;filter:drop-shadow(0 5px 3px #35151545)}
+.garden-pot{height:60%;left:63%;transform:translateX(-34%);bottom:5%}
+.garden-friend{height:76%;left:32%;transform:translateX(-50%)}
+.garden-friend button,.garden-friend button:hover:not(:disabled){width:100%;height:100%;padding:0;background:transparent}
+.garden-friend .mascot{width:100%;height:100%}
+.garden-stage,.garden-foot{display:flex;align-items:center;gap:14px;justify-content:space-between}
+.garden-stage{padding-top:9px;color:var(--muted)}
+.garden-stage strong{color:var(--ink)}
+.garden-stage>div{flex:1}
+.garden-stage progress{display:block;width:100%;margin-top:4px;accent-color:var(--mint);height:7px}
+.garden-stage button,.garden-foot button{background:var(--mint);color:var(--on-accent);padding:8px 14px;border-radius:24px;font-weight:650}
+.garden-seeds{display:grid;gap:8px;grid-template-columns:repeat(3,minmax(0,1fr));margin:10px 0}
+.garden-seeds button{flex-direction:column;background:var(--lift);border:1px solid transparent;padding:0 4px 8px;font-weight:600;gap:0;font-size:13px}
+.garden-seeds svg{height:65px;width:68px}
+.garden-seeds button[aria-pressed=true]{color:var(--mint);border-color:var(--mint)}
+.garden-seeds button:disabled{cursor:default;opacity:1}
+.garden-seeds small,.garden-foot small{color:var(--muted);font-size:12px}
+.garden-foot button{background:var(--lift);color:var(--mint);font-size:13px}
+@media (prefers-reduced-motion:no-preference){
+  .pet-panel:not([data-motion=still]) .garden-pot svg{transform-origin:50% 91%;animation:sprout .45s ease-out}
+}
+@keyframes sprout{0%{transform:scale(.92,.83)}55%{transform:scale(.99,1.06)}100%{transform:scale(1)}}

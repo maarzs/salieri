@@ -1,0 +1,113 @@
+.code-wrap {
+  white-space:normal;
+  position: relative;
+  margin: 8px 0;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--lift);
+  color: var(--ink);
+  overflow: hidden;
+  font-size: 12.5px;
+}
+
+.code-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--lift) 88%, var(--mint) 12%);
+}
+
+.code-lang {
+  margin-right: auto;
+  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font-size: 11px;
+  letter-spacing: .02em;
+  color: var(--muted);
+  text-transform: lowercase;
+}
+
+.code-btn {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.code-btn:hover,
+.code-btn:focus-visible {
+  color: var(--ink);
+  border-color: var(--mint);
+  outline: none;
+}
+
+.code-btn[aria-pressed="true"] {
+  color: var(--ink);
+  border-color: var(--mint);
+  background: color-mix(in srgb, var(--mint) 14%, transparent);
+}
+
+.code-pre {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink);
+  tab-size: 2;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+.code-pre:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: -2px;
+}
+
+.code-pre code {
+  display: block;
+  min-width: max-content;
+  user-select: text;
+}
+
+.code-wrap--wrap .code-pre {
+  overflow-x: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.code-wrap--wrap .code-pre code {
+  min-width: 0;
+}
+
+.code-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 420px) {
+  .code-wrap {
+  white-space:normal; font-size: 12px; border-radius: 8px; }
+  .code-pre { padding: 8px 10px; font-size: 11.5px; }
+  .code-btn { padding: 4px 6px; }
+}

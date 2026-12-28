@@ -51,6 +51,8 @@
 .action-key kbd { color:var(--muted); font:inherit; font-size:11px; border:1px solid var(--line); border-radius:4px; padding:1px 4px; }
 @media (max-width:390px) { .action-key kbd { display:none; } }
 .local-banner { font-size:12px; padding:8px 14px; background:var(--lift); color:var(--mint); }
+.agenda .date-picks{display:flex;flex-wrap:wrap;gap:5px}
+.agenda .date-picks button{background:var(--lift);padding:6px 9px}
 .planner.actions { width:min(92%,420px); height:auto; max-height:88%; }
 .planner.actions:has(form) {height:fit-content;overflow-y:auto}
 .planner.actions:has(form) form{flex:none}

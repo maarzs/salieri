@@ -224,3 +224,45 @@ test('soundscapes are deterministic, level matched and continuous at loop bounda
     assert.ok(Math.abs(data[0]-data.at(-1))<.25,scene);
   }
 });
+
+test('window garden credits water once per date and each new focus block once',()=>{
+  const {restoreGarden,tendGarden}=load('garden');
+  const initial=restoreGarden(null,500);
+  const plant=tendGarden(initial,{type:'plant',seed:'daisy'});
+  assert.equal(plant.seed,'daisy');
+  const water={type:'water',day:'2026-12-28'};
+  const watered=tendGarden(plant,water);
+  assert.equal(watered.growth,1);
+  assert.equal(tendGarden(watered,water),watered);
+  assert.equal(tendGarden(watered,{type:'focus',end:500}),watered);
+  assert.equal(tendGarden(watered,{type:'plant',seed:'tulip'}),watered);
+  const focus=end=>({type:'focus',end});
+  const bloom=tendGarden(tendGarden(watered,focus(1000)),focus(2000));
+  assert.equal(bloom.growth,3);
+  const later=tendGarden(bloom,focus(2500));
+  const picked=tendGarden(restoreGarden(JSON.stringify(later)),{type:'pick'});
+  assert.equal(picked.growth,0);
+  assert.equal(picked.blooms.daisy,1);
+  assert.equal(tendGarden(picked,focus(2500)),picked);
+  assert.equal(tendGarden(picked,water),picked);
+  assert.equal(tendGarden(picked,{type:'water',day:'2026-12-29'}).growth,1);
+});
+
+test('garden storage rejects bad dates, forged counts and unknown seeds',()=>{
+  const {restoreGarden,tendGarden}=load('garden');
+  assert.deepEqual(restoreGarden('{"seed":"nope"}'),restoreGarden(null));
+  const g=restoreGarden('{"seed":"tulip","growth":-1,"blooms":{"daisy":-1},"watered":"2026-02-30"}');
+  assert.equal(g.watered,'');
+  assert.equal(g.blooms.daisy,0);
+  assert.equal(tendGarden(g,{type:'water',day:'2026-02-29'}),g);
+  assert.equal(tendGarden(g,{type:'pick'}),g);
+});
+
+test('garden and postcard requests stay local without intercepting normal chat',()=>{
+  for (const query of ['open my garden','Could you show me our window garden?', 'buka kebun!'])
+    assert.equal(parse(query),'Garden',query);
+  for (const query of ['make a postcard','Salieri, please create a postcard.', 'buat kartu pos'])
+    assert.equal(parse(query),'Postcard',query);
+  for (const query of ['What should I plant in my garden?', 'show me the garden center nearby', 'make a postcard for my friend in French', 'buat kartu pos untuk ibu', 'remind me to water the garden'])
+    assert.equal(parse(query),null,query);
+});

@@ -1,3 +1,4 @@
+import {useChatDrafts} from './hooks/useChatDrafts';
 import { playCue, primeSfx, setSfxMuted } from './utils/sfx';
 import { PackContext, useActivePack, usePackSkin } from './utils/packStore';
 import { ClipboardTools } from './components/ClipboardTools';
@@ -50,29 +51,7 @@ export const App: React.FC = () => {
   const [board, setBoard] = useState<Board>();
   const [clock, setClock] = useState(Date.now);
   // Keep unsent text in this window only, never in history or model context.
-  const [{chatId, drafts}, setComposer] = useState({chatId: 0, drafts: new Map<number, string>()});
-  const draft = drafts.get(chatId) ?? '';
-  const setDraft = useCallback((next: React.SetStateAction<string>) => {
-    setComposer(({chatId, drafts}) => {
-      const text = typeof next === 'function' ? next(drafts.get(chatId) ?? '') : next;
-      const saved = new Map(drafts);
-      if (text) saved.set(chatId, text);
-      else saved.delete(chatId);
-      return {chatId, drafts:saved};
-    });
-  }, []);
-  const selectChat = useCallback((id: unknown) => {
-    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) return;
-    setComposer(state => {
-      if (state.chatId === id) return state;
-      const saved = new Map(state.drafts);
-      if (!state.chatId && saved.has(0)) {
-        saved.set(id, saved.get(0)!);
-        saved.delete(0);
-      }
-      return {chatId:id, drafts:saved};
-    });
-  }, []);
+  const {chatId,drafts,draft,setDraft,selectChat,recovery}=useChatDrafts();
   const [reading,setReading] = useState(false);
   const readId=useRef<string>();
   const [readError,setReadError]=useState('');
@@ -212,7 +191,7 @@ export const App: React.FC = () => {
   const displayName = card?.name || pack?.name || 'Salieri';
   const companion = usePet(selectedCharacter === 'male', board,
     !isExpanded && !showSettings && !isVoiceCall && !voiceBusy && !isSpeaking && !quiet && !desktop.quiet &&
-    !concentrating && !draft && !bubbleVisible && !rest && status === 'idle' && settings?.motion !== 'still', card, pack);
+    !concentrating && !draft && !bubbleVisible && !rest && status === 'idle' && settings?.motion !== 'still', card, pack, log.blocks.at(-1)?.end);
   const [roomPreview,previewRoom]=useState(false);
   useSoundscape(companion.home.scene,(roomPreview || concentrating) && !silenceEffects && !showSettings && !rest && !desktop.playing);
   const {dispatch: petAction, setOpen: setPetOpen} = companion;
@@ -764,7 +743,7 @@ export const App: React.FC = () => {
     }
     const action = !image && !choice && parsePetCommand(text);
     if (action === 'open') { openCompanion(); return; }
-    if (action==='Room' || action==='Stickers' || action==='Diary' || action==='Life') {
+    if (action==='Room' || action==='Garden' || action==='Postcard' || action==='Stickers' || action==='Diary' || action==='Life') {
       openCompanion();
       setInitialPage(action);
       return;
@@ -946,7 +925,7 @@ export const App: React.FC = () => {
             toolRequest.current={id,resolve,reject,timer:window.setTimeout(()=>cancelClipboard('Request timed out.'),50000)};
             if(!send({type:'clipboard_tool',id,action,content,language})) endTool('Reconnect to the local service.');
           })}/>}
-        <ChatArea onPlan={(kind,title)=>planMessage.current?.(kind,title)} onClearHistory={handleClearHistory} drafts={drafts} card={card} board={board} onChoice={(text,token)=>handleSendMessage(text,undefined,token)}
+        <ChatArea onPlan={(kind,title)=>planMessage.current?.(kind,title)} onClearHistory={handleClearHistory} drafts={drafts} recovery={recovery} card={card} board={board} onChoice={(text,token)=>handleSendMessage(text,undefined,token)}
           localOnly={!!settings?.local_only} onActions={()=>setActions(true)} send={chatSend} onSend={handleSendMessage} onStop={stopReply} disabled={inputDisabled} speaking={isSpeaking}
           character={selectedCharacter} onStart={text=>setDraft(prev=>prev ? prev+'\n'+text : text)}
           onKeep={text=>{pendingNote.current=true;sendMemory('save_memory',undefined,text);}}

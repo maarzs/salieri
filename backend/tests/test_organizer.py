@@ -171,3 +171,28 @@ def test_clock_calculation_crosses_midnight(ask, monkeypatch):
     for question in ("And what time will it be 25 minutes from now?", "what time is it in 25 minutes?"):
         reply = ask(question).text
         assert "00:15" in reply and "2027" in reply
+
+def test_planner_repeat_edits_persist_and_clear(store, memory_store):
+    monday = datetime.now().replace(hour=9, minute=0, second=0, microsecond=0)
+    monday += timedelta(days=7-monday.weekday())
+    fields = dict(title="Water plants", when=monday.timestamp())
+
+    def submit(action, **options):
+        return organize({**fields, "action":action, **options}, store, memory_store)
+
+    result = submit("add_reminder", recurring="weekdays")
+    row, = result["board"]["reminders"]
+    assert row["recurring"] == "weekdays"
+    ident = row["id"]
+    for invalid in ("", False, "monthly", ["weekly"]):
+        result = submit("edit_reminder", item_id=ident, title="Bad", recurring=invalid)
+        assert result["error"] and result["board"]["reminders"] == [row]
+    saturday = (monday+timedelta(days=5)).timestamp()
+    assert "error" in submit("add_reminder", when=saturday, recurring="weekdays")
+    assert "error" in submit("edit_reminder", item_id=ident, when=saturday, recurring="weekdays")
+    result = submit("edit_reminder", item_id=ident, title="Plants")
+    assert result["board"]["reminders"][0]["recurring"] == "weekdays"
+    for repeat in ("weekly", "daily", None):
+        result = submit("edit_reminder", item_id=ident, recurring=repeat)
+        saved, = store.list_reminders()
+        assert "error" not in result and saved["recurring"] == repeat

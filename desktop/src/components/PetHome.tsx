@@ -4,6 +4,8 @@ import { arrange, furniture } from '../utils/home';
 import { moments, stickers, type Moment } from '../utils/moments';
 import type { Trip } from '../utils/roam';
 import { playCue } from '../utils/sfx';
+import {gardenDay} from '../utils/garden';
+import {GardenFlower} from './GardenFlower';
 import { RoomObject, type RoomItem } from './RoomObject';
 import { Sticker } from './Illustration';
 import { useEffectsVolume } from './SoundControl';
@@ -18,7 +20,7 @@ export type HomeActions={
 };
 const labels:Record<RoomItem,string>={plant:'Water plant', lamp:'Switch lamp', books:'Read a book',radio:'Play music',pillow:'Take a nap',desk:'Focus for 25 minutes'};
 const spots=['Upper left','Upper right','Middle left','Middle right','Lower left','Lower right'];
-export function Room({pet:c,actions,children}:{pet:Pet;actions:HomeActions;children:ReactNode}) {
+export function Room({pet:c,actions,children,garden}:{garden:()=>void;pet:Pet;actions:HomeActions;children:ReactNode}) {
   const {layout,light,scene}=c.home;
   const volume=useEffectsVolume();
   const {previewRoom}=actions;
@@ -43,7 +45,11 @@ export function Room({pet:c,actions,children}:{pet:Pet;actions:HomeActions;child
     } else if (item==='plant') {
       c.secret('butterfly');
       playCue('sip');
-      tell('A little water for the fern.');
+      const day=gardenDay(Date.now());
+      c.tend({type:'water',day});
+      tell(c.garden.growth===3?'A flower is ready in the garden!':
+        c.garden.watered===day?'Already watered. A focus session helps it grow.':
+        c.garden.growth===2?'It bloomed! Pick it in the garden.':'A drink for our '+c.garden.seed+'.');
     } else if (item==='lamp') {
       c.configure({light:!light});
       c.secret('comet');
@@ -59,10 +65,11 @@ export function Room({pet:c,actions,children}:{pet:Pet;actions:HomeActions;child
       {layout.map((item,i)=><button key={i} className="home-prop" data-item={item} disabled={!editing && !item}
         aria-label={editing?spots[i]+', '+(item||'empty'):item?labels[item]:spots[i]}
         title={editing?spots[i]:item?labels[item]:undefined} onClick={()=>touch(item,i)}>
-        {item?<RoomObject item={item}/>:editing?'＋':null}
+        {item==='plant'?<GardenFlower seed={c.garden.seed} growth={c.garden.growth}/>:item?<RoomObject item={item}/>:editing?'＋':null}
       </button>)}
     </div>
     <div className="home-heading"><h2>My room</h2>
+      {!editing && <button onClick={garden}>{c.garden.growth===3?'In bloom!':'Garden'}</button>}
       <button aria-pressed={editing} onClick={()=>{edit(!editing);tell('');}}>{editing?'Done':'Decorate'}</button>
     </div>
     <div role="status" className="home-hint">{c.unsaved?'Changes will last until you quit.':editing?
@@ -88,7 +95,7 @@ export function Room({pet:c,actions,children}:{pet:Pet;actions:HomeActions;child
   </section>;
 }
 
-export function Diary({pet:c,albumOpen}:{pet:Pet;albumOpen:boolean}) {
+export function Diary({pet:c,albumOpen,postcard}:{pet:Pet;albumOpen:boolean;postcard:()=>void}) {
   const [album,show]=useState(albumOpen);
   const {entries,counts,stickers:earned}=c.journal;
   const items=entries.slice().reverse();
@@ -100,7 +107,7 @@ export function Diary({pet:c,albumOpen}:{pet:Pet;albumOpen:boolean}) {
       <button onClick={()=>show(!album)}>{album?'Diary entries':'Stickers · '+Object.keys(earned).length+'/'+moments.length}</button>
     </div>
     {c.unsaved && <div className="home-hint">Changes will last until you quit.</div>}
-    {!album && <div className="home-hint">The last 60 memories stay on this device.</div>}
+    {!album && <div className="home-heading home-hint"><span>Last 60 memories · This device</span><button onClick={postcard}>Postcard</button></div>}
     {album?<div className="album">
       <div className="sticker-preview" role="status">
         <Sticker kind={active} size={62}/>

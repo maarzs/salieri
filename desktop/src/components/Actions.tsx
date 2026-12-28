@@ -1,4 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
+import {parseQuickTimer} from '../utils/quickTimer';
 import {FocusPlanFields} from './FocusPlanFields';
 import type {FocusPlan} from '../utils/focusPlan';
 import type {Focus} from '../utils/focus';
@@ -12,9 +13,9 @@ type Props = {
   tasks:{id:number;title:string}[];
   board?:Board|null; openItem:(item:SearchItem)=>void;
   timer:(seconds:number,title:string)=>void;
-  openPanel:(page:'Room'|'Diary'|'Life'|'Care'|'Stickers')=>void;
+  openPanel:(page:'Room'|'Diary'|'Life'|'Care'|'Stickers'|'Garden'|'Postcard')=>void;
   studio:()=>void;
-  planner:(kind?:'Tasks'|'Notes'|'Reminders')=>void;
+  planner:(kind?:'Tasks'|'Notes'|'Reminders',title?:string)=>void;
 };
 
 export function Actions({clipboard,close,localOnly,toggleLocal,focus,start,tasks,board,openItem,timer,planner,openPanel,studio}:Props) {
@@ -50,6 +51,8 @@ export function Actions({clipboard,close,localOnly,toggleLocal,focus,start,tasks
     {title:'Local Only',hint:localOnly?'On · no model calls':'Off · model enabled',run:()=>setPage('privacy'),tags:'offline privacy'},
     {title:'Character studio',hint:'Saved packs and expressions',tags:'customize avatar character edit skin import export pack color motion',run:()=>finish(studio)},
     {title:'Room',hint:'Decorate or work together',tags:'companion pet home desk focus',run:()=>finish(()=>openPanel('Room'))},
+    {title:'Window garden',hint:'Grow flowers',tags:'pet plant seed grow water garden kebun',run:()=>finish(()=>openPanel('Garden'))},
+    {title:'Make a postcard',hint:'Pose and save a PNG',tags:'photo picture portrait postcard card kartu pos',run:()=>finish(()=>openPanel('Postcard'))},
     {title:'Stickers',hint:'View your collection',tags:'companion pet album diary',run:()=>finish(()=>openPanel('Stickers'))},
     {title:'Diary',hint:'Revisit shared moments',tags:'companion pet journal memories',run:()=>finish(()=>openPanel('Diary'))},
     {title:'Life',hint:'Walks, activities and sounds',tags:'companion pet idle stroll perch movement',run:()=>finish(()=>openPanel('Life'))},
@@ -69,6 +72,17 @@ export function Actions({clipboard,close,localOnly,toggleLocal,focus,start,tasks
     run:()=>finish(()=>openItem(item))
   }));
   results.push(...found);
+  const quick=parseQuickTimer(query);
+  const capture=query.trim().match(/^(task|note|remind|reminder|tugas|catat|ingatkan)[:\s]+(.+)$/i);
+  if(quick){
+    const {seconds,label}=quick;
+    const duration=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60]
+      .map((n,i)=>n?n+['h','m','s'][i]:'').filter(Boolean).join(' ');
+    results.unshift({title:'Start '+duration+(label?' · '+label:''),hint:'Timer',run:()=>finish(()=>timer(seconds,label))});
+  }else if(capture){
+    const kind=/^(task|tugas)$/i.test(capture[1])?'Tasks':/^(note|catat)$/i.test(capture[1])?'Notes':'Reminders';
+    results.unshift({title:capture[2],hint:'Draft '+kind.slice(0,-1).toLowerCase(),run:()=>finish(()=>planner(kind,capture[2]))});
+  }
   const current = index < results.length ? index : 0;
   useEffect(()=>{ dialog.current?.showModal(); },[]);
   useEffect(()=>{dialog.current?.querySelector<HTMLElement>('[data-first]')?.focus();},[page]);
@@ -82,7 +96,7 @@ export function Actions({clipboard,close,localOnly,toggleLocal,focus,start,tasks
     {page==='list' ? <>
       <input data-first role="combobox" aria-label="Search actions and tasks" aria-expanded="true" aria-controls="actions-list"
         aria-activedescendant={results.length?'action-'+current:undefined}
-        placeholder="Find actions, tasks, notes or reminders…" value={query} onChange={e=>{setQuery(e.target.value);setIndex(0);}}
+        placeholder="Search or type “3m tea”, “task call Sam”…" value={query} onChange={e=>{setQuery(e.target.value);setIndex(0);}}
         onKeyDown={e=>{
           if (e.nativeEvent.isComposing || !results.length) return;
           if (e.key==='Enter') { e.preventDefault(); results[current].run(); }

@@ -33,3 +33,6 @@
 .message--user :is(.message-info,.message-actions) button:hover { color: #fff; background: #ffffff20; }
 .message--system .message-info { justify-content: center; }
 .message--system .message-info button { color: var(--mint); }
+.chat-library .recover-drafts{display:flex;gap:8px;align-items:center;font-size:13px;cursor:pointer}
+.recover-drafts input{width:16px;height:16px;accent-color:var(--mint)}
+.chat-library .recover-drafts+small{font-size:12px;margin:-4px 0 0 24px;color:var(--muted)}

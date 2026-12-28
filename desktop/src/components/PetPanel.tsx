@@ -4,6 +4,8 @@ import { foods, items, level, mood, wearables, type Food, type Mode } from '../u
 import { Diary, Room, Life, type HomeActions } from './PetHome';
 import { strokeTracker } from '../utils/gestures';
 import { Mascot } from './Mascot';
+import {Postcard} from './Postcard';
+import {WindowGarden} from './WindowGarden';
 import {SavedLooks} from './SavedLooks';
 import { PetIcon } from './PetIcon';
 import { SoundControl } from './SoundControl';
@@ -83,8 +85,10 @@ export function PetPanel({name,companion,character,motionMode,actions,initialPag
       <SoundControl compact/>
       <button aria-label="Close companion" onClick={()=>setOpen(false)}>×</button>
     </header>
-    {page==='Room' ? <Room pet={companion} actions={actions}>{resident}</Room> :
-     page==='Diary' ? <Diary pet={companion} albumOpen={initialPage==='Stickers'}/> :
+    {page==='Postcard' ? <Postcard character={character} name={name} garden={companion.garden} outfit={pet.outfit} back={()=>setPage('Diary')}/> :
+     page==='Garden' ? <WindowGarden companion={companion} back={()=>setPage('Room')} postcard={()=>setPage('Postcard')}>{resident}</WindowGarden> :
+     page==='Room' ? <Room garden={()=>setPage('Garden')} pet={companion} actions={actions}>{resident}</Room> :
+     page==='Diary' ? <Diary postcard={()=>setPage('Postcard')} pet={companion} albumOpen={initialPage==='Stickers'}/> :
      page==='Life' ? <Life pet={companion} actions={actions}>
        <span>{modes[pet.mode]}</span>
        <select aria-label="Behavior mode" value={pet.mode} onChange={e=>dispatch({type:'mode',mode:e.target.value as Mode})}>
@@ -162,7 +166,7 @@ export function PetPanel({name,companion,character,motionMode,actions,initialPag
     </section>
     </>}
     <footer>{['Care','Room','Diary','Life'].map(label=>
-      <button key={label} aria-pressed={page===label} onClick={()=>setPage(label)}>{label}</button>)}</footer>
+      <button key={label} aria-pressed={(page==='Garden'?'Room':page==='Postcard'?'Diary':page)===label} onClick={()=>setPage(label)}>{label}</button>)}</footer>
     {drag && <span className="pet-drag" style={{left:drag.x,top:drag.y}}><PetIcon name={drag.food} size={54}/></span>}
   </dialog>;
 }
