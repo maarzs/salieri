@@ -96,6 +96,13 @@ export function perform(base:Pose, g?:Gesture, stride=0, passing=0, seated=false
   return p;
 }
 
+// Hands and object travel together through the catch, dip and recovery.
+export function holdOffset(t:number,still:boolean) {
+  if(still)return 0;
+  const beat=Math.min(1,Math.max(0,t/.64));
+  return Math.sin(t*2.4)*2 + 13*Math.sin(beat*Math.PI*2)*(1-beat);
+}
+
 export function armPose(male:boolean, side:Side, reach:number, stride:number, gesture?:Gesture):Arm {
   const shoulder={x:(male?248:249)+side*(male?42:38), y:male?244:225};
   const presenting=male && side===-1;
@@ -110,7 +117,12 @@ export function armPose(male:boolean, side:Side, reach:number, stride:number, ge
   const {activity,still}=gesture;
   const t=still ? 1.1 : gesture.time;
   const amount=envelope(gesture);
-  if (!amount) return arm;
+  if (!amount && activity!=='hold') return arm;
+  if (activity==='hold') {
+    const wrist={x:250+side*48,y:300+holdOffset(t,still)};
+    const elbow={x:shoulder.x+side*28,y:shoulder.y+53};
+    return {...arm,wrist,elbow,angle:-side*1.64,hand:'grip'};
+  }
   if (activity==='wave' && side===1) {
     const beat=(t-.57)*6.8;
     const sway=still ? 0 : Math.sin(beat)*smooth((t-.48)/.32)*smooth((3.52-t)/.39);

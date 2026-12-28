@@ -1,13 +1,37 @@
-# Salieri AI for Windows · 0.7.1
+# Salieri AI for Windows · 0.8.0
 
 If you have a local build, open `release/win-unpacked/Salieri AI.exe` directly. Leave its companion files in place.
 
 ## Start the portable app
 
-1. Extract the entire `Salieri-AI-0.7.1-windows-x64.zip` archive on Windows 10 or 11 x64 with WebView2. Keep the `backend` folder beside `Salieri AI.exe`.
+1. Extract the entire `Salieri-AI-0.8.0-windows-x64.zip` archive on Windows 10 or 11 x64 with WebView2. Keep the `backend` folder beside `Salieri AI.exe`.
 2. Close any earlier Salieri instance. Run `Salieri AI.exe` and wait for Settings.
 3. For an OpenAI-compatible API, enter your provider's base URL, key and model ID. A blank base URL selects the OpenAI API. **Load models** requests the endpoint's model list. You can always type the ID yourself. For Ollama, select the local provider, enter the host and choose an installed model.
 4. **Test** sends a short prompt to the entered endpoint and may be billed by your provider. **Save** applies the form. Close Settings and click the mascot to chat.
+
+## New in 0.8.0
+
+**Right-click Salieri** or press **Alt+M** in the focused compact window. Use the arrow keys to choose a shortcut, Enter to open it and Escape to close it. **Shift+F10** still opens Care directly. Click the character for regular chat.
+
+### Put files in Pocket
+
+Drag files to the character or choose **Pocket → Add files**. Collect up to 12 files totaling 32 MiB. **Pack ZIP** prepares a copy with unique names for duplicates. Select a PNG, JPEG or WebP and choose **Resize JPEG** for a copy up to 1600 pixels on its longest side. Transparent areas turn white. Select **Save** to keep the result.
+
+Pocket holds the selected files for this session. Closing the panel keeps the selection. Clear it with **Clear all** or quit Salieri. Processing is local and leaves the originals alone. Dropping files in Pocket never attaches them to chat.
+
+### Ask for a check-in
+
+Type “ask me tomorrow at 6 pm about my interview”, “check in with me in 5 minutes about my presentation” or “tanya aku besok tentang ujian”. Open **Check-ins** to review or remove them. The companion waits for a quiet moment in desktop view. Answer with a button, postpone an hour, or dismiss. Check-ins are best for conversations. Use regular reminders for time-sensitive alerts.
+
+**Notice plans for tomorrow** starts off. Turn it on to recognize short typed statements such as “I have an exam tomorrow”. Matching statements schedule a local check-in at 5 pm the following day. Topics are stored in plain text in the local WebView, separate from chat history. Up to eight can be active. Answering or dismissing a check-in removes it. Entries expire a week after their due time.
+
+### Live with your companion
+
+Both characters have new faces, animated eyes, speech shapes and more expressive reactions when carried or put down. Companion and Pet modes choose quiet activities based on energy, attention and recent interaction. Assistant mode disables these ambient activities. Focus, quiet hours and reduced motion take priority.
+
+Open **Room** to meet Pip. Tap the bird to make it hop or choose **Visitor on** to hide it. Try “perch on my window”, then switch to a window with room above it. Salieri follows nearby ledge movements and hops down if the ledge disappears. Timers come with a little alarm clock. Reminders can be snoozed or dismissed in the floating bubble.
+
+These features run locally and need no provider key.
 
 ## New in 0.7.1
 
@@ -80,7 +104,7 @@ Open **Settings → Character**. Choose **Edit a copy** to adapt Salieri, **New 
 
 ### Spend time with Salieri in 0.7.0
 
-Right-click the character, press **Shift+F10** with the character focused, or choose **Salieri** beside the paw in chat. Press Escape to go back.
+Right-click the character and choose **Care**, press **Shift+F10** with the character focused, or choose **Salieri** beside the paw in chat. Press Escape to go back.
 
 - **Feed** by tapping a treat or dragging it onto Salieri. Each character has a favorite. Try typing “Have some coffee” in chat or quick reply.
 - **Play** to toss a ball, read together or take a nap. You can play any time. Play awards one star at most every 30 seconds.
@@ -162,7 +186,7 @@ Typed commands that match these patterns use no model or speech service. Voice i
 
 ## Try the new interactions
 
-- **Character** · Right-click for Companion. Shift-click the top of the head to pat, or Shift-click lower down to poke. Shift+Enter also pokes the focused character. Under Settings → Character choose a size, movement style and palette. Match ties the palette to your character. After three quiet minutes Salieri rests.
+- **Character** · Right-click for shortcuts and choose Care for Companion. Shift-click the top of the head to pat, or Shift-click lower down to poke. Shift+Enter also pokes the focused character. Under Settings → Character choose a size, movement style and palette. Match ties the palette to your character. After three quiet minutes Salieri rests.
 - **Focus** · Choose Focus next to Salieri in chat, then pick 15, 25 or 50 minutes. The character looks down to read and automatic check-ins pause. The countdown stays with you in character mode. Pause, resume or end it there. A completed block starts a five-minute break. The countdown continues across restarts, including time away from the app. Paused blocks stay paused. Completed minutes count toward the local day the block ended. The desktop stores the active session and up to 500 completed blocks on this device.
 - **Images** · Paste or attach one JPEG, PNG or WebP up to 15 MB in expanded chat. Check the preview and selected model before sending. The image is resized locally and sent once to your selected vision-capable provider. Only the question, a marker and the reply enter local history. Anything the model describes may be visible in future chat context. Leaving expanded chat discards the unsent image.
 - **Memory** · Hover over a message and use the bookmark to review and save a note. Only matching notes are candidates for future prompts. The profile, relevant facts and summaries share about 150 estimated tokens. Settings → Memory lets you search, add, correct or forget facts. Draft from chat sends up to five recent exchanges to the memory model on your saved endpoint, or your chat model if blank. Review the draft before saving. Conversation history is separate. To remove all traces of a fact from local chat context, remove it from Memory and clear the original chat history.
@@ -234,7 +258,7 @@ From `desktop`, run the following to type-check, build and verify a portable arc
 
 ~~~powershell
 npm run build
-python -m zipfile -e ../release/Salieri-AI-0.7.1-windows-x64.zip src-tauri/target/verify
+python -m zipfile -e ../release/Salieri-AI-0.8.0-windows-x64.zip src-tauri/target/verify
 ../backend/.venv/Scripts/python.exe scripts/smoke_windows.py src-tauri/target/verify
 ~~~
 

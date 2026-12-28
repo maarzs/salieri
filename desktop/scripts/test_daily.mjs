@@ -103,6 +103,40 @@ try {
   }
   await open();
   await snapshot('welcome');
+  // Check that desktop-only actions never reach the chat socket.
+  const originalCount=chatRequests;
+  const typeLocal=async text=>{await box.fill(text);await box.press('Enter');};
+  await typeLocal('open check-ins');
+  const notice=page.getByLabel('Notice plans for tomorrow');
+  assert.equal(await notice.isChecked(),false);
+  await notice.check();
+  await page.keyboard.press('Escape');
+  await typeLocal('I have a job interview tomorrow');
+  await page.getByText(/ask about your job interview/).waitFor();
+  await typeLocal('ask me tomorrow at 6 pm about my audition');
+  await page.getByText(/ask about your audition/).waitFor();
+  await open();
+  await typeLocal('open check-ins');
+  assert.equal(await notice.isChecked(),true);
+  await notice.uncheck();
+  for(const name of ['my job interview','my audition']){
+    await page.getByRole('button',{name:'Remove '+name}).click();
+  }
+  await page.keyboard.press('Escape');
+  await typeLocal('open pocket');
+  await page.locator('.pocket input').setInputFiles([
+    {name:'tea.txt',mimeType:'text/plain',buffer:Buffer.from('Pour water')},
+    {name:'tea.txt',mimeType:'text/plain',buffer:Buffer.from('Steep')}]);
+  await page.getByRole('button',{name:'Pack ZIP'}).click();
+  const [archive]=await Promise.all([page.waitForEvent('download'),
+    page.getByRole('link',{name:/Save ZIP/}).click({timeout:6000})]);
+  const {unzipSync}=await import('fflate');
+  const contents=unzipSync(fs.readFileSync(await archive.path()));
+  assert.deepEqual(Object.values(contents).map(x=>Buffer.from(x).toString()).sort(),['Pour water','Steep']);
+  await page.getByRole('button',{name:'Clear all'}).click();
+  await page.keyboard.press('Escape');
+  assert.equal(chatRequests,originalCount);
+  console.log('PASS Pack ZIP, duplicate names, opt-in check-ins, reload and deletion with zero chat packets.');
   const time = () => new Date().toTimeString().slice(0, 5);
   const before = time();
   const answer = await ask('what time is it now', /\d\d:\d\d/);
@@ -121,7 +155,13 @@ try {
   await ask('cancel it', /Cancelled/);
   await ask('what timers do I have?', /No timers/);
   await ask('set a timer for 3 seconds', /3 seconds/);
+  await page.keyboard.press('Escape');
+  const alarm=page.locator('.speech-bubble').filter({hasText:/3 seconds elapsed/});
+  await alarm.waitFor({timeout:9000});
+  await alarm.click();
+  await page.getByRole('button',{name:'Expand chat'}).press('Enter');
   await page.locator('.message--system').filter({hasText:/3 seconds elapsed/}).waitFor({timeout:9000});
+  console.log('PASS Timer fired in character view and was dismissed inline.');
   const count = await replies.count();
   await open();
   await replies.nth(count - 1).waitFor();
@@ -172,6 +212,15 @@ try {
   await open();
   await ask('list reminders', /water fern/);
   assert.equal(await actions.count(), 0);
+  await ask('remind me in 3 seconds to open the window', /open the window/);
+  await page.keyboard.press('Escape');
+  const desktopAlert=page.locator('.check-bubble[aria-label="Desktop reminder"]');
+  await desktopAlert.getByText(/open the window/).waitFor({timeout:9000});
+  await desktopAlert.getByRole('button',{name:'Dismiss'}).click();
+  await desktopAlert.waitFor({state:'hidden',timeout:3000});
+  await page.getByRole('button',{name:'Expand chat'}).press('Enter');
+  await page.getByRole('group',{name:'Reminder actions'}).waitFor({state:'hidden'});
+  console.log('PASS Dismiss reminder in desktop bubble.');
   await ask('remind me every Friday to Check seedlings', /What time.*Check seedlings/);
   await choose('Noon', /12:00.*Check seedlings/);
   await ask('cancel it', /Cancelled/);

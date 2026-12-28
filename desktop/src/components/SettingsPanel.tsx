@@ -8,8 +8,8 @@ import { Settings, SettingsPatch } from '../types';
 
 import { MemoryPanel, type MemoryData, type MemorySend } from './MemoryPanel';
 import type { Usage } from '../types';
-import maleNeutral from '../assets/mascots/male/portrait.png';
-import femaleNeutral from '../assets/mascots/female/portrait.png';
+import maleNeutral from '../assets/mascots/male/preview.png';
+import femaleNeutral from '../assets/mascots/female/preview.png';
 import './settingsPanel.css';
 
 const sectionIcons = {

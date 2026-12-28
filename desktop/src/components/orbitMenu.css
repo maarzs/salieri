@@ -1,0 +1,142 @@
+/* Orbit menu: transparent 380x404 overlay with the companion at (190, 244). */
+.orbit-menu {
+  position: absolute;
+  inset: 0;
+  width: 380px;
+  height: 100%;
+  z-index: 12;
+  pointer-events: none;
+  color: var(--ink, #ecf3ed);
+  --orbit-ink: var(--ink, #ecf3ed);
+  --orbit-mint: var(--mint, #a2eac3);
+  --orbit-surface: var(--lift, #1e2c2b);
+  --orbit-line: var(--line, #344441);
+  --orbit-shadow: 0 10px 24px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.22);
+}
+
+.orbit-menu__item {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  width: 64px;
+  pointer-events: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--orbit-ink);
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+  transition: transform 140ms ease, color 140ms ease;
+}
+
+.orbit-menu__item:hover:not(:disabled),
+.orbit-menu__item:focus-visible {
+  transform: translate(-50%, -50%) scale(1.06);
+}
+
+.orbit-menu__item:focus-visible {
+  outline: none;
+}
+
+.orbit-menu__item:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.orbit-menu__glyph {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--orbit-ink);
+  background: color-mix(in srgb, var(--orbit-surface) 88%, transparent);
+  border: 1px solid color-mix(in srgb, var(--orbit-line) 80%, transparent);
+  box-shadow: var(--orbit-shadow), inset 0 1px 0 color-mix(in srgb, var(--orbit-ink) 14%, transparent);
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.orbit-menu__item:hover:not(:disabled) .orbit-menu__glyph,
+.orbit-menu__item:focus-visible .orbit-menu__glyph {
+  color: var(--on-accent, #103023);
+  background: var(--orbit-mint);
+  border-color: var(--orbit-mint);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--orbit-mint) 28%, transparent), var(--orbit-shadow);
+}
+
+.orbit-menu__item:focus-visible .orbit-menu__glyph {
+  outline: 2px solid var(--orbit-mint);
+  outline-offset: 3px;
+}
+
+.orbit-menu__label {
+  display: block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: var(--orbit-ink);
+  background: color-mix(in srgb, var(--orbit-surface) 90%, transparent);
+  border: 1px solid color-mix(in srgb, var(--orbit-line) 70%, transparent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+.orbit-menu__item:hover:not(:disabled) .orbit-menu__label,
+.orbit-menu__item:focus-visible .orbit-menu__label {
+  color: var(--orbit-mint);
+  border-color: color-mix(in srgb, var(--orbit-mint) 55%, transparent);
+}
+
+/* Upper arch around the companion. Buttons stay clear of the face (x 135..245, y 130..247). */
+.orbit-menu__item--pocket {
+  left: 43px;
+  top: 182px;
+}
+
+.orbit-menu__item--room {
+  left: 65px;
+  top: 89px;
+}
+
+.orbit-menu__item--chat {
+  left: 144px;
+  top: 50px;
+}
+
+.orbit-menu__item--focus {
+  left: 236px;
+  top: 50px;
+}
+
+.orbit-menu__item--garden {
+  left: 315px;
+  top: 89px;
+}
+
+.orbit-menu__item--settings {
+  left: 337px;
+  top: 182px;
+}
+
+.orbit-menu__item--focus .orbit-menu__glyph {
+  color: var(--orbit-mint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbit-menu__item,
+  .orbit-menu__glyph {
+    transition: none;
+  }
+}
+
+.orbit-menu__item--care {left:50px;top:266px}
+.orbit-menu__item--checkins {left:330px;top:266px}
+.orbit-menu__item {gap:2px}
+.orbit-menu__label {font-size:11.5px}
+.orbit-menu__glyph {background:var(--orbit-surface)}

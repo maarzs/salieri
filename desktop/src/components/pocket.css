@@ -1,0 +1,23 @@
+.pocket header,.pocket-add,.pocket-actions,.pocket-list>div,.pocket-list button {display:flex;align-items:center;gap:9px}
+.pocket header {height:50px;padding:0 14px;flex:none}
+.pocket header span {margin-left:auto;font-size:13px;color:var(--muted)}
+.pocket button {padding:8px 10px;font-size:14px}
+.pocket button:hover:not(:disabled) {background:var(--lift);color:var(--mint)}
+.pocket-scene {position:relative;height:225px;flex:none;background:linear-gradient(165deg,#1e615f,#18443e 64%,#0f2523);overflow:hidden}
+.pocket-scene:after {content:'';position:absolute;bottom:3px;left:17%;width:30%;height:7px;background:#031b1cc4;border-radius:50%;filter:blur(3px)}
+.pocket-scene .mascot {width:223px;margin-left:5%;z-index:1}
+.pocket-scene [role=status] {position:absolute;left:57%;top:27%;border-radius:17px 17px 17px 3px;padding:10px 13px;background:#fff7df;color:#243634;max-width:40%;font-size:14px;font-weight:600}
+.pocket[data-over=true] .pocket-scene {outline:3px dashed var(--mint);outline-offset:-6px}
+.pocket-tray {display:flex;flex-direction:column;flex:1;min-height:0;gap:11px;padding:10px 18px 16px;overflow:auto}
+.pocket-add {justify-content:space-between;color:var(--mint)}
+.pocket-list {flex:1;min-height:55px;overflow:auto}
+.pocket-list>div {border-radius:12px;border:1px solid transparent}
+.pocket-list>div[data-picked=true] {border-color:var(--line);background:var(--lift)}
+.pocket-list button:first-child {flex:1;min-width:0}
+.pocket-list button span {white-space:nowrap;text-overflow:ellipsis;overflow:hidden;margin-right:auto}
+.pocket p,.pocket small {color:var(--muted);line-height:1.5}
+.pocket small {font-size:12px;flex:none}
+.pocket p[role=alert] {color:var(--danger);overflow-wrap:anywhere;font-size:14px}
+.pocket-actions>* {flex:1;text-align:center;padding:11px;font-weight:600;border-radius:13px;background:var(--lift);text-decoration:none}
+.pocket-actions>*:last-child {flex:2;background:var(--mint);color:var(--on-accent);font-size:15px}
+.pocket-actions>*:last-child:hover:not(:disabled){background:var(--mint);color:var(--on-accent);filter:brightness(1.06)}

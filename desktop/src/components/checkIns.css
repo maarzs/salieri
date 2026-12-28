@@ -1,0 +1,25 @@
+.checks {padding:17px 20px 20px;gap:18px;overflow:auto}
+.checks header,.checks form div,.checks article,.check-bubble>div {display:flex;align-items:center;justify-content:space-between;gap:6px}
+.checks p,.checks small {color:var(--muted);font-size:14px;line-height:1.45}
+.checks form {display:grid;gap:10px}
+.checks input,.checks select {display:block;padding:10px;border-radius:10px;background:var(--lift);border:1px solid var(--line)}
+.checks select {flex:1}
+.checks input {width:100%;margin-top:6px}
+.checks button,.check-bubble button {padding:8px;font-size:13px}
+.checks form button,.check-bubble button:first-child {background:var(--mint);color:var(--on-accent);font-weight:600}
+.checks form button {padding:11px 19px}
+.checks section {flex:1;overflow:auto;min-height:70px}
+.checks article {border-top:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}
+.checks article div {min-width:0}
+.checks small {display:block;font-size:13px;color:var(--mint)}
+.check-bubble {position:relative;flex:none;max-width:330px;border-radius:20px;padding:13px;color:var(--ink);background:var(--surface);box-shadow:0 4px 14px #0003;margin-bottom:6px}
+.check-bubble p {margin:0 4px 8px;overflow-wrap:anywhere;max-height:60px;overflow:auto}
+.check-bubble button {background:var(--lift)}
+.check-bubble button:hover,.checks button:hover {filter:brightness(1.15);text-decoration:underline}
+
+.checks .checks-auto {display:flex;align-items:center;gap:9px}
+.checks .checks-auto input {width:17px;height:17px;margin:0}
+.checks .checks-auto+small {color:var(--muted);margin-top:-11px}
+
+.check-bubble .chat-alert-inline .chat-choices {margin:0;width:100%;padding:0}
+.check-bubble .chat-alert-inline button {font-size:13px;line-height:17px;padding:7px 10px}

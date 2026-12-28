@@ -1,3 +1,5 @@
+import { drawJob, type JobProp } from './pocketArt';
+import { heads } from './mascotRig';
 import armUrl from '../assets/mascots/arms.png';
 import outfitUrl from '../assets/mascots/outfits.png';
 import hairUrl from '../assets/mascots/female/hair.png';
@@ -14,7 +16,7 @@ function image(url:string) {
   return img;
 }
 const arms=image(armUrl), outfits=image(outfitUrl), hair=image(hairUrl);
-export const puppetImages=(male:boolean)=>male ? [arms,outfits] : [arms,outfits,hair];
+export const puppetImages=(male:boolean)=>male ? [arms,outfits,heads] : [arms,outfits,hair,heads];
 
 // Each atlas rectangle includes a transparent gutter. Keep the decoded
 // sources shared between desktop, companion panel, call and chat views.
@@ -126,7 +128,7 @@ function jacket(ctx:Pen,male:boolean,front:boolean) {
   ctx.restore();
 }
 
-export type Movement = { mirror?:boolean; stride?:number; passing?:number; seated?:boolean; writing?:boolean; gesture?:Gesture };
+export type Movement = { job?: JobProp; mirror?:boolean; stride?:number; passing?:number; seated?:boolean; writing?:boolean; gesture?:Gesture };
 
 export function drawBody(ctx:Pen, male:boolean, pose:Pose, move:Movement, portrait:HTMLImageElement, drawHead:()=>void) {
   const {stride=0,seated=false,passing=0,gesture,writing}=move;
@@ -150,7 +152,7 @@ export function drawBody(ctx:Pen, male:boolean, pose:Pose, move:Movement, portra
   ctx.restore();
   const left=armPose(male,-1,pose.reach,stride,gesture);
   const right=armPose(male,1,pose.reach,stride,gesture);
-  const reading=gesture?.activity==='read' && left.hand==='grip';
+  const reading=(gesture?.activity==='read' || gesture?.activity==='hold') && left.hand==='grip';
   if (!writing && male && left.hand!=='grip') drawArm(ctx,male,left,portrait);
   jacket(ctx,male,true);
   if (!writing && (!male || left.hand==='grip')) drawArm(ctx,male,left,portrait,reading?'sleeve':'all');
@@ -168,8 +170,9 @@ export function drawBody(ctx:Pen, male:boolean, pose:Pose, move:Movement, portra
   ctx.fill();
   drawHead();
   if (!writing && right.hand!=='rest') drawArm(ctx,male,right,portrait,reading?'sleeve':'all');
-  if (!writing && gesture?.activity==='read') {
-    drawBook(ctx,male,readingPose(male,gesture));
+  if (!writing && gesture && (gesture.activity==='read' || move.job)) {
+    if (move.job) drawJob(ctx,move.job,gesture.time,gesture.still,male);
+    else drawBook(ctx,male,readingPose(male,gesture));
     for (const arm of [left,right]) {
       if (arm.hand==='grip') drawHand(ctx,male,arm,portrait);
     }

@@ -40,7 +40,7 @@ export function useCompanionWindow(expanded: boolean, sizePx: number) {
       const target = payload && document.elementFromPoint(...payload);
       const mascot = target?.closest('.mascot');
       const onCharacter = !!(payload && mascot && hitsRig(mascot, ...payload));
-      const over = onCharacter || !!target?.closest('.compact-input, .floating-timer, .compact-stop');
+      const over = onCharacter || !!target?.closest('.compact-input, .floating-timer, .compact-stop, .orbit-menu__item, .check-bubble, .parcel-link');
       if (over !== overControls) {
         overControls = over;
         clearTimeout(hideTimer);

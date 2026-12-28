@@ -68,7 +68,7 @@ const send = msg=>{
 window.visual = {emit,schedule,requests:[],theme:theme=>emit({type:'settings',settings:{...config,theme}})};
 export const useBackend=()=>({connectionState:'connected',serverVersion:version,send,onMessage,lastPong:null});
 export const invoke=async name=>name==='companion_bounds'?
-  {x:100,y:100,w:380,h:404,left:0,top:0,width:1600,height:1000,ledge:[100,430,900]}:
+  {x:100,y:100,w:380,h:404,left:0,top:0,width:1600,height:1000,ledge:[100,430,900],...window.visualBounds}:
   name==='get_backend_status'?{running:true,port:9876}:false;
 export const listen=async()=>()=>{};
 export const getCurrentWindow=()=>({onFocusChanged:async()=>()=>{},outerPosition:async()=>({x:0,y:0}),setPosition:async pos=>{window.lastMove=pos}});

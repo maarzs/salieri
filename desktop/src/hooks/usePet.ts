@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { createLife, advanceLife, type LifeInput } from '../utils/companionLife';
 import { restoreGarden, tendGarden, type Gardening } from '../utils/garden';
 import { restoreHome, secrets, type Home } from '../utils/home';
 import { remember, restoreJournal, type Moment } from '../utils/moments';
@@ -17,9 +18,9 @@ function read(key:string) {
 const gardenKey='salieri.garden.v1';
 const homeKey = 'salieri.home.v1', journalKey = 'salieri.journal.v1';
 const key = 'salieri.pet.v1';
-export type Reaction = { activity: Activity; start: number; idle?: boolean };
+export type Reaction = { activity: Activity; special?: 'peek'|'pout'|'proud'|'stretch'; start: number; idle?: boolean };
 
-export function usePet(male: boolean, board: Board | null | undefined, allowIdle: boolean, card?:Card, pack?:Pack, lastFocus=0) {
+export function usePet(male: boolean, board: Board | null | undefined, allowIdle: boolean, card?:Card, pack?:Pack, lastFocus=0, focus=false) {
   const [open, setOpen] = useState(false);
   const [pet, setPet] = useState(() => {
     try { return restorePet(localStorage.getItem(key), Date.now()); }
@@ -58,6 +59,18 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
     return ()=>clearTimeout(timer);
   },[rare]);
   const current = useRef(pet);
+  const life=useRef(createLife(Date.now(),male));
+  const context=useRef({allowIdle,open,focus,near:false});
+  Object.assign(context.current,{allowIdle,open,focus});
+  useEffect(()=>{life.current=createLife(Date.now(),male);},[male]);
+  const observe=useCallback((event?:LifeInput['event'])=>{
+    const {near,focus,allowIdle,open}=context.current;
+    const result=advanceLife(life.current,{now:Date.now(),male,near,focus,event,
+      energy:current.current.energy,bond:current.current.bond,
+      busy:!allowIdle||open||!!event||current.current.mode==='assistant'});
+    life.current=result.life;
+    return result.act;
+  },[male]);
   const dispatch = useCallback((action: Action) => {
     const result = act(current.current, action, Date.now(), male, pack?.favorite);
     if (card && result.activity) {
@@ -72,6 +85,7 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
       const a = result.activity;
       const kind = action.type==='feed' ? 'feed' : a==='poke' || a==='pat' ? a : 'play';
       record(kind);
+      if (a==='poke'||a==='pat') observe(a);
       if (a==='poke') secret('sneeze');
       if (home.voices && a!=='nap' && a!=='read' && a!=='music') {
         const clip=a==='poke'||a==='wave'?a:kind==='play'?'happy':'pat';
@@ -81,6 +95,12 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
     } else if (action.type === 'buy' && next.stars < before.stars) {
       playCue('buy');
     } else if (action.type === 'reward' && next.stars > before.stars) {
+      observe('done');
+      if(next.mode!=='assistant' && !matchMedia('(prefers-reduced-motion: reduce)').matches){
+        setReaction(active=>active && !active.idle ? active : {
+          activity:'pat',special:'proud',start:performance.now()
+        });
+      }
       record(action.id.startsWith('focus-')?'focus':action.id.startsWith('routine-')?'routine':'task');
       playCue('reward');
     } else if (['wear','remove','clear','loadLook'].includes(action.type) &&
@@ -95,7 +115,7 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
       setReaction(result.activity ? {activity:result.activity, start:performance.now()} : undefined);
     }
     return result.message;
-  }, [male,card,pack,record,secret,home.voices]);
+  }, [male,card,pack,record,secret,home.voices,observe]);
 
   useEffect(() => {
     try {
@@ -143,22 +163,25 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
 
   // Ambient moments are visual only. They never consume items or earn rewards.
   useEffect(() => {
-    if (!allowIdle || open || pet.mode === 'assistant' || reaction || line) return;
-    const timer = setInterval(() => {
-      if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      if (Math.random()<.06) {
-        const hour=new Date().getHours();
+    const timer=setInterval(()=>{
+      if(document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches || reaction || rare || line)return;
+      const act=observe();
+      if(!act)return;
+      const hour=new Date().getHours();
+      if(act==='peek' && Math.random()<.35) {
         discover(hour>=18 || hour<6?'comet':'butterfly');
         return;
       }
-      const activities: Activity[] = current.current.energy < 25 ? ['nap'] :
-        current.current.mode === 'pet' ? ['music','read','ball','wave','nap'] : ['read','music','nap'];
-      setReaction({activity:activities[Math.floor(Math.random()*activities.length)], start:performance.now(), idle:true});
-    }, pet.mode === 'pet' ? 30000 : 100000);
-    return () => clearInterval(timer);
-  }, [allowIdle, open, pet.mode, reaction, line, discover]);
+      const start=performance.now();
+      if(act==='peek'||act==='pout'||act==='stretch'||act==='proud')
+        setReaction({activity:'pat',special:act,start,idle:true});
+      else setReaction({activity:act,start,idle:true});
+    },5000);
+    return ()=>clearInterval(timer);
+  },[observe,reaction,line,rare,discover]);
 
+  const nearby=useCallback((near:boolean)=>{context.current.near=near;},[]);
   const favorite=pack?.favorite ?? (male?'coffee':'tea');
-  return {favorite,garden,tend,home,configure,journal,record,secret,rare,open, setOpen, pet, dispatch, line, unsaved,
+  return {observe,nearby,favorite,garden,tend,home,configure,journal,record,secret,rare,open, setOpen, pet, dispatch, line, unsaved,
     reaction: reaction?.idle && (!allowIdle || open) ? undefined : reaction};
 }

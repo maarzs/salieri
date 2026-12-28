@@ -1,6 +1,6 @@
 {
   "productName": "Salieri AI",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "identifier": "com.salieri.app",
   "build": {
     "frontendDist": "../dist",
@@ -17,6 +17,7 @@
         "width": 380,
         "height": 404,
         "transparent": true,
+        "dragDropEnabled": false,
         "decorations": false,
         "shadow": false,
         "alwaysOnTop": true,

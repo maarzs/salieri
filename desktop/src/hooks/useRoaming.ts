@@ -80,14 +80,40 @@ export function useRoaming(blocked:boolean, hover:boolean, wander:boolean, perch
         setGait('perch');
         setShelf(!target.window);
         record(trip);
-        // Stand up when the supporting foreground edge moves or disappears.
-        while (target.window && ok()) {
-          await new Promise(resolve=>setTimeout(resolve,1250));
-          if (!ok()) return;
-          const next=await bounds();
-          if (!next || next.ledge?.join()!==b.ledge?.join()) return;
-        }
-        if (!target.window) await new Promise(resolve=>setTimeout(resolve,18000));
+        // Follow the supporting foreground edge, or hop down if it disappears or strays too far.
+        if (target.window) {
+          let cur={x:target.x,y:target.y};
+          let priorEdge=b.ledge!;
+          while (ok()) {
+            await new Promise(resolve=>setTimeout(resolve,400));
+            if (!ok()) return;
+            const next=await bounds();
+            if (!ok() || !next) return;
+            const shift=next.ledge?next.ledge[0]-priorEdge[0]:0;
+            const dest=destination({...next,x:cur.x+shift},'perch',seat,scale);
+            if(next.ledge)priorEdge=next.ledge;
+            const dx=dest.x-cur.x, dy=dest.y-cur.y;
+            const fall=!dest.window || Math.hypot(dx,dy)>90*scale;
+            if (!fall && !dx && !dy) continue;
+            const from=cur;
+            const end=fall ? {
+              x:Math.max(next.left,Math.min(next.left+next.width-next.w,cur.x)),
+              y:Math.max(next.top,Math.min(next.top+next.height-next.h,cur.y+100*scale))
+            } : dest;
+            if (fall) setGait(undefined);
+            const start=performance.now();
+            while (ok()) {
+              const t=Math.min(1,(performance.now()-start)/(fall?530:200));
+              const u=fall ? (t<.72 ? (t/.72)**2 : 1-.13*Math.sin((t-.72)/.28*Math.PI))
+                : (1-Math.cos(Math.PI*t))/2;
+              cur={x:Math.round(from.x+(end.x-from.x)*u),y:Math.round(from.y+(end.y-from.y)*u)};
+              await win.setPosition(new PhysicalPosition(cur.x,cur.y));
+              if (!ok() || t===1) break;
+              await new Promise(resolve=>setTimeout(resolve,28));
+            }
+            if (fall) return;
+          }
+        } else await new Promise(resolve=>setTimeout(resolve,18000));
       } else record(trip);
     }
     // Allow collapse to finish and give the user time to select a window.

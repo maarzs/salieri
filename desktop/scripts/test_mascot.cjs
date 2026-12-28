@@ -11,7 +11,8 @@ function load(name) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   const exports = {};
-  vm.runInNewContext(outputText, { exports,require: id=>{
+  vm.runInNewContext(outputText, { exports, Image:class {},require: id=>{
+    if(id==='../assets/mascots/heads.png')return {default:'heads.png'};
     assert.equal(id,'./focusPlan');
     return load('../utils/focusPlan');
   } }, { filename: file });
@@ -19,7 +20,7 @@ function load(name) {
 }
 
 const { motion } = load('rigMotion');
-const { armPose, legPose, reachTo, readingPose, perform, gaitAt } = load('puppet');
+const { armPose, holdOffset, legPose, reachTo, readingPose, perform, gaitAt } = load('puppet');
 const { hitsRig } = load('mascotRig');
 const idle = { x: 0, y: 0, near: false, drag: 0, pokes: 0, pokeAt: -100,
   status: 'idle', mood: 'neutral', still: false };
@@ -349,4 +350,23 @@ test('multi-round plans never count unattended rounds, even after restart',()=>{
   const corrupt=restore(JSON.stringify({...log,active:{...first,round:999}}),60*min);
   assert.equal(corrupt.active,null);
   assert.equal(corrupt.blocks.length,1);
+});
+
+test('holding an object keeps both hands on the prop beyond the four-second gesture cycle',()=>{
+  for(const male of [false,true])for(const side of [-1,1])for(const time of [0,.5,3,4.1,60]){
+    const hand=armPose(male,side,0,0,{activity:'hold',time,still:false});
+    assert.equal(hand.hand,'grip');
+    assert.equal(hand.wrist.x,250+side*48);
+    assert.equal(hand.wrist.y,300+holdOffset(time,false));
+  }
+});
+
+test('a landing settles and a pout clears even when the last poke count stays high',()=>{
+  const pose=motion(false,()=>.35);
+  for(let i=0;i<180;i++){
+    const p=pose(i/30,{...idle,drag:i<10?1:0,pokeAt:0,pokes:4});
+    assert.ok(Number.isFinite(p.angle+p.lag+p.rise+p.nod));
+    if(i===16)assert.ok(p.grumpy);
+    if(i>120)assert.equal(p.grumpy,false);
+  }
 });

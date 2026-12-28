@@ -1,15 +1,21 @@
 # Salieri character sprites
 
-The desktop app uses two transparent PNGs created with the built-in OpenAI image generation tool in reference image mode. Each generation used the corresponding original character as its only reference. Both originals remain in the repository.
+The original body rigs use two transparent portraits created with the built-in OpenAI image generation tool in reference image mode. Each generation used the corresponding original character as its only reference. Both originals remain in the repository.
 
 | Character | Reference | New sprite |
 | --- | --- | --- |
 | Botanist | [Original](../desktop/src/assets/mascots/female/neutral.png) | [Portrait](../desktop/src/assets/mascots/female/portrait.png) |
 | Gentleman | [Original](../desktop/src/assets/mascots/male/neutral.png) | [Portrait](../desktop/src/assets/mascots/male/portrait.png) |
 
+## Faces in 0.8.0
+
+The [head sheet](../desktop/src/assets/mascots/heads.png) was generated with ImageGen using the two original Salieri sprites above as references. Its two 887 × 887 tiles have blank faces. The renderer draws the irises, highlights, eyebrows, lids, blush and mouth in the same coordinate space as the head. The neck pivot compensates for the shorter body. The botanist has two visible eyes and the gentleman’s fringe covers his left side on screen.
+
+The `preview.png` files used for settings and card export are still renders of the live rigs. Regenerate with `npm run visual -- --sprites`, then copy the two `visual-results/proof-<character>-idle.png` renders to their corresponding mascot directories as `preview.png`. Keep `portrait.png` for the existing glove and shoe cutouts.
+
 ## Articulated character rigs
 
-The Windows app animates cutouts on a transparent 500 × 500 canvas. The original portrait supplies the face, the front shoe and the gentleman’s presenting glove. The built-in OpenAI image generation tool created the matching transparent PNG sheets in reference-image mode. Both portraits were used as references for the first two sheets. Only the botanist was used for the hair.
+The Windows app animates cutouts on a transparent 500 × 500 canvas. The original portrait supplies the front shoe and the gentleman’s presenting glove. The built-in OpenAI image generation tool created the matching transparent PNG sheets in reference-image mode. Both portraits were used as references for the first two sheets. Only the botanist was used for the hair.
 
 | Sheet | Pieces |
 | --- | --- |

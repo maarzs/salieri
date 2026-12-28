@@ -1,5 +1,6 @@
 import {build} from 'vite';
 import {chromium} from 'playwright';
+import {unzipSync} from 'fflate';
 import {PNG} from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import fs from 'node:fs';
@@ -50,6 +51,8 @@ async function open(query='',scale=1,width=380,height=404){
       return route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><div id="root"></div><link rel="stylesheet" href="/app.css"><script type="module" src="/app.js"></script>'});
     if(url.href==='http://localhost/app.js') return route.fulfill({contentType:'text/javascript',body:code});
     if(url.href==='http://localhost/app.css') return route.fulfill({contentType:'text/css',body:css});
+    const worker=bundle.output.find(f=>f.fileName===url.pathname.slice(1)&&f.fileName.endsWith('.js'));
+    if(worker && url.origin==='http://localhost')return route.fulfill({contentType:'text/javascript',body:worker.source||worker.code});
     fail('Unexpected request: '+url.origin+url.pathname);
     return route.abort();
   });
@@ -120,6 +123,75 @@ async function chat(page,width=420,height=680){
   await page.locator('.chat-nav').waitFor();
   await page.locator('canvas:visible').waitFor();
 }
+async function companionDesk(){
+  const p=await open();
+  const character=p.getByRole('button',{name:'Expand chat'});
+  const orbit=async label=>{
+    await character.click({button:'right'});
+    if(label==='Pocket')await snap(p,'orbit');
+    await p.getByRole('menuitem',{name:label,exact:true}).click();
+    await p.setViewportSize({width:420,height:680});
+  };
+  const compact=async()=>{
+    await p.keyboard.press('Escape');
+    await p.setViewportSize({width:380,height:404});
+    await character.waitFor();
+  };
+  await orbit('Pocket');
+  await p.locator('.pocket canvas:visible').waitFor();
+  await snap(p,'pocket-empty');
+  await compact();
+  await p.evaluate(()=>{
+    const data=new DataTransfer();
+    for(const text of ['Alpha','Beta'])data.items.add(new File([text],'Note.txt',{type:'text/plain'}));
+    for(const ev of ['dragover','drop'])document.querySelector('.mascot').dispatchEvent(
+      new DragEvent(ev,{dataTransfer:data,bubbles:true,cancelable:true}));
+  });
+  await p.setViewportSize({width:420,height:680});
+  await p.locator('.pocket canvas:visible').waitFor();
+  await snap(p,'pocket-parcel');
+  await button(p,'Pack ZIP');
+  const save=p.getByRole('link',{name:/Save ZIP/});
+  await save.waitFor();
+  await snap(p,'pocket-result');
+  const [file]=await Promise.all([p.waitForEvent('download'),save.click()]);
+  const pieces=Object.values(unzipSync(fs.readFileSync(await file.path()))).map(a=>Buffer.from(a).toString());
+  assert.deepEqual(pieces.sort(),['Alpha','Beta']);
+  await button(p,'Clear all');
+  await p.locator('.pocket input').setInputFiles({name:'moss.png',mimeType:'image/png',buffer:fs.readFileSync(read('orbit'))});
+  await button(p,'Resize JPEG');
+  const [jpg]=await Promise.all([p.waitForEvent('download'),p.getByRole('link',{name:/Save JPEG/}).click()]);
+  assert.equal(fs.readFileSync(await jpg.path()).readUInt16BE(0),0xffd8);
+  await compact();
+  await orbit('Check-ins');
+  await p.getByPlaceholder('my interview').fill('my audition');
+  await button(p,'Add');
+  await snap(p,'check-ins');
+  await p.evaluate(()=>{
+    const key='salieri.check-ins.v1';
+    const pending=JSON.parse(localStorage.getItem(key));
+    pending[0].due=Date.now()-1000;
+    localStorage.setItem(key,JSON.stringify(pending));
+  });
+  await p.setViewportSize({width:380,height:404});
+  await p.reload();
+  await p.getByText('How did things go with your audition?').waitFor();
+  await snap(p,'check-bubble');
+  await button(p,'Went well');
+  assert.equal(await p.evaluate(()=>localStorage.getItem('salieri.check-ins.v1')),null);
+  await orbit('Room');
+  await p.locator('.visitor-bird').click();
+  await p.mouse.move(1,1);
+  await snap(p,'room-visitor');
+  await button(p,'Visitor on');
+  assert.equal(await p.locator('.visitor-bird').isVisible(),false);
+  assert.equal(await p.evaluate(()=>window.visual.requests.length),0);
+  await p.close();
+  const boy=await open('character=male');
+  await snap(boy,'silver',true);
+  await boy.close();
+}
+
 async function creativeDesk(){
   const page=await open();
   await chat(page);
@@ -264,6 +336,21 @@ async function testHome(){
   await p.locator('[data-gait=perch]').waitFor({timeout:8500});
   assert.equal((await stored('journal')).counts.perch,1);
   await snap(p,'companion-perch',true);
+  const seat=await p.evaluate(()=>{
+    const {x,y}=window.lastMove;
+    window.visualBounds={x,y,ledge:[130,445,930]};
+    return {x,y};
+  });
+  await p.waitForFunction(({x,y})=>window.lastMove.x===x+30 && window.lastMove.y===y+15,seat,{timeout:3000});
+  await p.evaluate(()=>{window.visualBounds={...window.visualBounds,ledge:null};});
+  await p.waitForFunction(y=>window.lastMove.y===y+115,seat.y,{timeout:3000});
+  await p.locator('[data-gait=perch]').waitFor({state:'detached'});
+  await p.evaluate(()=>{delete window.visualBounds;});
+  await panel();
+  await button(p,'Life');
+  await button(p,'Sit in 3 seconds');
+  await p.setViewportSize({width:380,height:404});
+  await p.locator('[data-gait=perch]').waitFor({timeout:8500});
   await p.emulateMedia({reducedMotion:'reduce'});
   await p.locator('[data-gait=perch]').waitFor({state:'detached'});
   await panel();
@@ -648,6 +735,7 @@ async function scenes(){
     const p=await open('character='+character);
     const saved=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('salieri.pet.v1')));
     await p.getByRole('button',{name:'Expand chat'}).click({button:'right'});
+    await p.getByRole('menuitem',{name:'Care'}).click();
     await p.setViewportSize({width:420,height:680});
     await p.locator('.pet-panel[open]').waitFor();
     await snap(p,'pet-'+character);
@@ -829,7 +917,8 @@ try {
   if(spriteOnly) await sprites();
   else if(process.argv.includes('--studio')) await studioAndClipboard();
   else if(process.argv.includes('--desk')) await creativeDesk();
-  else {await studioAndClipboard(); await creativeDesk(); await testHome(); await scenes();}
+  else if(process.argv.includes('--pocket')) await companionDesk();
+  else {await companionDesk(); await studioAndClipboard(); await creativeDesk(); await testHome(); await scenes();}
 } finally {await browser.close();}
 if(spriteOnly) process.exit(failures.length ? 1 : 0);
 

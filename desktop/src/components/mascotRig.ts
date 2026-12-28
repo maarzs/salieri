@@ -1,3 +1,4 @@
+import atlas from '../assets/mascots/heads.png';
 import type { drawBody, Movement } from './puppetArt';
 import type { Pose } from './rigMotion';
 
@@ -14,191 +15,122 @@ export function hitsRig(root: Element, x: number, y: number): boolean {
   return (canvas.getContext('2d')?.getImageData(u, v, 1, 1).data[3] ?? 0) > 16;
 }
 
-function fill(ctx: Pen, path: string, color: string | CanvasGradient) {
-  ctx.fillStyle = color;
-  ctx.fill(new Path2D(path));
-}
+export const heads = new Image();
+heads.src = atlas;
 
-function oval(ctx: Pen, x: number, y: number, rx: number, ry: number, color: string | CanvasGradient) {
+function oval(ctx:Pen,x:number,y:number,w:number,h:number,fill:string|CanvasGradient){
   ctx.beginPath();
-  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-  ctx.fillStyle = color;
+  ctx.ellipse(x,y,w,h,0,0,Math.PI*2);
+  ctx.fillStyle=fill;
   ctx.fill();
 }
 
-function pivot(ctx: Pen, x: number, y: number, angle: number, dx = 0, dy = 0) {
-  ctx.translate(x + dx, y + dy);
-  ctx.rotate(angle);
-  ctx.translate(-x, -y);
-}
-
-// The open eyes are part of the illustration. Move the painted irises inside
-// the lash lines, then draw the lids and mouth in the head's local coordinates.
-type Eye = {
-  cx:number; cy:number; axis:number; radius:number;
-  opening:string; skin:string; side:1|-1; width:number;
-};
-const emerald:Eye[]=[
-  {cx:205,cy:144,axis:-.035,radius:11,side:-1,width:18,
-    opening:'M187 141Q201 137 215 140L215 151Q204 158 193 153Z',
-    skin:'M180 134L188 126Q202 121 211 127L221 143L219 156Q202 161 192 157L186 146Z'},
-  {cx:270,cy:139,axis:-.055,radius:12,side:1,width:20,
-    opening:'M251 136Q269 131 286 134L284 143Q277 153 261 150L253 144Z',
-    skin:'M246 136Q251 116 274 121L294 128L287 145L281 153Q267 156 255 153Z'},
-];
-const garnet:Eye[]=[
-  {cx:270,cy:159,axis:-.22,radius:12,side:1,width:21,
-    opening:'M250 161Q261 152 287 150L283 160Q279 171 259 170L251 167Z',
-    skin:'M242 164L250 147Q270 137 289 140L298 145L290 162L282 172Q265 174 251 172Z'},
-];
-
-function eyeRenderer(ctx:Pen, sprite:HTMLImageElement, male:boolean, eye:Eye) {
-  const {cx,cy,axis,radius,side,width}=eye;
-  const aperture=new Path2D(eye.opening);
-  const socket=new Path2D(eye.skin);
-  const scale=sprite.naturalWidth/500;
-  const ink=male?'#340e17':'#211421';
-  const skin=ctx.createLinearGradient(0,-15,0,15);
-  skin.addColorStop(0,male?'#ffddc4':'#ffdcca');
-  skin.addColorStop(.61,male?'#ffe5cf':'#ffdecb');
-  skin.addColorStop(1,'#ffc4ae');
-
-  return (p:Pose)=>{
-    const closed=Math.min(1,p.closed);
-    const dx=p.x*3.6, dy=p.y*2.25;
-    if (closed<.95 && (Math.abs(dx)+Math.abs(dy)>.25 || p.shocked)) {
-      ctx.save();
-      ctx.clip(aperture);
-      ctx.fillStyle='#fff8f6';
-      ctx.fillRect(cx-26,cy-16,52,32);
-      const r=radius*(p.shocked ? .78 : 1);
-      ctx.beginPath();
-      ctx.ellipse(cx+dx,cy+dy,r,r*1.19,axis,0,Math.PI*2);
-      ctx.clip();
-      ctx.drawImage(sprite,(cx-radius)*scale,(cy-15)*scale,radius*2*scale,30*scale,cx+dx-r,cy+dy-15,2*r,30);
-      ctx.restore();
-    }
-    const lid=Math.max(closed,p.grumpy ? .38 : p.hurt ? .16 : 0);
-    if (lid<.02) return;
+function eye(ctx:Pen,p:Pose,boy:boolean,side:number){
+  const ink=boy?'#391e30':'#241d29';
+  const lid=p.grumpy?.58:p.hurt?.32:p.asleep?1:0;
+  const opening=1-Math.min(1,Math.max(lid,p.closed));
+  const slant=p.grumpy?-7:p.hurt?6:p.curious && side===1?5:0;
+  const radius=p.shocked?11:16;
+  ctx.save();
+  ctx.translate(249+side*(boy?35:34),boy?151:129);
+  ctx.scale(side,1);
+  ctx.lineCap='round';
+  ctx.strokeStyle=ink;
+  ctx.lineWidth=3;
+  ctx.beginPath();
+  const brow=-24-(p.shocked?6:p.curious?4:0)+lid*9;
+  ctx.moveTo(-12,brow-slant*.6);
+  ctx.quadraticCurveTo(-2,brow-5,11,brow+slant);
+  ctx.stroke();
+  const top=9-opening*(p.shocked?29:24);
+  const arch=opening<.08 ? (p.happy?-18:9) : -10*opening;
+  const outer=top+slant;
+  const inner=top-slant;
+  if(opening>.08){
     ctx.save();
-    ctx.clip(socket);
-    ctx.translate(cx-side*2,cy);
-    ctx.rotate(axis);
-    ctx.scale(side,1);
-    const y=-7+lid*14;
-    const arch=closed*(p.happy?-10:7);
-    const tilt=p.grumpy?6:p.hurt?-4:0;
-    ctx.fillStyle=skin;
     ctx.beginPath();
-    ctx.moveTo(-33,-31);
-    ctx.lineTo(33,-31);
-    ctx.lineTo(33,y-tilt);
-    ctx.lineTo(width,y-tilt);
-    ctx.quadraticCurveTo(0,y+arch,-width,y+tilt);
-    ctx.lineTo(-33,y+tilt);
-    ctx.closePath();
-    ctx.fill();
-    if (closed>.62) {
-      ctx.globalAlpha=Math.min(1,(closed-.62)/.28);
-      ctx.fillRect(-32,-30,64,60);
-      ctx.globalAlpha=1;
-    }
+    ctx.moveTo(-20,inner);
+    ctx.quadraticCurveTo(1,top+arch,21,outer);
+    ctx.bezierCurveTo(21,27,-21,27,-20,inner);
+    ctx.clip();
+    ctx.fillStyle='#fff8f2';ctx.fillRect(-24,-32,48,66);
+    const x=-2+p.x*side*5, y=p.y*4;
+    const iris=ctx.createLinearGradient(0,-12,0,19);
+    iris.addColorStop(0,ink);
+    iris.addColorStop(.5,boy?'#932b46':'#116759');
+    iris.addColorStop(1,boy?'#ff8961':'#a5ed96');
+    oval(ctx,x,y,radius,19,ink);
+    oval(ctx,x,y,radius-1.8,17.2,iris);
+    oval(ctx,x,y-3,radius*.57,13,ink);
+    oval(ctx,x-6*side,y-7,4.8,5.1,'#fffefa');
+    oval(ctx,x+7*side,y+7,2.5,2.5,'#fffbe7');
     ctx.restore();
-
-    ctx.save();
-    ctx.translate(cx-side*2,cy);
-    ctx.rotate(axis);
-    ctx.scale(side,1);
-    ctx.beginPath();
-    ctx.moveTo(-width,y+tilt);
-    ctx.quadraticCurveTo(0,y+arch-4,width+3,y-tilt-3);
-    ctx.quadraticCurveTo(0,y+arch+4,-width,y+tilt);
-    ctx.fillStyle=ink;
-    ctx.fill();
-    ctx.restore();
-  };
+  }
+  ctx.lineWidth=opening<.08?4.3:5.6;
+  ctx.beginPath();ctx.moveTo(-20,inner);
+  ctx.quadraticCurveTo(0,top+arch,21,outer);
+  if(!boy)ctx.lineTo(24,outer-4);
+  ctx.stroke();
+  ctx.restore();
 }
 
-function faceRenderer(ctx:Pen, sprite:HTMLImageElement, male:boolean) {
-  const eyes=(male?garnet:emerald).map(e=>eyeRenderer(ctx,sprite,male,e));
-  return (p:Pose)=>{
-    ctx.save();
-    ctx.lineCap='round';
-    for (const draw of eyes) draw(p);
-    if (p.blush>0) {
-      ctx.save();
-      ctx.globalAlpha=Math.min(1,p.blush);
-      for (const [x,y] of male?[[214,187],[272,177]]:[[203,161],[270,157]]) {
-        const blush=ctx.createRadialGradient(x,y,0,x,y,18);
-        blush.addColorStop(0,'#fa676c8c');
-        blush.addColorStop(1,'#fa676c00');
-        oval(ctx,x,y,18,8,blush);
-        if(p.blush>1){ctx.globalAlpha=p.blush-1;oval(ctx,x,y,18,8,blush);ctx.globalAlpha=1;}
-      }
-      ctx.restore();
+function expression(ctx:Pen,p:Pose,boy:boolean) {
+  if(!boy)eye(ctx,p,false,-1);
+  eye(ctx,p,boy,1);
+  ctx.save();
+  ctx.translate(249,boy?184:160);
+  if(p.blush>0){
+    ctx.globalAlpha=Math.min(1,p.blush);
+    for(const x of [-41,41]){
+      const blush=ctx.createRadialGradient(x,-8,0,x,-8,23);
+      blush.addColorStop(0,'#ff647895');blush.addColorStop(1,'#ff789900');
+      oval(ctx,x,-8,23,12,blush);
     }
-    const open=Math.max(p.shocked && !p.talking ? .58 : 0,p.jaw);
-    if (open>.06 || p.happy || p.hurt || p.grumpy || p.asleep || p.talking) {
-      ctx.translate(male?238:235,male?198:173);
-      ctx.rotate(male?-.185:-.04);
-      oval(ctx,0,0,male?19:7,male?5:3,male?'#ffe1cd':'#ffddcb');
-      if (open<.08) {
-        const bend=p.asleep?0:p.smile*5;
-        const w=p.asleep?4:p.happy?12:8;
-        ctx.beginPath();
-        ctx.moveTo(-w,-bend*.4);
-        ctx.quadraticCurveTo(0,bend,w,-bend*.4);
-        ctx.lineWidth=2.1;
-        ctx.strokeStyle='#62252a';
-        ctx.stroke();
-      } else {
-        const wide=p.shape==='wide';
-        ctx.scale(p.shape==='round' ? .6 : wide ? 1.24 : 1,(.13+open)*(wide ? .72 : 1));
-        fill(ctx,'M-10 -4 Q0 -8 10 -4 Q9 9 0 9 Q-9 9 -10 -4','#59242f');
-        oval(ctx,0,5,5.7,2.8,'#ec898b');
-        if (wide||p.happy) fill(ctx,'M-8 -4 Q0 -6 8 -4 L7 -1H-7Z','#fff4e9');
-      }
-    }
-    ctx.restore();
-  };
+    ctx.globalAlpha=1;
+  }
+  const open=Math.max(p.jaw,p.shocked&&!p.talking?.56:0);
+  ctx.strokeStyle='#632834';ctx.lineCap='round';ctx.lineWidth=3;
+  if(open>.07){
+    const w=(p.shape==='round'||p.shocked?5:p.shape==='wide'?12:8)+open*3;
+    const height=2+open*11;
+    oval(ctx,0,2,w,height,'#672338');
+    ctx.clip();oval(ctx,0,height+2,w*.86,height*.65,'#ff9999');
+    if(p.shape==='wide')oval(ctx,0,2-height,w,3.5,'#fff9e9');
+  }else{
+    const bend=p.grumpy?-6:p.hurt?-5:p.happy?12:p.asleep?0:4+p.smile*5;
+    const w=p.asleep?4:p.happy?12:8;
+    ctx.beginPath();ctx.moveTo(-w,-bend*.2);
+    if(!boy && !p.grumpy && !p.hurt && !p.asleep){
+      ctx.quadraticCurveTo(-5,bend,0,0);ctx.quadraticCurveTo(5,bend,w,-bend*.2);
+    }else ctx.quadraticCurveTo(0,bend,w,-bend*.2-(boy && !p.hurt && !p.grumpy?2:0));
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
-// Retain the painted face, gaze and fringe. The body renderer supplies
-// the parent transform so the lashes, mouth and accessories move together.
-export function makeRig(ctx: Pen, sprite: HTMLImageElement, male: boolean, body:typeof drawBody) {
-  const layer = (path: string, x: number, y: number, w: number, h: number) => {
-    const piece = document.createElement('canvas');
-    piece.width = w;
-    piece.height = h;
-    const pen = piece.getContext('2d')!;
-    pen.translate(-x, -y);
-    pen.clip(new Path2D(path));
-    pen.drawImage(sprite, 0, 0, 500, 500);
-    return (px = 0, py = 0, angle = 0) => {
-      ctx.save();
-      pivot(ctx, px, py, angle);
-      ctx.drawImage(piece, x, y);
-      ctx.restore();
-    };
-  };
-  const face=faceRenderer(ctx,sprite,male);
-  const head=layer(male
-    ? 'M80 0H410V200H345L334 219L307 220L293 228L269 212Q226 229 196 213L194 224L164 211H80Z'
-    : 'M104 0H380V141Q343 124 342 176Q325 155 316 159Q304 174 296 187Q293 173 285 178Q232 206 194 181Q185 174 182 185Q166 176 158 148L121 180Z',
-    80,0,330,230);
-  const lock=male && layer('M210 0H290V40L268 53Q254 30 210 38Z',210,0,80,58);
+// Keep the old 500-unit joint space for props and gait. Use the chin as the
+// head pivot so the new silhouettes stay joined to the collar on every frame.
+export function makeRig(ctx:Pen,sprite:HTMLImageElement,male:boolean,body:typeof drawBody){
+  const neck=male?214:190;
+  const dim=male?276:257;
+  const pivot=male?418:458;
+  const left=249-pivot*dim/887, top=neck-(male?785:784)*dim/887;
   return (p: Pose, decorate?: () => void, tilt=0, movement:Movement={}) => {
     ctx.setTransform(ctx.canvas.width / 500, 0, 0, ctx.canvas.height / 500, 0, 0);
     ctx.clearRect(0,0,500,500);
     ctx.save();
     if(movement.mirror){ctx.translate(500,0);ctx.scale(-1,1);}
-    pivot(ctx,250,85,tilt,0,movement.seated ? -7 : 0);
+    ctx.translate(250,90+(movement.seated?-7:0));
+    ctx.rotate(tilt);ctx.translate(-250,-90);
+    ctx.translate(250,490);ctx.scale(.95,.843);ctx.translate(-250,-490);
     const hand=body(ctx,male,p,movement,sprite,()=>{
       ctx.save();
-      pivot(ctx,249,male?217:189,p.angle,p.x*2,p.nod-p.rise*.33);
-      head();
-      if (lock) lock(271,43,(p.lag-p.angle)*1.1+p.lag*.18);
-      face(p);
+      ctx.translate(249+p.x*3,neck+p.nod-p.rise*.33);
+      ctx.scale(1/.95,1/.843);
+      ctx.rotate(p.angle);
+      ctx.translate(-249,-neck);
+      ctx.drawImage(heads,male?887:0,0,887,887,left,top,dim,dim);
+      expression(ctx,p,male);
       decorate?.();
       ctx.restore();
     });

@@ -89,8 +89,8 @@ const glasses = (ctx: CanvasRenderingContext2D, y: number) => {
 };
 
 export const drawOutfit = (ctx: CanvasRenderingContext2D, male: boolean, outfit: Outfit): void => {
-  const hairY = male ? 43 : 33;
-  const eyeY = male ? 159 : 142;
+  const hairY = male ? 30 : 22;
+  const eyeY = male ? 151 : 129;
 
   ctx.save();
   if (outfit.head === 'ears') catEars(ctx, hairY);
@@ -98,14 +98,14 @@ export const drawOutfit = (ctx: CanvasRenderingContext2D, male: boolean, outfit:
 
   if (outfit.face === 'glasses') {
     ctx.save();
-    ctx.translate(male?236:237,eyeY);
-    ctx.rotate(male?-.17:-.066);
+    ctx.translate(249,eyeY);
+    ctx.rotate(-.01);
     ctx.translate(-240,-eyeY);
     glasses(ctx, eyeY);
     ctx.restore();
   }
 
-  const templeX = 318;
+  const templeX = 166;
   const templeY = male ? 116 : 99;
   if (outfit.pin) {
     ctx.translate(templeX,templeY);

@@ -24,6 +24,7 @@ export function motion(male: boolean, random = Math.random, tuning?:{blink:numbe
   let last = -1, lastMood = '', reaction = 0, sleeping = false;
   let blink = 1.8, nextIdle = 7, activity = -10, action = 0;
   let x = 0, y = 0, angle = 0, lag = 0, velocity = 0, drowsy = 0, jaw = 0, smile = 0;
+  let held = false, drag = 0, dragAt = -10, dropAt = -10, landing = 0, pout = 0, follow = 0;
   return (time: number, p: PoseInput) => {
     const dt = last < 0 ? 1 : Math.min(.12, time - last);
     last = time;
@@ -51,7 +52,25 @@ export function motion(male: boolean, random = Math.random, tuning?:{blink:numbe
     const age = still ? 100 : time - reaction;
     const pokeAge = still ? 100 : time - p.pokeAt;
     const poke = pulse(pokeAge, .48);
-    const grumpy = pokeAge < 2 && p.pokes >= 3;
+    // Successive pokes accumulate a pout; sampled from the poke count so it
+    // cannot be dropped by a skipped frame or a large dt gap.
+    const poutTarget = pokeAge >= 1.8 ? 0 : Math.min(1, Math.max(0, p.pokes - 1) * .42);
+    pout = still ? 0 : ease(pout, poutTarget, poutTarget > 0 ? 12 : 5, dt);
+    const wasDrag = held;
+    const carrying = !still && !!p.drag;
+    if (carrying && !wasDrag) dragAt = time;
+    if (!carrying && wasDrag) {
+      dropAt = time;
+      landing = 1;
+    }
+    held = carrying;
+    drag = ease(drag, carrying ? 1 : 0, carrying ? 18 : 12, dt);
+    const pickup = pulse(time - dragAt, .34);
+    const carry = drag * clamp(p.drag, 3);
+    const settleAge = time - dropAt;
+    landing = still || settleAge > .62 ? 0 : landing;
+    const springLanding = landing ? Math.sin(settleAge * 26) * Math.exp(-settleAge * 7.5) * .55 : 0;
+    const grumpy = (pokeAge < 2 && p.pokes >= 3) || pout > .72;
     const shocked = p.mood === 'surprised' || pokeAge < .5 || !!p.drag;
     const hurt = p.mood === 'sad' || p.mood === 'concerned';
     const happy = !grumpy && (p.mood === 'happy' || (pokeAge < 1.7 && !male));
@@ -78,28 +97,36 @@ export function motion(male: boolean, random = Math.random, tuning?:{blink:numbe
     const sway = p.status === 'music' && !asleep ? Math.sin(t * 5.3) : 0;
     const tilt = (tuning?.sway ?? 1) * (.04 * sway + (listening ? -.095 : hurt ? -.06 : curious ? .055 : 0) + x * .055
       - .13 * drowsy + .06 * look + poke * .12 + p.drag * .12);
-    angle = ease(angle, tilt, 6.8, dt);
+    const carryTilt = carrying ? -carry * .085 + Math.sin(t * 2.6) * carry * .018 : 0;
+    angle = ease(angle, tilt + carryTilt - pout * .025, 6.8, dt);
     // Damped spring. Small integration steps also stay stable at the low idle rate.
-    const goal = angle + p.drag * .145 + breath * .011*(tuning?.sway ?? 1);
+    const goal = angle + p.drag * .145 + carryTilt * .7 + breath * .011*(tuning?.sway ?? 1);
     for (let rest = dt; rest > 0; rest -= .016) {
       const step = Math.min(.016, rest);
       velocity += ((goal - lag) * 106 - velocity * 13) * step;
       lag += velocity * step;
     }
+    const followTarget = angle * .55 + carryTilt * .45 + springLanding * .06;
+    follow = ease(follow, followTarget, 3.4, dt);
+    const closedByShock = pokeAge < .15 ? 1 : 0;
+    const poutSquint = pout > .55 ? pout * .24 : 0;
     const closure = Math.min(1, Math.max(pulse(time - blink, .22) * 1.4, drowsy, yawn * 1.3, stretch * 1.12,
-      pokeAge < .15 ? 1 : 0));
+      closedByShock, poutSquint));
     return {
       talking, listening, grumpy, shocked, hurt, happy, curious, near: p.near,
       blush:happy || grumpy || hurt ? 1 : 0,
-      x: still ? 0 : x, y: still ? 0 : y, angle: still ? 0 : angle, lag: still ? 0 : lag,
-      rise: still ? 0 : (tuning?.bounce ?? 1)*(1.9 * breath + stretch * 4 + impulse * 2 + poke * 3),
+      x: still ? 0 : x, y: still ? 0 : y, angle: still ? 0 : angle + springLanding * .018,
+      lag: still ? 0 : lag + follow * .15,
+      rise: still ? 0 : (tuning?.bounce ?? 1)*(1.9 * breath + stretch * 4 + impulse * 2 + poke * 3
+        - pickup * 3.4 + springLanding * 9 + carry * .45),
       nod: still ? 0 : 4 * drowsy + Math.abs(sway)*3 + 2.7 * y - yawn * 4 - impulse * 4 - poke * 5
-        + (talking ? Math.sin(t * 6) * 1.25 : 0),
-      reach: still ? 0 : stretch + yawn * .38 + poke * .5 + (listening ? .19 : 0),
-      closed: still ? Number(asleep) : closure, asleep, smile: still ? Number(happy) - Number(hurt) : smile,
+        - pickup * 3.2 + springLanding * 14 + pout * 2.2 + (talking ? Math.sin(t * 6) * 1.25 : 0),
+      reach: still ? 0 : stretch + yawn * .38 + poke * .5 + (listening ? .19 : 0) - pickup * .12 + pout * .08,
+      closed: still ? Number(asleep) : closure, asleep,
+      smile: still ? Number(happy) - Number(hurt) : clamp(smile - pout * .7),
       jaw: still ? (talking ? .45 : 0) : Math.max(jaw, yawn * .85),
       shape: still ? 'open' : (yawn || shocked) && !talking ? 'round' : p.shape,
-      fast: !still && (talking || !!p.drag || p.near || pokeAge < 2 || age < .9 ||
+      fast: !still && (settleAge < .65 || talking || !!p.drag || p.near || pokeAge < 2 || age < .9 ||
         actionTime < 3 || Math.abs(time - blink) < .27 || Math.abs(x - targetX) > .06 ||
         Math.abs(y - targetY) > .06 || Math.abs(angle - tilt) > .01),
     };

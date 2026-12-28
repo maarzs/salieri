@@ -20,8 +20,52 @@ export type HomeActions={
 };
 const labels:Record<RoomItem,string>={plant:'Water plant', lamp:'Switch lamp', books:'Read a book',radio:'Play music',pillow:'Take a nap',desk:'Focus for 25 minutes'};
 const spots=['Upper left','Upper right','Middle left','Middle right','Lower left','Lower right'];
+const visitorStore='salieri-room-visitor';
+function readVisitorPref() {
+  try { return window.localStorage.getItem(visitorStore)!=='off'; } catch { return true; }
+}
+function RoomVisitor({quiet,still,tell}:{quiet:boolean;still:boolean;tell:(text:string)=>void}) {
+  const [perch,setPerch]=useState(1);
+  const [affection,setAffection]=useState(0);
+
+  const motion=still||quiet;
+
+  useEffect(()=>{
+    if(motion||matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const idle=window.setTimeout(()=>{setPerch(p=>((p+1)%3));},18000);
+    return ()=>window.clearTimeout(idle);
+  },[motion,perch,affection]);
+
+  const visit=()=>{
+
+    setPerch(p=>(p+1)%3);
+    setAffection(a=>Math.min(a+1,9));
+    tell(affection>=4?'Pip fluffs up and sings for you.':affection>=2?'Pip has decided you’re a friend.':'A quick hop. Pip is watching you.');
+
+  };
+  const say=affection>5?'Chirps happily':affection>2?'Perches closer':'Watching the room';
+  return <div className="visitor-perch" data-quiet={motion} style={{left:(29+perch*21)+'%'}}>
+      <button type="button" className="visitor-bird" aria-label={'Pip, '+say+'. Tap to hop.'} onClick={visit}>
+        <svg viewBox="0 0 48 46" width="46" height="46" aria-hidden="true" className="visitor-svg" key={perch}>
+          <g className="visitor-wing"><path d="M19 23c-7-9-15-6-17 2 6-1 10 1 15 3z" fill="#f2b35e"/><path d="M22 27c-7 1-12 6-11 11 5-2 9-3 15-5z" fill="#d99143"/></g>
+          <path d="M25 20c-8 1-11 8-9 14 3 3 7 4 11 3 7-2 10-7 8-12-1-3-5-5-10-5z" fill="#78c8d2"/>
+          <circle cx="33" cy="19" r="9" fill="#9adce1"/>
+          <circle cx="37" cy="17" r="2.1" fill="#16282e"/><circle cx="37.7" cy="16.3" r=".6" fill="#fff"/>
+          <path d="M41 20l7 2-6 3z" fill="#f0a04b"/>
+          <path d="M18 32c4 2 8 3 13 1" stroke="#4f9aa5" strokeWidth="1.4" fill="none"/>
+          <path d="M27 36v5m6-7v5" stroke="#6b4932" strokeWidth="1.5"/>
+        </svg>
+      </button>
+    </div>;
+}
 export function Room({pet:c,actions,children,garden}:{garden:()=>void;pet:Pet;actions:HomeActions;children:ReactNode}) {
   const {layout,light,scene}=c.home;
+  const [visitor,setVisitor]=useState(readVisitorPref);
+  function toggleVisitor(){
+    try{localStorage.setItem(visitorStore,visitor?'off':'on');}catch{/* Session only. */}
+    setVisitor(!visitor);
+    tell(visitor?'Pip flew home.':'Pip is back! Tap the bird to say hello.');
+  }
   const volume=useEffectsVolume();
   const {previewRoom}=actions;
   useEffect(()=>()=>previewRoom(false),[previewRoom]);
@@ -67,8 +111,10 @@ export function Room({pet:c,actions,children,garden}:{garden:()=>void;pet:Pet;ac
         title={editing?spots[i]:item?labels[item]:undefined} onClick={()=>touch(item,i)}>
         {item==='plant'?<GardenFlower seed={c.garden.seed} growth={c.garden.growth}/>:item?<RoomObject item={item}/>:editing?'＋':null}
       </button>)}
+      {!editing && visitor && <RoomVisitor tell={tell} quiet={actions.quiet} still={actions.still}/>}
     </div>
     <div className="home-heading"><h2>My room</h2>
+      {!editing && <button aria-pressed={visitor} onClick={toggleVisitor}>{visitor?'Visitor on':'Visitor off'}</button>}
       {!editing && <button onClick={garden}>{c.garden.growth===3?'In bloom!':'Garden'}</button>}
       <button aria-pressed={editing} onClick={()=>{edit(!editing);tell('');}}>{editing?'Done':'Decorate'}</button>
     </div>

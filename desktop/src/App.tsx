@@ -1,3 +1,8 @@
+import {AlertActions} from './components/ChatChoices';
+import {OrbitMenu, type OrbitAction} from './components/OrbitMenu';
+import {Pocket} from './components/Pocket';
+import {useCheckIns,CheckBubble,CheckIns} from './components/CheckIns';
+import {usePocket} from './hooks/usePocket';
 import {useChatDrafts} from './hooks/useChatDrafts';
 import { playCue, primeSfx, setSfxMuted } from './utils/sfx';
 import { PackContext, useActivePack, usePackSkin } from './utils/packStore';
@@ -50,6 +55,9 @@ export const App: React.FC = () => {
   const [actions,setActions] = useState(false);
   const [board, setBoard] = useState<Board>();
   const [clock, setClock] = useState(Date.now);
+  const checks=useCheckIns(clock);
+  const [tray,setTray]=useState<'pocket'|'checkins'>();
+  const [orbit,setOrbit]=useState(false);
   // Keep unsent text in this window only, never in history or model context.
   const {chatId,drafts,draft,setDraft,selectChat,recovery}=useChatDrafts();
   const [reading,setReading] = useState(false);
@@ -77,6 +85,7 @@ export const App: React.FC = () => {
 
   const [isExpanded, setIsExpanded] = useState(false);
   const [bubbleMessage, setBubbleMessage] = useState<string | null>(null);
+  const [alertId,setAlertId]=useState<number>();
   const [bubbleVisible, setBubbleVisible] = useState(false);
   const [selectedCharacter, setSelectedCharacter] = useState<'male' | 'female'>('female');
   const [memory, setMemory] = useState<MemoryData>({ facts: [] });
@@ -154,6 +163,7 @@ export const App: React.FC = () => {
   }, [emotion, isSpeaking, bubbleMessage]);
 
   const showBubble = useCallback((text: string) => {
+    setAlertId(undefined);
     setBubbleMessage(text);
     setBubbleVisible(true);
   }, []);
@@ -190,8 +200,8 @@ export const App: React.FC = () => {
   usePackSkin(pack);
   const displayName = card?.name || pack?.name || 'Salieri';
   const companion = usePet(selectedCharacter === 'male', board,
-    !isExpanded && !showSettings && !isVoiceCall && !voiceBusy && !isSpeaking && !quiet && !desktop.quiet &&
-    !concentrating && !draft && !bubbleVisible && !rest && status === 'idle' && settings?.motion !== 'still', card, pack, log.blocks.at(-1)?.end);
+    !tray && !orbit && !isExpanded && !showSettings && !isVoiceCall && !voiceBusy && !isSpeaking && !quiet && !desktop.quiet &&
+    !concentrating && !draft && !bubbleVisible && !rest && status === 'idle' && settings?.motion !== 'still', card, pack, log.blocks.at(-1)?.end,concentrating);
   const [roomPreview,previewRoom]=useState(false);
   useSoundscape(companion.home.scene,(roomPreview || concentrating) && !silenceEffects && !showSettings && !rest && !desktop.playing);
   const {dispatch: petAction, setOpen: setPetOpen} = companion;
@@ -431,6 +441,7 @@ export const App: React.FC = () => {
               },
             ];
           });
+          setAlertId(undefined);
           setBubbleMessage((prev) => (first ? '' : prev ?? '') + ((msg.content ?? '') as string));
           setBubbleVisible(true);
           break;
@@ -600,6 +611,7 @@ export const App: React.FC = () => {
             },
           ]);
           showBubble(reminderMsg);
+          setAlertId(msg.reminder?.alert_id);
           showNotification(isTimer ? 'Salieri Timer' : 'Salieri Reminder', reminderMsg);
           break;
         }
@@ -662,9 +674,13 @@ export const App: React.FC = () => {
   useEffect(()=>{
     if(settings?.mascot_size===wheelSize || showSettings || !isConnected) setWheelSize(undefined);
   },[settings?.mascot_size,wheelSize,showSettings,isConnected]);
-  const expandedWindow=companion.open || mismatch || isExpanded || showSettings || isVoiceCall;
+  const expandedWindow=!!tray || companion.open || mismatch || isExpanded || showSettings || isVoiceCall;
   const hovering = useCompanionWindow(expandedWindow, scale);
-  const canMove=!silenceEffects && !focus && !rest && status==='idle' && settings?.motion!=='still'
+  useEffect(()=>{companion.nearby(hovering);},[hovering,companion.nearby]);
+  useEffect(()=>{if(expandedWindow)setOrbit(false);},[expandedWindow]);
+  const receive=useCallback(()=>{setTray('pocket');companion.observe('drop');},[companion.observe]);
+  const pocket=usePocket(tray==='pocket',!expandedWindow && !voiceBusy && !isSpeaking && status==='idle',receive);
+  const canMove=!tray && !orbit && !pocket.receiving && !silenceEffects && !focus && !rest && status==='idle' && settings?.motion!=='still'
     && !matchMedia('(prefers-reduced-motion: reduce)').matches;
   const auto=companion.pet.mode!=='assistant' && !draft && !bubbleVisible && !companion.reaction;
   const roaming=useRoaming(expandedWindow || !canMove,hovering || !auto,
@@ -679,6 +695,15 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const onEscape = (event: KeyboardEvent) => {
+      if(event.isComposing)return;
+      if(tray){
+        if(event.key==='Escape'){event.preventDefault();setTray(undefined);}
+        return;
+      }
+      if(orbit && event.key==='Escape'){setOrbit(false);return;}
+      if(!expandedWindow && event.altKey && event.code==='KeyM' && !event.repeat) {
+        event.preventDefault();setOrbit(value=>!value);return;
+      }
       if (event.ctrlKey && event.code === 'KeyK' && !event.isComposing && !event.repeat &&
           !showSettings && !isVoiceCall && !inputDisabled && !isSpeaking && !document.querySelector('dialog[open]')) {
         event.preventDefault();
@@ -696,7 +721,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onEscape);
     return () => window.removeEventListener('keydown', onEscape);
-  }, [inputDisabled, isExpanded, isVoiceCall, isRecording, voiceBusy, isSpeaking, session, showSettings, dismissBubble]);
+  }, [tray, orbit, expandedWindow, inputDisabled, isExpanded, isVoiceCall, isRecording, voiceBusy, isSpeaking, session, showSettings, dismissBubble]);
 
   // Forward window focus/blur events to the Python backend's event bus.
   useEffect(() => {
@@ -719,6 +744,16 @@ export const App: React.FC = () => {
         setMessages(prev=>[...prev,{id:'pet-'+Date.now()+'-'+prev.length,role:'system',content,timestamp:Date.now()}]);
       } else showBubble(content);
     };
+    if(!image && !choice){
+      if(/^(?:open |show )?(?:my )?(pocket|file pocket|check-?ins)[.!?]*$/i.test(text.trim())){
+        setTray(/pocket/i.test(text)?'pocket':'checkins');return;
+      }
+      const result=checks.schedule(text);
+      if(result)return reply(result);
+      if(/^(ask me|check in with me|follow up with me|tanya aku) (tomorrow|besok|in \d|dalam \d)/i.test(text.trim())){
+        return reply('Try “ask me tomorrow at 5 pm about my interview” or “ask me in 10 minutes about practice”.');
+      }
+    }
     const command=!image && !choice && focusCommand(text);
     if (command) {
       const time=Date.now();
@@ -776,7 +811,7 @@ export const App: React.FC = () => {
     dismissBubble();
     setPokeLine('');
     return true;
-  }, [send, dismissBubble, suspendVoice, isExpanded, openCompanion, petAction, showBubble, collapse, canMove, roaming.travel, focus, setFocus]);
+  }, [checks.schedule, send, dismissBubble, suspendVoice, isExpanded, openCompanion, petAction, showBubble, collapse, canMove, roaming.travel, focus, setFocus]);
 
   const stopReply = () => {
     if(readId.current) return suspendVoice();
@@ -854,7 +889,27 @@ export const App: React.FC = () => {
     <button className="settings-btn" style={{flex:'none'}} onClick={()=>window.location.reload()}>Reconnect</button>
   </div>;
 
+  function selectOrbit(id:OrbitAction){
+    setOrbit(false);
+    if(id==='pocket'||id==='checkins'){setTray(id);return;}
+    if(id==='chat'){toggleExpand();return;}
+    if(id==='settings'){handleOpenSettings();return;}
+    if(id==='focus'){
+      if(focus)showBubble('Use the timer below to pause or end your session.');
+      else {dismissBubble();setFocus(beginFocus(25,Date.now()));}
+      return;
+    }
+    openCompanion();
+    setInitialPage(id==='garden'?'Garden':id==='room'?'Room':'Care');
+  }
+  const alert=alertId && bubbleVisible && !orbit && !pocket.receiving &&
+    board?.alerts.find(item=>item.id===alertId && item.message===bubbleMessage);
+  const due=!expandedWindow && !orbit && !silenceEffects && !rest && !draft && !focus &&
+    !pocket.receiving && !bubbleVisible && status==='idle' && !companion.reaction && checks.due;
   const withPack=(view:React.ReactNode)=><PackContext.Provider value={pack}>{view}</PackContext.Provider>;
+  if(tray==='pocket')return withPack(<Pocket character={selectedCharacter} motion={settings?.motion}
+    outfit={companion.pet.outfit} {...pocket} close={()=>setTray(undefined)}/>);
+  if(tray==='checkins')return withPack(<CheckIns checks={checks} close={()=>setTray(undefined)}/>);
   if (showSettings) {
     return withPack(
       <div className="app-container app-container--expanded">
@@ -965,18 +1020,30 @@ export const App: React.FC = () => {
       {focus && <div className="floating-timer"><FocusControl value={focus} change={setFocus}/></div>}
       {desktop.playing && !concentrating && !rest && !desktop.quiet && !isSpeaking && !isRecording && <span className="music-note" aria-hidden="true">♫</span>}
       {(status==='thinking'||isSpeaking||reading) && <button className="compact-stop" onClick={stopReply}>Stop</button>}
-      <SpeechBubble
-        message={bubbleMessage}
+      {orbit && <OrbitMenu choose={selectOrbit} working={false} dismiss={()=>setOrbit(false)}/>}
+      {due && <CheckBubble entry={due} checks={checks} answer={positive=>{
+        petAction({type:'play',activity:positive?'wave':'pat'});
+        showBubble(positive?(selectedCharacter==='male'?'Knew you’d pull it off.':'I knew you would. Still proud, though.'):'Come sit with me for a bit. We can take it slowly.');
+      }}/>}
+      {alert ? <div className="check-bubble" aria-label="Desktop reminder">
+        <p>{alert.message}</p>
+        <AlertActions key={alert.id} alert={alert} disabled={!isConnected} send={packet=>{
+          if(send(packet)){dismissBubble();setAlertId(undefined);}
+        }}/>
+      </div> : <SpeechBubble
+        message={pocket.receiving?'Drop into Pocket':bubbleMessage}
         isThinking={status === 'thinking' && !bubbleMessage}
-        isVisible={bubbleVisible || status === 'thinking'}
+        isVisible={!orbit && (pocket.receiving || bubbleVisible || status === 'thinking')}
         pending={status === 'thinking' || isSpeaking}
         onDismiss={dismissBubble}
         onRead={toggleExpand}
-      />
+      />}
       <Mascot
         gait={roaming.gait} step={roaming.step} shelf={roaming.shelf} work={concentrating && companion.home.work}
         onResize={step=>{if(!expandedWindow && isConnected && !inputDisabled && !isSpeaking) setWheelSize(v=>Math.min(300,Math.max(120,(v??scale)+step)));}}
-        onCarry={()=>companion.record('carry')}
+        onOrbit={()=>setOrbit(value=>!value)}
+        job={pocket.receiving?'parcel':(alert || timers.length) && !companion.reaction && !concentrating && !roaming.gait && status==='idle' && !isSpeaking && !rest?'clock':undefined}
+        onCarry={()=>{companion.record('carry');companion.observe('land');}}
         character={selectedCharacter}
         emotion={faceEmotion}
         isSpeaking={isSpeaking}
@@ -985,7 +1052,7 @@ export const App: React.FC = () => {
         onClick={toggleExpand}
       />
       <InputArea name={displayName}
-        draft={draft} onDraft={setDraft} visible={hovering}
+        draft={draft} onDraft={setDraft} visible={hovering && !orbit && !pocket.receiving}
         onSend={handleSendMessage}
         onVoiceRecord={handleVoiceRecord}
         onOpenSettings={handleOpenSettings}

@@ -28,6 +28,15 @@
   background:#623e35 var(--pack-room,url('../assets/illustrations/study.webp')) center / 100% 100% no-repeat}
 .home-scene::after {content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(#121632aa,#13214b88);transition:opacity .35s}
 .home-scene[data-light=true]::after {opacity:0}
+.visitor-perch {position:absolute;bottom:1%;z-index:2;transform:translateX(-50%);transition:left .58s ease}
+.visitor-perch .visitor-bird,.visitor-perch .visitor-bird:hover:not(:disabled) {width:46px;height:46px;padding:0;border-radius:50%;display:grid;place-items:center;background:transparent;filter:drop-shadow(0 4px 2px #3a2116a0)}
+.visitor-svg {display:block;overflow:visible;transform-origin:24px 42px}
+.visitor-svg {animation:visitor-hop .58s ease-out}
+.visitor-wing {transform-origin:22px 27px;animation:visitor-wing 2.5s ease-in-out infinite}
+@keyframes visitor-wing {0%,75%,100%{transform:rotate(0)}82%{transform:rotate(-22deg)}90%{transform:rotate(5deg)}}
+@keyframes visitor-hop {0%,100%{transform:translateY(0)}45%{transform:translateY(-25px)}}
+.visitor-perch[data-quiet=true],.visitor-perch[data-quiet=true] * {animation:none!important;transition:none}
+@media (prefers-reduced-motion:reduce) {.visitor-perch,.visitor-perch * {animation:none!important;transition:none}}
 .home-resident::before {content:"";position:absolute;bottom:3%;left:26%;width:48%;height:8%;background:radial-gradient(ellipse,#121323aa,transparent 70%)}
 .home-resident {position:absolute;height:56%;aspect-ratio:1;bottom:15%;left:50%;transform:translateX(-50%)}
 .home-resident button,.home-resident button:hover:not(:disabled) {width:100%;padding:0;background:transparent}

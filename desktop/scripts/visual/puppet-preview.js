@@ -10,7 +10,7 @@ import { careImage,paintItem } from '../../src/components/careArt';
 
 const $=id=>document.getElementById(id);
 const portraits=[female,male].map(src=>Object.assign(new Image(),{src}));
-const [arms,clothes,hair]=puppetImages(false);
+const [arms,clothes,hair,heads]=puppetImages(false);
 const canvas=$('character'), ctx=canvas.getContext('2d');
 const sheet=$('parts').getContext('2d');
 let boy=false, draw, last=0, time=1.1, playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -25,7 +25,7 @@ function select(){
   const head=makeRig(stamp.getContext('2d'),portrait,boy,(_ctx,_boy,_pose,_move,_img,paint)=>paint());
   head(motion(boy,()=>.4)(0,input));
   sheet.clearRect(0,0,600,500);
-  sheet.drawImage(stamp,98,0,278,226,12,12,254,206);
+  sheet.drawImage(stamp,93,0,310,263,12,4,248,210);
   if (!boy) {
     sheet.drawImage(hair,34,6,947,1244,283,7,155,207);
     sheet.drawImage(hair,987,214,222,695,482,29,54,168);
@@ -103,7 +103,7 @@ function tick(now){
   requestAnimationFrame(tick);
 }
 
-Promise.all([...portraits,arms,clothes,hair,careImage].map(img=>img.decode())).then(()=>{
+Promise.all([...portraits,arms,clothes,hair,heads,careImage].map(img=>img.decode())).then(()=>{
   $('model').onchange=select;
   $('action').onchange=()=>{time=1.12;frame()};
   $('bones').onchange=frame;

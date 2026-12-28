@@ -18,6 +18,7 @@ import { drawOutfit } from './petArt';
 import { drawRare, type RareKind } from './rareArt';
 import { deskImage, drawDesk } from './deskArt';
 import { carrySpring, strokeTracker } from '../utils/gestures';
+import { drawJob, type JobProp } from './pocketArt';
 import { drawActivity } from './petActivity';
 import './mascot.css';
 
@@ -30,6 +31,8 @@ interface MascotProps {
   status?: string;
   onClick?: () => void;
   motionMode?: 'full' | 'calm' | 'still';
+  job?: JobProp;
+  onOrbit?: () => void;
   onPetMenu?: () => void;
   shelf?:boolean;
   work?: boolean;
@@ -50,7 +53,7 @@ interface MascotProps {
 
 export const Mascot: React.FC<MascotProps> = ({
   character, emotion, isSpeaking, speechLevel, speechShape, status = 'idle',
-  onClick, onPoke, onPetMenu, onPat, onWave, onResize, preview, onStillFrame, onCarry, shelf, work, rare, gait, step, outfit, reaction, size = 'normal', motionMode = 'full',
+  onClick, onPoke, onPetMenu, job, onOrbit, onPat, onWave, onResize, preview, onStillFrame, onCarry, shelf, work, rare, gait, step, outfit, reaction, size = 'normal', motionMode = 'full',
 }) => {
   const activePack=React.useContext(PackContext);
   const pack=activePack?.avatar===character ? activePack : undefined;
@@ -63,8 +66,10 @@ export const Mascot: React.FC<MascotProps> = ({
   const canvas = useRef<HTMLCanvasElement>(null);
   const image = useRef<HTMLImageElement>(null);
   const busy = isSpeaking || ['thinking','working','listening','transcribing'].includes(status);
-  const activeReaction = busy ? undefined : reaction;
-  const props = {work:work && !busy && !activeReaction,rare:busy?undefined:rare,gait:busy?undefined:gait};
+  const activeReaction = busy || (reaction?.special && motionMode==='still') ? undefined : reaction;
+  const jobStart=useRef(0);
+  useEffect(()=>{jobStart.current=performance.now();},[job]);
+  const props = {job,work:work && !busy && !activeReaction,rare:busy?undefined:rare,gait:busy?undefined:gait};
   const action = activeReaction?.activity;
   const state = isSpeaking ? 'speaking' : action === 'nap' ? 'sleeping' : action === 'music' ? 'music'
     : action === 'read' ? 'reading' : action ? 'idle' : status;
@@ -78,7 +83,7 @@ export const Mascot: React.FC<MascotProps> = ({
     extras.current = {outfit,activeReaction,...props};
     Object.assign(input.current, { status: state, mood: expression, level: speechLevel, shape: speechShape });
     wake.current();
-  }, [state, expression, speechLevel, speechShape, outfit, activeReaction, work, rare, gait, busy]);
+  }, [state, expression, speechLevel, speechShape, outfit, activeReaction, work, rare, gait, busy, job]);
 
   useEffect(() => {
     const el = canvas.current!;
@@ -110,15 +115,34 @@ export const Mascot: React.FC<MascotProps> = ({
       frame = 0;
       if (!draw || !active || document.hidden) return;
       p.still = pref.matches || motionMode === 'still';
-      const {outfit,activeReaction:moment,work,rare,gait}=extras.current;
+      const {outfit,activeReaction:moment,work,rare,gait,job}=extras.current;
       p.engaged=!!(moment || work || rare || gait);
       const pose = sample(now / 1000, p);
       const t = moment ? Math.max(0,(now - moment.start)/1000) : 0;
-      if (moment?.activity === 'pat') {
+      if (!moment?.special && moment?.activity === 'pat') {
         pose.closed = Math.max(pose.closed, p.still ? 1 : Math.min(1,t*5,Math.max(0,(4-t)*2)));
         if (!p.still) pose.nod += 4 * Math.sin(t*5);
       }
-      const gesture=moment && {activity:moment.activity,time:t,still:p.still};
+      const holdTime=Math.max(0,(now-jobStart.current)/1000);
+      const gesture=job ? {activity:'hold',time:holdTime,still:p.still} : moment && {activity:moment.activity,time:t,still:p.still};
+      if(job && !p.still){
+        const look=job==='packed'?0:Math.max(0,1-holdTime/2);
+        pose.y=.9*look; pose.nod+=6*look;
+        pose.angle+=.08*Math.sin(holdTime*3)*look;
+        if(job==='packed') pose.closed=Math.max(pose.closed,Math.sin(Math.min(1,holdTime)*Math.PI));
+      }
+      if(moment?.special){
+        const beat=p.still ? 1 : Math.sin(Math.min(1,t/4)*Math.PI);
+        switch(moment.special){
+          case 'peek': pose.angle-=.21*beat; pose.x=-beat; pose.y=-.32*beat; pose.curious=true; break;
+          case 'stretch': pose.closed=beat; pose.reach=beat; pose.nod-=8*beat; pose.jaw=.35*beat; break;
+          case 'proud':
+            pose.closed=beat; pose.happy=true; pose.nod-=9*beat; pose.blush=beat;
+            if(!p.still)pose.reach=.75*Math.max(0,Math.sin(Math.min(t,1.6)*Math.PI/1.6));
+            break;
+          case 'pout': pose.grumpy=true; pose.happy=false; pose.x=beat; pose.angle+=.13*beat; break;
+        }
+      }
       const time=now/1000;
       const held=!!p.drag;
       const tilt=p.still ? 0 : spring(now,now-speed.current.at<100 ? speed.current.vx : 0,held);
@@ -160,14 +184,15 @@ export const Mascot: React.FC<MascotProps> = ({
       }
       const hand=pack?.art.base ? drawLayers(ctx!,pack,body,tilt,stride) : draw(body,
         outfit ? () => drawOutfit(ctx!, male, outfit) : undefined,tilt,
-        {stride,passing,seated,writing,gesture,mirror});
+        {stride,passing,seated,writing,gesture,mirror,job});
+      if(job && pack?.art.base)drawJob(ctx!,job,holdTime,p.still,male);
       if (writing) drawDesk(ctx!,male,time,p.still);
-      if (moment) drawActivity(ctx!,male,moment.activity,t,p.still,paintItem,hand);
+      if (moment && !moment.special) drawActivity(ctx!,male,moment.activity,t,p.still,paintItem,hand);
       if (rare) drawRare(ctx!,rare.kind,age,p.still);
       el.hidden = false;
       img.hidden = true;
       if(p.still)onStillFrame?.(el);
-      if (!p.still) timer = setTimeout(queue, pose.fast || moment || held || tilt || gait || rare ? 12 : pose.asleep ? 136 : 67);
+      if (!p.still) timer = setTimeout(queue, pose.fast || moment || (job && holdTime<2) || held || tilt || gait || rare ? 12 : pose.asleep ? 136 : 67);
     }
     function begin() {
       if (draw || !active || !img.naturalWidth || parts.some(part=>!part.naturalWidth)) return;
@@ -183,7 +208,7 @@ export const Mascot: React.FC<MascotProps> = ({
       const box = el.getBoundingClientRect();
       if (!box.width) return;
       const dx = point ? (point[0] - box.left) / box.width - .49 : 0;
-      const dy = point ? (point[1] - box.top) / box.height - (male ? .34 : .29) : 0;
+      const dy = point ? (point[1] - box.top) / box.height - (male ? .39 : .36) : 0;
       const distance = Math.hypot(dx, dy);
       const scale = Math.max(.52, distance + .12);
       const x = dx / scale;
@@ -293,12 +318,12 @@ export const Mascot: React.FC<MascotProps> = ({
       tabIndex={0}
       aria-label={size === 'small' ? 'Collapse chat' : 'Expand chat'}
       aria-keyshortcuts="Shift+Enter Shift+F10"
-      title="Click for chat · Drag to move · Scroll to resize on desktop · Right-click for companion · Shift-click head, cheek or hand · Shift-drag cheek to tug"
+      title="Click for chat · Drag to move · Scroll to resize on desktop · Right-click for shortcuts · Shift+F10 for companion · Shift-click head, cheek or hand · Shift-drag cheek to tug"
       onWheel={e=>{
         if(onResize && e.deltaY && !e.ctrlKey && hitsRig(e.currentTarget,e.clientX,e.clientY))
           onResize(e.deltaY<0?8:-8);
       }}
-      onContextMenu={e => { e.preventDefault(); if(e.shiftKey || !onPetMenu) poke(); else onPetMenu(); }}
+      onContextMenu={e => { e.preventDefault(); if(e.shiftKey || !onPetMenu) poke(); else (onOrbit ?? onPetMenu)(); }}
       onKeyDown={e => {
         if (e.key === 'F10' && e.shiftKey) { e.preventDefault(); onPetMenu?.(); return; }
         if (!e.ctrlKey && (e.key === 'Enter' || e.key === ' ')) {
@@ -311,7 +336,7 @@ export const Mascot: React.FC<MascotProps> = ({
         const rect=e.currentTarget.getBoundingClientRect();
         const v=(e.clientY-rect.top)/rect.height;
         press.current = {
-          cheek:Math.abs(v-(character==='male'?.37:.33))<.065,
+          cheek:Math.abs(v-(character==='male'?.43:.4))<.065,
           stroke:e.shiftKey && !!onPat, prev:e.screenX,at:performance.now(),
           x: e.screenX, y: e.screenY, scale: window.devicePixelRatio,
           origin: getCurrentWindow().outerPosition(), dragging: false,
@@ -330,7 +355,7 @@ export const Mascot: React.FC<MascotProps> = ({
         else if (clicked && e.shiftKey) {
           const bounds = e.currentTarget.getBoundingClientRect();
           const y = (e.clientY - bounds.top) / bounds.height;
-          if (onPat && y < (character === 'male' ? .30 : .26)) onPat();
+          if (onPat && y < (character === 'male' ? .34 : .31)) onPat();
           else if(onWave && y>.49 && y<.76 && Math.abs((e.clientX-bounds.left)/bounds.width-.5)>.09) onWave();
           else poke();
         } else if (clicked) onClick?.();
