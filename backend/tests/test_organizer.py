@@ -196,3 +196,104 @@ def test_planner_repeat_edits_persist_and_clear(store, memory_store):
         result = submit("edit_reminder", item_id=ident, recurring=repeat)
         saved, = store.list_reminders()
         assert "error" not in result and saved["recurring"] == repeat
+
+@pytest.mark.parametrize("text,topic,cadence,weekday,hour,minute", [
+    ("remind me every Monday at 9 am to Pay Bills", "Pay Bills", "weekly", 0, 9, 0),
+    ("remind me to Stretch every weekday at 7:45 pm", "Stretch", "weekdays", None, 19, 45),
+    ("remind me at 3 pm every Friday to walk", "walk", "weekly", 4, 15, 0),
+    ("remind me to Eat at 12 pm every day", "Eat", "daily", None, 12, 0),
+    ("remind me every week at 10:12 to call Sam", "call Sam", "weekly", None, 10, 12),
+    ("ingetin aku setiap Senin jam 8 pagi buat Olahraga", "Olahraga", "weekly", 0, 8, 0),
+    ("ingatkan saya untuk Minum setiap hari jam 7 malam", "Minum", "daily", None, 19, 0),
+    ("tolong ingetin aku tiap hari kerja jam 7.15 pagi buat Sarapan", "Sarapan", "weekdays", None, 7, 15),
+    ("ingatkan aku setiap hari Minggu jam 12 malam untuk Tidur", "Tidur", "weekly", 6, 0, 0),
+    ("remind me to Check in at the hotel every Tuesday at 4 pm", "Check in at the hotel", "weekly", 1, 16, 0),
+    ("remind me at 7:15 am on weekdays to open the windows", "open the windows", "weekdays", None, 7, 15),
+])
+def test_recurring_chat(ask, store, text, topic, cadence, weekday, hour, minute):
+    before = time.time()
+    reply = ask(text)
+    row, = store.list_reminders()
+    assert (row["message"], row["recurring"]) == (topic, cadence)
+    when = datetime.fromtimestamp(row["fire_at"])
+    assert before < row["fire_at"] < before + 8 * 86400
+    assert (when.hour, when.minute) == (hour, minute)
+    if weekday is not None:
+        assert when.weekday() == weekday
+    if cadence == "weekdays":
+        assert when.weekday() < 5
+    assert topic in reply.text
+
+
+def test_recurring_followup(ask, store):
+    ask("remind me to Get Coffee")
+    ask("every Friday at 4:30pm")
+    row, = store.list_reminders()
+    assert row["message"] == "Get Coffee"
+    assert row["recurring"] == "weekly"
+    assert datetime.fromtimestamp(row["fire_at"]).weekday() == 4
+
+
+def test_skip_first_weekend_of_recurring_reminders():
+    from tools.local_commands import _first_occurrence
+    friday = datetime(2026, 12, 25, 19, 15)
+    for offset, expected in enumerate([0, 3, 3, 3]):
+        first = (friday + timedelta(days=offset)).timestamp()
+        assert _first_occurrence(first, "weekdays", None) == (friday + timedelta(days=expected)).timestamp()
+        assert _first_occurrence(first, "daily", None) == first
+        assert _first_occurrence(first, "weekly", 0) == (friday + timedelta(days=3)).timestamp()
+
+
+@pytest.mark.parametrize("text", [
+    "remind me every Monday at 28:30 to call",
+    "remind me to Stretch every weekday at 7:75 pm",
+    "don't remind me every week at 10 to call Sam",
+    "Can you explain how to remind me every Friday at noon?",
+    "jangan ingetin aku tiap Senin jam 9 pagi buat sekolah",
+    "ingatkan saya setiap hari jam 18 pagi untuk berjalan",
+])
+def test_no_invalid_or_quoted_repeat(store, memory_store, text):
+    dispatch(text, store, memory_store)
+    assert store.list_reminders() == []
+
+def test_change_repeat_inline_without_duplicating(ask, store):
+    ask("remind me tomorrow at 2 pm to Read")
+    original, = store.list_reminders()
+    ask("make it every weekday")
+    changed, = store.list_reminders()
+    assert changed["id"] == original["id"] and changed["recurring"] == "weekdays"
+    assert changed["fire_at"] >= original["fire_at"]
+    assert datetime.fromtimestamp(changed["fire_at"]).hour == 14
+    ask("actually every Tuesday at 2:45 pm")
+    revised, = store.list_reminders()
+    assert revised["id"] == original["id"] and revised["recurring"] == "weekly"
+    assert datetime.fromtimestamp(revised["fire_at"]).strftime("%w %H:%M") == "2 14:45"
+    ask("make it just once")
+    final, = store.list_reminders()
+    assert final["id"] == original["id"] and final["recurring"] is None
+    assert final["fire_at"] == revised["fire_at"]
+
+
+def test_incomplete_repeat_never_downgrades_to_one_off(ask, store):
+    ask("remind me to run every Monday and Friday at 9 am")
+    assert store.list_reminders() == []
+
+def test_repeat_waits_for_valid_clock_and_preserves_context(ask, store):
+    assert "What time" in ask("remind me to water plants every Friday").text
+    ask("what time is it now")
+    ask("25:83")
+    assert not store.list_reminders()
+    ask("jam 7.15 malam")
+    row, = store.list_reminders()
+    assert row["message"] == "water plants"
+    assert datetime.fromtimestamp(row["fire_at"]).strftime("%w %H:%M") == "5 19:15"
+
+
+def test_repeat_prompt_cancel_and_replace(ask, store):
+    ask("ingatkan saya setiap hari untuk olahraga")
+    ask("batal")
+    ask("remind me every Monday to shop")
+    ask("remind me to buy daily vitamins tomorrow at 9 am")
+    row, = store.list_reminders()
+    assert row["message"] == "buy daily vitamins"
+    assert row["recurring"] is None

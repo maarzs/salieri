@@ -14,6 +14,7 @@ If you have a local build, open `release/win-unpacked/Salieri AI.exe` directly. 
 - In **Companion → Room → Garden**, choose a seed. Water it once per day or finish focus sessions to grow it. After three steps, pick your flower to unlock a postcard stamp. Your plant can wait as long as you like.
 - Type “make a postcard” or “buat kartu pos”. Choose a scene, pose and caption for your companion in their current outfit. **Copy image** or **Save PNG** produces a 1000 × 800 image locally.
 - Press **Ctrl+K**, type `1:30 tea` and press Enter for a 90-second timer. Try `task buy rice`, `note book list` or `remind water plants` to open a planner draft. Reminders can repeat daily, on weekdays or weekly.
+- Ask “remind me every Monday at 9 am to plan” or “ingetin aku setiap Senin jam 8.15 pagi buat olahraga”. Change the same reminder with “make it every weekday”, “actually every Tuesday at 4:45 pm” or “make it just once”. If you leave the time out, pick a suggested time or type your own. Weekday reminders skip Saturday and Sunday, including the first alert.
 - **Chats → Remember unsent text on this device** is off by default. When enabled, the app saves up to 20 drafts of up to 20,000 characters each in plain text in local WebView storage. Attachments stay out of storage. Turning this off erases persisted drafts and leaves the current session’s text in place.
 - Use **Wrap** on long lines of code in replies, or copy the whole code block with one click.
 

@@ -7,7 +7,7 @@ import time
 
 from tools.reminders import parse_reminder_intent, parse_time
 from tools.arithmetic import calculate
-from tools.phrasing import normalize_request
+from tools.phrasing import mentions_repeat, normalize_request, recurring_request, repeat_clock, repeat_schedule
 from tools.proposals import Draft
 from tools.recall import recall_query
 from tools.routines import routines
@@ -175,6 +175,8 @@ def _resolve(text, store, memory, ref):
     if ref.kind == "reminder" and len(ref.ids) == 1 and not (ref.action or ref.lookup):
         # Distinguish an immediate correction from a number selecting a list item.
         corrected = text != initial or text.lower().endswith(" instead")
+        if (corrected and repeat_schedule(cmd)) or cmd.startswith("repeat it "):
+            cmd = "make it " + cmd.removeprefix("repeat it ")
         if (corrected or cmd.startswith("at ")) and re.fullmatch(
             r"(?:(?:today|tomorrow|day after tomorrow) )?(?:at )?\d{1,2}(?::\d{2}){0,2} ?(?:am|pm)?"
             r"|today|tomorrow|day after tomorrow|besok|in .+", cmd
@@ -266,6 +268,21 @@ def _resolve(text, store, memory, ref):
             _focus(store, ref.kind, [ident])
             return Result(event.get("error", f"Moved “{title}” to {day}."), event)
         if ref.kind == "reminder":
+            if schedule := repeat_schedule(when):
+                cadence, weekday, clock = schedule
+                first = item["fire_at"] if clock == "" else parse_time(clock) if clock else None
+                deadline = _first_occurrence(first, cadence, weekday)
+                _focus(store, ref.kind, [ident])
+                if not deadline:
+                    return Result("Choose a valid time for that repeat.")
+                event = organize(dict(action="edit_reminder", id=ident, title=title, when=deadline,
+                                      recurring=cadence), store, memory)
+                return Result(event.get("error", _repeat_response(title, deadline, cadence)), event)
+            if when in ("once", "one time", "one-time", "just once"):
+                event = organize(dict(action="edit_reminder", id=ident, title=title,
+                                      when=item["fire_at"], recurring=None), store, memory)
+                _focus(store, ref.kind, [ident])
+                return Result(event.get("error", f"“{title}” will go off once at {datetime.fromtimestamp(item['fire_at']):%a %H:%M}."), event)
             seconds = duration(when.removeprefix("in "))
             original = datetime.fromtimestamp(item["fire_at"])
             deadline = (time.time()+seconds if seconds else
@@ -283,6 +300,45 @@ def _resolve(text, store, memory, ref):
         _focus(store, ref.kind, [ident])
         return Result(f"{ref.kind.title()} #{ident} · {title}")
     return None
+
+
+def _first_occurrence(first, cadence, weekday):
+    """Move the next local clock reading forward to an eligible date."""
+    if first is None:
+        return None
+    start = datetime.fromtimestamp(first)
+    if weekday is not None:
+        days = (weekday - start.weekday()) % 7
+    elif cadence == "weekdays" and start.weekday() >= 5:
+        days = 7 - start.weekday()
+    else:
+        days = 0
+    target = start + timedelta(days=days)
+    stamp = target.timestamp()
+    return stamp if datetime.fromtimestamp(stamp) == target else None
+
+
+@dataclass(frozen=True)
+class RepeatTime:
+    topic: str
+    cadence: str
+    weekday: int | None
+
+
+def _schedule_recurring(store, topic, cadence, weekday, clock):
+    if clock == "":
+        return _ask(store, RepeatTime(topic, cadence, weekday),
+                    f"What time should I remind you to {topic}? Try “8 am” or “jam 7 malam”.")
+    first = _first_occurrence(parse_time(clock) if clock else None, cadence, weekday)
+    if first is None:
+        return Result("That clock time isn't valid. Try “every Monday at 9 am”.")
+    return _create(store, topic, first, _repeat_response(topic, first, cadence), cadence)
+
+
+def _repeat_response(topic, first, cadence):
+    when = datetime.fromtimestamp(first)
+    schedule = {"daily": "every day", "weekdays": "every weekday", "weekly": f"every {when:%A}"}[cadence]
+    return f"I'll remind you {schedule} at {when:%H:%M} to {topic}. First on {when:%a, %d %b}."
 
 
 def _schedule_topic(topic, when, store):
@@ -448,6 +504,11 @@ def _planner(text, store, memory):
         subject = re.sub(r"^(?:take a note:?|add (?:a )?task:?|remember that|i need to) ", "", history[0], flags=re.I)
         text = "remind me to " + subject[:350] + reference[1]
         cmd = text.lower()
+    if repeat := recurring_request(text):
+        return _schedule_recurring(store, *repeat)
+    if mentions_repeat(text):
+        return Result("Choose one repeat and time, like “remind me every Monday at 9 am to plan” "
+                      "or “ingatkan aku setiap hari jam 8 pagi untuk minum”.")
     # A title can contain prepositions ("check in at the hotel"). Match
     # the actual time suffix before falling back to a prompt for missing time.
     about = re.fullmatch(
@@ -610,7 +671,7 @@ def dispatch(text, store, memory):
         pending = None
     if pending:
         request = pending[1]
-        prompting = isinstance(request, Draft) or (isinstance(request, Reference) and request.action) or (
+        prompting = isinstance(request, (Draft, RepeatTime)) or (isinstance(request, Reference) and request.action) or (
             isinstance(request, str) and not request.startswith("timer-ref:"))
         if prompting:
             corrected = _correction(text)
@@ -625,6 +686,13 @@ def dispatch(text, store, memory):
             if aside:
                 store.pending = pending
                 return aside
+    if pending and isinstance(pending[1], RepeatTime):
+        request = pending[1]
+        if clock := repeat_clock(_time_reply(text.lower())):
+            return _schedule_recurring(store, request.topic, request.cadence, request.weekday, clock)
+        if re.match(r"^(?:at |jam |pukul |\d)", text, re.I):
+            return _ask(store, request, "Choose a valid clock time, like “8 am” or “17:30”.")
+        pending = None
     if pending and isinstance(pending[1], Draft):
         result = _confirm(pending[1], cmd, store, memory) or _revise(pending[1], text, store)
         if result:
@@ -653,8 +721,11 @@ def dispatch(text, store, memory):
                 return command
             prefix = {"note":"note ", "task":"add task ", "reminder":"remind me to "}[request]
             return dispatch(prefix+text, store, memory)
-        if request.startswith("when:") and (when := _reminder_time(reply)):
-            return _schedule_topic(request[5:], when, store)
+        if request.startswith("when:"):
+            if repeat := repeat_schedule(reply):
+                return _schedule_recurring(store, request[5:], *repeat)
+            if when := _reminder_time(reply):
+                return _schedule_topic(request[5:], when, store)
         if re.fullmatch(r"#?\d+", cmd) and request not in ("timer",) and not request.startswith("when:"):
             base = request if "timer" in request.lower() or "reminder" in request.lower() else request+" to timer"
             return dispatch(base+" "+text, store, memory)
@@ -671,6 +742,7 @@ def _command(text, store, memory):
                       "Routines · “add routine Stretch weekdays”, “list routines”, “check routine Stretch”, “undo routine #1”\n"
                       "Timers · “timer 30s named Tea”, “pause timer”, “add five minutes”, “resume timer”, “cancel timer”\n"
                       "Planner · “add task buy milk”, “show my agenda”, “complete task #1”, “remind me in 10 minutes to stretch”, “snooze for 5 minutes”\n"
+                      "Repeats · “remind me every Monday at 9 am to plan”, “ingatkan saya setiap hari jam 8 pagi untuk minum”\n"
                       "Notes · “take a note”, “search notes for tea”, “what was I doing earlier?”\n"
                       "Tools · “calculate 15% of 350,000”, “convert 75 F to C”, “what time is it?”, “mute yourself”, “go to sleep for an hour”, “wake up”")
     clock = _clock(cmd)
@@ -730,9 +802,9 @@ def _command(text, store, memory):
         item = parse_reminder_intent(clean)
         if item:
             when, repeat = item["fire_at"], item["recurring"]
-            label = {"daily":"every day ", "weekdays":"every weekday ", "weekly":"every week "}.get(repeat,"")
-            return _create(store, item["message"], parse_time(when),
-                           f"I'll remind you {label}{when} to {item['message']}.", repeat)
+            if repeat:
+                return _schedule_recurring(store, item["message"], repeat, None, when)
+            return _schedule_topic(item["message"], when, store)
         if re.match(r"^remind me (?:in |at |tomorrow|every |to )", clean, re.I):
             return Result("When and what should I remind you about? Try “remind me in 30 seconds to check the tea”.")
     lookup = recall_query(text, store, memory)

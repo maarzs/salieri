@@ -172,6 +172,15 @@ try {
   await open();
   await ask('list reminders', /water fern/);
   assert.equal(await actions.count(), 0);
+  await ask('remind me every Friday to Check seedlings', /What time.*Check seedlings/);
+  await choose('Noon', /12:00.*Check seedlings/);
+  await ask('cancel it', /Cancelled/);
+  await ask('ingetin aku setiap Senin jam 8.15 pagi buat Olahraga', /08:15.*Olahraga/);
+  await ask('make it every weekday', /every weekday.*08:15.*Olahraga/);
+  await ask('actually every Tuesday at 4:45 pm', /16:45.*Olahraga/);
+  await ask('make it just once', /Olahraga.*once/);
+  await ask('cancel it', /Cancelled/);
+  assert.doesNotMatch(await ask('list reminders', /water fern/),/Olahraga/);
   const button = name => page.getByRole('button', {name, exact:true});
   await button('Planner').click({timeout:4000});
   const planner = page.getByRole('dialog', {name:'Planner'});

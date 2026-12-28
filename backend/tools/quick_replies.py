@@ -2,7 +2,7 @@
 import secrets
 import time
 
-from tools.local_commands import Reference
+from tools.local_commands import Reference, RepeatTime
 from tools.organizer import tasks, notes
 from tools.proposals import Draft
 
@@ -11,6 +11,8 @@ def _options(request, store, memory):
     cancel = ("Cancel", "never mind")
     if isinstance(request, Draft):
         return [("Add it", "go ahead"), ("No thanks", "no thanks")]
+    if isinstance(request, RepeatTime):
+        return [("8 am", "8 am"), ("Noon", "12 pm"), ("6 pm", "6 pm"), cancel]
     if request == "timer":
         return [("30 sec", "30 seconds"), ("5 min", "5 minutes"), ("25 min", "25 minutes"), cancel]
     if isinstance(request, str) and request.startswith("when:"):

@@ -16,14 +16,83 @@ def _indonesian_reminder(text):
         return None
     day = {"hari ini": "today ", "besok": "tomorrow ", "lusa": "day after tomorrow ", "": ""}
     prefix = day[(match["day"] or "").lower()]
+    when = _clock_text(match)
+    return f"remind me to {match['title']} {prefix}{when}" if when else None
+
+
+def _clock_text(match):
     hour, minute = int(match["hour"]), int(match["minute"] or 0)
     period = (match["period"] or "").lower()
     if minute > 59 or hour > 23 or (period and not 1 <= hour <= 12):
         return None
     if period:
-        afternoon = period in ("siang", "sore", "malam") and not (period == "malam" and hour == 12)
+        afternoon = period in ("pm", "siang", "sore", "malam") and not (period == "malam" and hour == 12)
         hour = hour % 12 + (12 if afternoon else 0)
-    return f"remind me to {match['title']} {prefix}at {hour:02d}:{minute:02d}"
+    return f"at {hour:02d}:{minute:02d}"
+
+
+_WEEKDAYS = {
+    "monday": 0, "mon": 0, "senin": 0,
+    "tuesday": 1, "tue": 1, "tues": 1, "selasa": 1,
+    "wednesday": 2, "wed": 2, "rabu": 2,
+    "thursday": 3, "thu": 3, "thur": 3, "thurs": 3, "kamis": 3,
+    "friday": 4, "fri": 4, "jumat": 4, "jum'at": 4,
+    "saturday": 5, "sat": 5, "sabtu": 5,
+    "sunday": 6, "sun": 6, "minggu": 6, "ahad": 6,
+}
+
+_REPEAT = (
+    r"(?:(?:every|setiap|tiap) (?:(?:hari )?(?P<day>" + "|".join(_WEEKDAYS) + r")"
+    r"|(?P<work>weekday|hari kerja)|(?P<daily>day|hari)|week)"
+    r"|(?P<workdays>weekdays|on weekdays)|(?P<each>daily|harian)|weekly|mingguan)"
+)
+_CLOCK = (r"(?:at|jam|pukul) (?P<hour>\d{1,2})(?:[.:](?P<minute>\d{2}))?"
+          r"(?: ?(?P<period>am|pm|pagi|siang|sore|malam))?")
+_TOPIC = r"(?:to|about|buat|untuk) (?P<topic>.+?)"
+_SCHEDULES = (_REPEAT + " " + _CLOCK, _CLOCK + " " + _REPEAT)
+_REQUESTS = tuple(re.compile(pattern, re.I) for schedule in (*_SCHEDULES, _REPEAT)
+                  for pattern in (schedule + " " + _TOPIC, _TOPIC + " " + schedule))
+_REMIND = re.compile(r"(?:remind me|set (?:a )?reminder|(?:ingetin|ingatkan)(?: aku| saya)?) ", re.I)
+
+
+def _schedule(match):
+    weekday = _WEEKDAYS.get((match["day"] or "").lower())
+    cadence = "weekly"
+    if match["daily"] or match["each"]:
+        cadence = "daily"
+    elif match["work"] or match["workdays"]:
+        cadence = "weekdays"
+    return cadence, weekday, _clock_text(match) if "hour" in match.re.groupindex else ""
+
+
+def repeat_schedule(text):
+    """A follow-up can keep the previous time by omitting the clock."""
+    for pattern in (*_SCHEDULES, _REPEAT):
+        if match := re.fullmatch(pattern, text, re.I):
+            return _schedule(match)
+    return None
+
+
+def repeat_clock(text):
+    match = re.fullmatch(_CLOCK, text, re.I) or re.fullmatch(_CLOCK, "at " + text, re.I)
+    return _clock_text(match) if match else None
+
+
+def recurring_request(text):
+    """Return (topic, cadence, Monday-based weekday or None, clock) for explicit repeats."""
+    prefix = _REMIND.match(text)
+    if not prefix or len(text) > 1000:
+        return None
+    for pattern in _REQUESTS:
+        if match := pattern.fullmatch(text, prefix.end()):
+            return match["topic"], *_schedule(match)
+    return None
+
+
+def mentions_repeat(text):
+    return _REMIND.match(text) and re.search(
+        r"\b(?:every|weekdays|setiap|tiap)\b|\b(?:daily|weekly|harian|mingguan)(?: (?:at|jam|pukul|to|buat|untuk)\b|$)",
+        text, re.I)
 
 
 def normalize_request(text):
@@ -33,6 +102,8 @@ def normalize_request(text):
     ):
         return text
     s = re.sub(r"^(?:kindly |go ahead and |mind |would you mind |can we |let's |let’s )", "", text, flags=re.I)
+    if mentions_repeat(s):
+        return s
     m = re.fullmatch(r"(?:add|put|place|put down|putting|adding) (.+?) (?:to|on|onto|in) "
                      r"(?:my |the )?(?:to[- ]?do(?: list|s)?|task list|tasks|list)"
                      r"(?: (?:for |by )?(today|tomorrow))?", s, re.I)
