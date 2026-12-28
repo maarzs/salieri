@@ -1026,7 +1026,13 @@ async function portraitAudit(){
     await orbit.waitForFunction(size=>document.querySelector('.mascot').offsetWidth===size,size);
     await orbit.getByRole('button',{name:'Expand chat'}).click({button:'right'});
     await snap(orbit,'orbit-'+size);
+    for(const label of ['Care','Pocket','Room','Chat','Focus','Garden','Settings','Check-ins']){
+      const current=orbit.getByRole('menuitem',{name:label,exact:true});
+      assert.ok(await current.evaluate(el=>el===document.activeElement && el.tabIndex===0),label+' keyboard order');
+      await orbit.keyboard.press('ArrowRight');
+    }
     await orbit.keyboard.press('Escape');
+    await orbit.waitForFunction(()=>document.activeElement?.matches('.mascot[role=button]'));
   }
   await orbit.close();
   const call=await open('phase=speaking',1,360,404);
