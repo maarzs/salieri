@@ -1,8 +1,8 @@
 import {useEffect, useState} from 'react';
 import {forgetPack, savedPacks, type PackEntry} from '../utils/packStore';
 
-import female from '../assets/mascots/female/portrait.png';
-import male from '../assets/mascots/male/portrait.png';
+import female from '../assets/mascots/female/preview.png';
+import male from '../assets/mascots/male/preview.png';
 
 type Props={
   active?:string;
@@ -43,7 +43,9 @@ export function PackLibrary({active,selected,preview}:Props){
     {query && visible?.length===0 && <small>No matching packs.</small>}
     {visible?.map(row=><div className="studio-entry" key={row.id}>
       <button onClick={()=>preview(row.id)} aria-pressed={selected===row.id}>
-        <img src={row.avatar==='male'?male:female} alt="" style={{borderColor:row.accent}}/>
+        <span className="studio-portrait" data-character={row.avatar} style={{borderColor:row.accent}}>
+          <img src={row.avatar==='male'?male:female} alt=""/>
+        </span>
         <span className="studio-copy"><b title={row.name}>{active===row.id && 'Active · '}{row.name}</b>
           <small>{row.card || row.avatar} · {row.saved?new Date(row.saved).toLocaleString(undefined,{dateStyle:'short',timeStyle:'short'}):'Earlier version'}</small>
         </span>

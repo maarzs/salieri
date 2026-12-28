@@ -553,6 +553,14 @@ async function studioAndClipboard(){
   await page.getByLabel('Remove Base').waitFor();
   await snap(page,'studio-layers');
   await button(page,'Close studio');
+  await button(page,'Close settings');
+  const layered=page.locator('.companion-portrait [data-layered] canvas');
+  await layered.waitFor();
+  assert.ok(await layered.evaluate(c=>c.getBoundingClientRect().width<=c.closest('.companion-portrait').clientWidth+1),
+    'custom art fits without assuming where its face is');
+  await snap(page,'portrait-custom');
+  await button(page,'Settings');
+  await button(page,'Character');
   await button(page,'Restore built-in art and voice');
   await page.waitForFunction(()=>!document.documentElement.style.getPropertyValue('--surface'));
   await button(page,'Close settings');
@@ -986,14 +994,81 @@ async function tinyStudy(){
   await fallback.close();
   console.log('PASS 3D style, rotation, poses, 2D persistence and WebGL fallback.');
 }
+// Verify the actual visible circle, not just the full backing canvas bounds.
+async function portraitAudit(){
+  for(const kind of ['female','male']){
+    const page=await open('character='+kind,kind==='female'?1:1.5);
+    for(const style of ['3d','2d']){
+      if(style==='2d'){
+        await page.evaluate(()=>localStorage.setItem('salieri.character.style','2d'));
+        await page.reload();
+      }
+      await page.locator('canvas[data-style="'+style+'"]').first().waitFor();
+      await chat(page,kind==='female'?420:360,600);
+      const portrait=page.locator('.companion-portrait');
+      await portrait.locator('canvas[data-style="'+style+'"]').waitFor();
+      const target=await portrait.evaluate(box=>{
+        const b=box.getBoundingClientRect(), c=box.querySelector('canvas').getBoundingClientRect();
+        return {width:b.width,x:(c.left-b.left)/b.width,y:(c.top-b.top)/b.height,scale:c.width/b.width};
+      });
+      // Landmarks from the built-in 500px neutral renders.
+      const [eye,lip,chin]=style==='3d'?[.44,.52,.61]:kind==='female'?[.345,.415,.48]:[.38,.46,.52];
+      const y=v=>target.y+target.scale*v;
+      const label=kind+' '+style;
+      assert.ok(target.width>=48 && target.scale>=1.45,label+' readable size');
+      assert.ok(Math.abs(target.x+target.scale/2-.5)<.02,label+' centered');
+      assert.ok(y(eye)>.38 && y(eye)<.67 && y(lip)<.8 && y(chin)<.96,label+' visible eyes, mouth and chin');
+      await snap(page,'portrait-'+kind+'-'+style);
+      await portrait.click();
+      await page.getByRole('button',{name:'Expand chat'}).waitFor();
+    }
+    await page.close();
+  }
+  const orbit=await open();
+  for(const size of [120,300]){
+    await orbit.setViewportSize({width:380,height:size+220});
+    await orbit.evaluate(size=>window.visual.resizeMascot(size),size);
+    await orbit.waitForFunction(size=>document.querySelector('.mascot').offsetWidth===size,size);
+    await orbit.getByRole('button',{name:'Expand chat'}).click({button:'right'});
+    await snap(orbit,'orbit-'+size);
+    await orbit.keyboard.press('Escape');
+  }
+  await orbit.close();
+  const call=await open('phase=speaking',1,360,404);
+  await snap(call,'short-call');
+  const handsFree=await open('phase=ready',1,360,404);
+  await handsFree.getByLabel('Hands-free').check();
+  await snap(handsFree,'short-handsfree');
+  assert.equal(await handsFree.locator('.call').evaluate(el=>el.scrollHeight<=el.clientHeight+1),true,'hands-free fits without scrolling');
+  await handsFree.close();
+  await call.close();
+  const pocket=await open();
+  await pocket.getByRole('button',{name:'Expand chat'}).click({button:'right'});
+  await pocket.getByRole('menuitem',{name:'Pocket',exact:true}).click();
+  await pocket.setViewportSize({width:340,height:490});
+  await pocket.locator('.pocket canvas:visible').waitFor();
+  await pocket.locator('.pocket input').setInputFiles({name:'note.png',mimeType:'image/png',buffer:fs.readFileSync(read('portrait-female-3d'))});
+  await snap(pocket,'short-pocket');
+  for(const [width,height] of [[340,490],[420,680]]){
+    await pocket.setViewportSize({width,height});
+    const scene=await pocket.locator('.pocket-scene').boundingBox();
+    const model=await pocket.locator('.pocket-scene .mascot').boundingBox();
+    const message=await pocket.locator('.pocket-scene [role=status]').boundingBox();
+    assert.ok(model.y>=scene.y-1 && model.y+model.height<=scene.y+scene.height+1,'Pocket character fits');
+    assert.ok(model.x+model.width<=message.x+1,'Pocket text clears character');
+  }
+  await pocket.close();
+  console.log('Checked four portrait frames and compact layouts.');
+}
 const spriteOnly=process.argv.includes('--sprites');
 try {
-  if(process.argv.includes('--tiny'))await tinyStudy();
+  if(process.argv.includes('--portraits'))await portraitAudit();
+  else if(process.argv.includes('--tiny'))await tinyStudy();
   else if(spriteOnly) await sprites();
   else if(process.argv.includes('--studio')) await studioAndClipboard();
   else if(process.argv.includes('--desk')) await creativeDesk();
   else if(process.argv.includes('--pocket')) await companionDesk();
-  else {await tinyStudy(); await companionDesk(); await studioAndClipboard(); await creativeDesk(); await testHome(); await scenes();}
+  else {await portraitAudit(); await tinyStudy(); await companionDesk(); await studioAndClipboard(); await creativeDesk(); await testHome(); await scenes();}
 } finally {await browser.close();}
 if(spriteOnly||process.argv.includes('--tiny')) process.exit(failures.length ? 1 : 0);
 

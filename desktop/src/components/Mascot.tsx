@@ -344,6 +344,7 @@ export const Mascot: React.FC<MascotProps> = ({
   const appearance = {
     className: 'mascot mascot--' + size,
     'data-character': character,
+    'data-layered': pack?.art.base ? true : undefined,
     'data-mood': expression,
     'data-state': state,
     'data-work': props.work,

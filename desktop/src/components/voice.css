@@ -62,3 +62,14 @@
 .call-text { line-height: 1.65; }
 .call-hint { flex: none; }
 @media (max-height: 540px) { .call-stage { width: 100px; margin: 4px 0; } }
+
+/* Leave room for the extra interruption option when the work area is short. */
+@media (max-height:460px) {
+  .call { padding:8px 14px 10px; }
+  .call-stage { width:clamp(60px,calc(100vh - 322px),100px); margin:1px 0; }
+  .call-meter { height:29px; }
+  .call-hint { margin:5px 0; max-height:34px; }
+  .call-options, .call .interruption { margin-bottom:6px; }
+  .call-text { padding:8px 12px; min-height:50px; }
+  .call::before { height:calc(100vh - 248px); }
+}

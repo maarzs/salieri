@@ -3,10 +3,10 @@
 .pocket header span {margin-left:auto;font-size:13px;color:var(--muted)}
 .pocket button {padding:8px 10px;font-size:14px}
 .pocket button:hover:not(:disabled) {background:var(--lift);color:var(--mint)}
-.pocket-scene {position:relative;height:225px;flex:none;background:linear-gradient(165deg,#1e615f,#18443e 64%,#0f2523);overflow:hidden}
-.pocket-scene:after {content:'';position:absolute;bottom:3px;left:17%;width:30%;height:7px;background:#031b1cc4;border-radius:50%;filter:blur(3px)}
-.pocket-scene .mascot {width:223px;margin-left:5%;z-index:1}
-.pocket-scene [role=status] {position:absolute;left:57%;top:27%;border-radius:17px 17px 17px 3px;padding:10px 13px;background:#fff7df;color:#243634;max-width:40%;font-size:14px;font-weight:600}
+.pocket-scene {position:relative;height:clamp(122px,min(34vh,53vw),225px);flex:none;background:linear-gradient(165deg,#1e615f,#18443e 64%,#0f2523);overflow:hidden}
+.pocket-scene:after {content:'';position:absolute;bottom:3px;left:32%;transform:translateX(-50%);width:27%;height:7px;background:#031b1cc4;border-radius:50%;filter:blur(3px)}
+.pocket-scene .mascot {position:absolute;top:0;left:32%;transform:translateX(-50%);width:auto;height:100%;z-index:1}
+.pocket-scene [role=status] {position:absolute;left:59%;top:50%;transform:translateY(-50%);border-radius:17px 17px 17px 3px;padding:10px 13px;background:#fff7df;color:#243634;max-width:38%;overflow-wrap:anywhere;font-size:14px;font-weight:600}
 .pocket[data-over=true] .pocket-scene {outline:3px dashed var(--mint);outline-offset:-6px}
 .pocket-tray {display:flex;flex-direction:column;flex:1;min-height:0;gap:11px;padding:10px 18px 16px;overflow:auto}
 .pocket-add {justify-content:space-between;color:var(--mint)}

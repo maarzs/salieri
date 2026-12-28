@@ -1,10 +1,25 @@
 /* Expanded chat. Keep the compact reply at its fixed desktop height. */
-.title-bar:has(.companion-portrait) { padding:9px 12px 6px 8px; border:0; }
+.title-bar:has(.companion-portrait) { padding:5px 12px 5px 8px; border:0; }
 .companion-portrait {
-  flex:none; position:relative; width:44px; height:44px; overflow:hidden;
+  flex:none; position:relative; width:52px; height:52px; overflow:hidden;
   border-radius:50%; background:color-mix(in srgb,var(--mint) 17%,var(--lift));
 }
-.companion-portrait .mascot--small { width:106px; margin:-5px 0 0 -31px; }
+/* Frame the face in model coordinates so resizing the window or changing DPI
+   keeps the eyes and chin in the portrait. The live canvas stays interactive. */
+.companion-portrait .mascot--small {
+  position:absolute; left:50%; top:50%; margin:0;
+  width:192%; transform:translate(-50%,-31%);
+}
+.companion-portrait .mascot--small[data-character="male"] { transform:translate(-50%,-34%); }
+.companion-portrait .mascot--small:has(canvas[data-style="3d"]) {
+  width:162%; transform:translate(-50%,-39%);
+}
+/* Custom layers have no guaranteed face position. Fit the complete drawing. */
+.companion-portrait:has([data-layered]) { border-radius:12px; }
+.companion-portrait .mascot--small[data-layered] {
+  width:100%; transform:translate(-50%,-50%);
+}
+.companion-portrait .mascot__image { filter:none; }
 .companion-portrait:focus-within { outline:2px solid var(--mint); outline-offset:2px; }
 .title-bar .companion-open { color:var(--ink); font-size:16px; gap:6px; max-width:100%; }
 .title-bar .companion-open span { max-width:none; min-width:0; }
