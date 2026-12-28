@@ -130,7 +130,7 @@ export function figure(stage,kind){
         p.nod+=.16*gy;
         p.tilt+=gx*.06;
       }
-      if(frame.writing){p.liftL=1.04;p.liftR=1.18;p.armR=.08;}
+      if(frame.desk){p.sway=p.yaw=p.lean=p.bounce=0;}
       if(still){p.sway=p.bounce=p.yaw=p.lean=p.hair=0;}
     }
     if(prev)for(const k of Object.keys(p))if(k!=='blink')p[k]=T.MathUtils.lerp(prev[k],p[k],a);
@@ -154,7 +154,17 @@ export function figure(stage,kind){
       arm.position.z=s>0?waving*.238:0;
       arm.position.x=s*(.353+(s>0?waving*.046:0));
       arm.rotation.set(-p['lift'+side],0,s*p['arm'+side],'ZXY');
-      if(frame?.object){
+      if(frame?.desk){
+        if(s>0)reach.copy(frame.grip);
+        else reach.set(-.57,1.107,.635);
+        // Pin the hands to the notebook even with a tall hat or a tilted torso.
+        body.worldToLocal(reach);
+        reach.sub(arm.position);
+        arm.scale.y=reach.length()/.634;
+        arm.quaternion.setFromUnitVectors(down,reach.normalize());
+        hand.visible=true;
+        hand.scale.setScalar(1);
+      }else if(frame?.object){
         const pos=frame.object;
         if(frame.item==='ball'){
           const near=Math.max(0,s*pos.x/.265);
@@ -174,7 +184,7 @@ export function figure(stage,kind){
         arm.quaternion.slerp(target,hold);
         hand.scale.setScalar(Math.max(.001,1-hold));hand.visible=hold<.97;
       }
-      if(!g&&!frame?.object)arm.scale.y=1;
+      if(!g&&!frame?.object&&!frame?.desk)arm.scale.y=1;
       leg.rotation.x=-p['leg'+side];leg.position.y=.677+p['step'+side];
     }
 

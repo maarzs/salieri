@@ -12,7 +12,7 @@ import { motion, type PoseInput } from './rigMotion';
 import type { Outfit } from '../utils/pet';
 import type { Reaction } from '../hooks/usePet';
 import { drawRare, type RareKind } from './rareArt';
-import { deskImage, drawDesk } from './deskArt';
+import { deskImage, deskPose, drawDesk } from './deskArt';
 import { carrySpring, strokeTracker } from '../utils/gestures';
 import type { JobProp } from './pocketArt';
 import { drawActivity } from './petActivity';
@@ -67,7 +67,7 @@ export const Mascot: React.FC<MascotProps> = ({
   const activeReaction = busy || (reaction?.special && motionMode==='still') ? undefined : reaction;
   const jobStart=useRef(0);
   useEffect(()=>{jobStart.current=performance.now();},[job]);
-  const props = {study,job,work:work && !busy && !activeReaction,rare:busy?undefined:rare,gait:busy?undefined:gait};
+  const props = {study,job,work:work && !job && !busy && !activeReaction,rare:busy?undefined:rare,gait:busy?undefined:gait};
   const action = activeReaction?.activity;
   const state = isSpeaking ? 'speaking' : action === 'nap' ? 'sleeping' : action === 'music' ? 'music'
     : action === 'read' ? 'reading' : action ? 'idle' : status;
@@ -163,9 +163,11 @@ export const Mascot: React.FC<MascotProps> = ({
         ? walking ?? gaitAt(time,seated)
         : {stride:held&&!p.still ? Math.sin(time*8)*.5 : 0,passing:0};
       const writing=!!work && !held && deskImage.complete && deskImage.naturalWidth>0;
-      if (writing) {
+      const pen=writing ? deskPose(time,p.still) : undefined;
+      if (pen) {
         pose.nod+=p.still?3:3+Math.sin(time*3)*1.8;
         pose.y=.7;
+        pose.x=(pen.x-280)*.012;
       }
       const age=rare ? (now-rare.start)/1000 : 0;
       if (rare?.kind==='sneeze' && (p.still || (age>.7 && age<1.55))) {
@@ -192,7 +194,7 @@ export const Mascot: React.FC<MascotProps> = ({
         try{
           live=model.paint(ctx!,{pose:body,time,age:t,held,still:p.still,tilt,angle:study?.angle,job,outfit,
             expression:pack?.expression,activity:moment?.activity,special:moment?.special,gait,stride,passing,
-            direction:walking?.direction??1,writing});
+            direction:walking?.direction??1,desk:pen && {image:deskImage,pen}});
         }catch{fallback();}
       }
       if(!live){
@@ -203,7 +205,7 @@ export const Mascot: React.FC<MascotProps> = ({
       }
       const renderStyle=live?'3d':'still';
       if(el.dataset.style!==renderStyle)el.dataset.style=renderStyle;
-      if(writing)drawDesk(ctx!,time,p.still);
+      if(pen)drawDesk(ctx!,pen,live);
       if(live){
         if(moment && !moment.special && ['music','nap','poke'].includes(moment.activity)){
           // Keep notes and particles clear of the face.

@@ -4,8 +4,9 @@
   align-self: center;
   width: var(--mascot-size, 166px);
   aspect-ratio: 1;
-  border-radius: 50%;
 }
+/* The desk legs and some outfits extend past a circular hit area.
+   The desktop already tests the live canvas alpha for click-through. */
 .mascot--small { width: 74px; margin: 4px 0; }
 .mascot--call { width: 100%; height: auto; pointer-events: none; }
 .mascot[role="button"] { cursor: grab; touch-action: none; }

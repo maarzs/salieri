@@ -39,6 +39,20 @@ function clean(){
   engine?.forceContextLoss();
   engine=undefined;
 }
+// Keep the original page alignment while letting the arms pass in front of
+// the work surface. Camera-space units match the 500px transparent canvas.
+const units=3.76/500;
+function deskPlane(camera,image){
+  const map=new T.Texture(image);
+  map.colorSpace=T.SRGBColorSpace;
+  map.needsUpdate=true;
+  const plane=new T.Mesh(new T.PlaneGeometry(360*units,240*units),
+    new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,toneMapped:false}));
+  plane.quaternion.copy(camera.quaternion);
+  plane.position.set(0,(250-366)*units,.46).applyQuaternion(camera.quaternion);
+  plane.position.y+=1.67;
+  return plane;
+}
 function studio(male){
   const scene=new T.Scene();
   const key=new T.DirectionalLight(0xfff3e3,1.87);key.position.set(-4,7,4);
@@ -74,6 +88,7 @@ export function acquire(male,wake){
   const {scene,model,wear,props}=rig;
   const camera=new T.OrthographicCamera(-1.88,1.88,1.88,-1.88,.1,25);
   camera.position.set(0,2.51,10);camera.lookAt(0,1.67,0);
+  const grip=new T.Vector3();
   let last=-1,turn=0;
   return {
     paint(ctx,f){
@@ -93,7 +108,17 @@ export function acquire(male,wake){
       model.root.scale.setScalar(headgear ? .936 : 1);
       wear(f.outfit);
       const object=props(item,t,f.still);
-      model.update(action,t,clock,dt,f.pose.x,f.pose.y,{...f,item,object,seat,snap});
+      if(f.desk){
+        if(!rig.desk){
+          rig.desk=deskPlane(camera,f.desk.image);
+          scene.add(rig.desk);
+        }
+        const {pen}=f.desk;
+        grip.set((pen.x+20-250)*units,(250-pen.y+13)*units,.664).applyQuaternion(camera.quaternion);
+        grip.y+=1.67;
+      }
+      if(rig.desk)rig.desk.visible=!!f.desk;
+      model.update(action,t,clock,dt,f.pose.x,f.pose.y,{...f,item,object,seat,snap,grip});
       engine.render(scene,camera);
       if(engine.getContext().isContextLost())return false;
       ctx.clearRect(0,0,500,500);

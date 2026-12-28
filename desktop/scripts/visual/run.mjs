@@ -904,6 +904,32 @@ async function scenes(){
     await p.close();
   }
 }
+async function writingStudy(){
+  for(const kind of ['female','male']){
+    const p=await open('character='+kind+'&animate');
+    await p.evaluate(()=>{
+      const duration=25*60000;
+      localStorage.setItem('salieri.focus.v1',JSON.stringify({blocks:[],
+        active:{phase:'focus',duration,end:Date.now()+duration,paused:0}}));
+    });
+    await p.reload();
+    const canvas=p.locator('.mascot[data-work=true] canvas[data-style="3d"]');
+    await canvas.waitFor();
+    const still=await canvas.evaluate(c=>c.toDataURL());
+    assert.ok(await canvas.evaluate(c=>{
+      // A visible desk leg is outside the old circular pointer mask.
+      const box=c.getBoundingClientRect();
+      const hit=document.elementFromPoint(box.left+box.width*.175,box.top+box.height*.907);
+      return c.getContext('2d').getImageData(87,453,1,1).data[3]>16 && hit?.closest('.mascot')===c.parentElement;
+    }),kind+' desk leg accepts pointer events');
+    fs.writeFileSync(read('writing-'+kind),Buffer.from(still.split(',')[1],'base64'));
+    await p.emulateMedia({reducedMotion:'no-preference'});
+    await p.waitForFunction(old=>document.querySelector('.mascot canvas').toDataURL()!==old,still);
+    await canvas.waitFor();
+    await p.close();
+  }
+}
+
 async function tinyStudy(){
   for(const kind of ['female','male']){
     const page=await open('character='+kind+'&animate');
@@ -1033,12 +1059,13 @@ try {
   if(process.argv.includes('--portraits'))await portraitAudit();
   else if(process.argv.includes('--tiny'))await tinyStudy();
   else if(process.argv.includes('--motion'))await testPetMotion();
+  else if(process.argv.includes('--writing'))await writingStudy();
   else if(process.argv.includes('--studio')) await studioAndClipboard();
   else if(process.argv.includes('--desk')) await creativeDesk();
   else if(process.argv.includes('--pocket')) await companionDesk();
-  else {await portraitAudit(); await tinyStudy(); await companionDesk(); await studioAndClipboard(); await creativeDesk(); await testHome(); await scenes();}
+  else {await portraitAudit(); await tinyStudy(); await writingStudy(); await companionDesk(); await studioAndClipboard(); await creativeDesk(); await testHome(); await scenes();}
 } finally {await browser.close();}
-if(process.argv.includes('--tiny')||process.argv.includes('--motion')) process.exit(failures.length ? 1 : 0);
+if(process.argv.includes('--tiny')||process.argv.includes('--motion')||process.argv.includes('--writing')) process.exit(failures.length ? 1 : 0);
 
 console.log(shots.length,'screens captured',meta);
 const manifest = path.join(baseline,'manifest.json');
