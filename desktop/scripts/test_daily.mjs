@@ -15,6 +15,10 @@ const backend = path.resolve(root, '../release/win-unpacked/backend');
 const python = path.join(backend, 'python/python.exe');
 assert(fs.existsSync(python), 'Build release/win-unpacked first.');
 assert(fs.existsSync(path.join(root, 'dist/index.html')), 'Build the production UI first.');
+const assets=fs.readdirSync(path.join(root,'dist/assets'));
+assert.equal(assets.filter(name=>/^tiny-.*\.png$/.test(name)).length,2,'Both model stills are packaged');
+assert.deepEqual(assets.filter(name=>/^(?:arms|hair|heads|outfits|neutral|portrait|preview)-.*\.png$/.test(name)),[],
+  'Retired character sheets must stay out of the desktop build');
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'salieri-daily-'));
 const port = 22000 + Math.floor(Math.random() * 15000);
 const env = { ...process.env, APPDATA: profile, HF_HUB_OFFLINE: '1' };
@@ -54,6 +58,8 @@ try {
   });
   // Only native window management is stubbed. Keep the real useBackend and WebSocket.
   await page.addInitScript(port => {
+    // Existing installations can still have the retired appearance preference.
+    localStorage.setItem('salieri.character.style','2d');
     let id = 0;
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: {label:'main'}, currentWebview: {label:'main'} },
@@ -103,6 +109,8 @@ try {
     }
   }
   await open();
+  await page.locator('.companion-portrait canvas[data-style="3d"]:visible').waitFor();
+  console.log('PASS Production 3D desktop and header with a legacy appearance preference.');
   await snapshot('welcome');
   // Check that desktop-only actions never reach the chat socket.
   const originalCount=chatRequests;
