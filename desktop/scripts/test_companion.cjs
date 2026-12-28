@@ -14,7 +14,7 @@ function load(name){
   return result;
 }
 const {advanceLife,createLife}=load('companionLife');
-const {parseCheckIn,readCheckIns,milestone}=load('checkIns');
+const {parseCheckIn,readCheckIns,milestone,isCheckInRequest}=load('checkIns');
 const {validatePocket,packPocket}=load('pocketFiles');
 const start=new Date(2026,11,31,20,30).getTime();
 
@@ -34,10 +34,34 @@ test('English and Indonesian check-ins roll over the year and keep names',()=>{
   assert.equal(parseCheckIn('check in with me about Kyoto in 1 hour',start).topic,'Kyoto');
 });
 
+test('check-in times round-trip common clock punctuation and midnight',()=>{
+  for(const [text,h,m] of [
+    ['Please ask me about my exam tomorrow at 12 a.m.',0,0],
+    ['ask me tomorrow at 12:05 p.m. about my exam',12,5],
+    ['Tolong tanyakan aku soal my exam besok jam 18.15',18,15]
+  ]){
+    const item=parseCheckIn(text,start);
+    assert.ok(isCheckInRequest(text));
+    assert.equal(item?.topic,'my exam');
+    assert.equal(item?.due,new Date(2027,0,1,h,m).getTime());
+  }
+});
+
+test('both orders of a malformed local check-in are recognized without scheduling',()=>{
+  for(const text of ['ask me about my test tomorrow at 31:00','please follow up with me tomorrow at 12:67 pm about my test',
+    'check in with me about my test in 0 hours','tolong tanya aku lagi soal ujian besok jam 25.00',
+    'ask me tomorrow at 9:05pm later about my exam','ask me about my exam in -5 minutes']){
+    assert.equal(parseCheckIn(text,start),null,text);
+    assert.ok(isCheckInRequest(text),text);
+  }
+  for(const text of ['ask me about my hobbies','ask me about coding in Rust','remind me tomorrow about dinner'])
+    assert.equal(isCheckInRequest(text),false,text);
+});
+
 test('leave ordinary reminders and conditional requests alone',()=>{
   for(const s of ['remind me tomorrow at 3 pm about lunch','What if you ask me tomorrow about lunch?',
     'ask me tomorrow at 13 pm about school','ask me in 0 minutes about school',
-    'ask me about the news','tanya aku besok jam 29 tentang musik','ask me tomorrow about '+ 'x'.repeat(141)])
+    'ask me about the news','ask me tomorrowish about my exam','tanya aku besok jam 29 tentang musik','ask me tomorrow about '+ 'x'.repeat(141)])
     assert.equal(parseCheckIn(s,start),null,s);
   assert.equal(milestone('I have a job interview tomorrow.'),'my job interview');
   assert.equal(milestone('Besok aku ada ujian'),'ujian');

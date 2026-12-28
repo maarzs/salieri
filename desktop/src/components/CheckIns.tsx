@@ -30,17 +30,18 @@ export function useCheckIns(now:number){
     }catch{fail('Couldn’t change local storage. Try again.');return false;}
   },[]);
   useEffect(()=>{
-    if(items.some(i=>i.due<now-7*86400000))store(items.filter(i=>i.due>=now-7*86400000));
+    if(items.some(i=>i.due<=now-7*86400000))store(items.filter(i=>i.due>now-7*86400000));
   },[items,now,store]);
   const schedule=useCallback((content:string)=>{
     const topic=automatic && milestone(content);
     const item=parseCheckIn(topic?'ask me tomorrow about '+topic:content,Date.now());
-    if(!item)return '';
+    if(!item)return null;
     const remaining=items.filter(i=>i.topic.toLowerCase()!==item.topic.toLowerCase());
-    if(remaining.length>=8)return 'Check-ins are full. Remove one first.';
-    return store([...remaining,item].sort((a,b)=>a.due-b.due))
+    if(remaining.length>=8)return {saved:false,message:'Check-ins are full. Remove one first.'};
+    const saved=store([...remaining,item].sort((a,b)=>a.due-b.due));
+    return {saved,message:saved
       ? 'I’ll ask about '+item.topic.replace(/^my /i,'your ')+' on '+date(item.due)+'. Saved on this device.'
-      : 'I couldn’t save that check-in on this device.';
+      : 'I couldn’t save that check-in on this device.'};
   },[automatic,items,store]);
   const change=(entry:CheckIn,later=false)=>{
     const next=items.filter(i=>i!==entry);
@@ -78,8 +79,8 @@ export function CheckIns({checks,close}:{checks:Checks;close:()=>void}){
     <form onSubmit={e=>{
       e.preventDefault();
       const result=checks.schedule('ask me '+when+' about '+topic.trim());
-      tell(result||'Choose a topic and time.');
-      if(result.startsWith('I’ll'))setTopic('');
+      tell(result?.message||'Choose a topic and time.');
+      if(result?.saved)setTopic('');
     }}>
       <label>Ask me about<input value={topic} maxLength={140} onChange={e=>setTopic(e.target.value)} placeholder="my interview" required/></label>
       <div>

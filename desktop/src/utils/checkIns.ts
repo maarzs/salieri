@@ -13,15 +13,15 @@ function cleanTopic(raw:string):string {
 }
 
 function parseTimeOfDay(text:string):{hour:number;minute:number}|null {
-  const m=text.match(/\bat (\d{1,2})(?::(\d{2}))?(?:\s*(a\.?m\.?|p\.?m\.?))?\b/);
+  const m=text.match(/^(?:tomorrow|besok) (?:at|jam) (\d{1,2})(?:[:.](\d{2}))?(?: ?([ap])\.?m\.?)?$/i);
   if (!m) return null;
   let hour=Number(m[1]);
   const minute=m[2]!==undefined?Number(m[2]):0;
-  const meridiem=m[3]?.replace(/\./g,'');
+  const meridiem=m[3];
   if (!Number.isInteger(hour)||!Number.isInteger(minute)||minute<0||minute>59) return null;
   if (meridiem) {
     if (hour<1||hour>12) return null;
-    const isPm=meridiem.toLowerCase()==='pm';
+    const isPm=meridiem.toLowerCase()==='p';
     hour=(hour%12)+(isPm?12:0);
   } else if (hour<0||hour>23) {
     return null;
@@ -31,14 +31,25 @@ function parseTimeOfDay(text:string):{hour:number;minute:number}|null {
 
 // Only a direct request with an explicit date or delay creates a local record.
 // Ordinary reminders stay on the backend, even in Local Only mode.
-const schedule = /^(?:tomorrow|besok)(?: (?:at|jam) \d{1,2}(?::\d{2})? ?(?:am|pm)?)?$|^(?:in|dalam) \d{1,4} (?:minutes?|mins?|hours?|menit|jam)$/i;
+const delay=/^(?:in|dalam) \d{1,4} (?:minutes?|mins?|hours?|menit|jam)$/i;
+
+function requestBody(text:string){
+  return text.normalize('NFKC').trim().replace(/\s+/g,' ').replace(/[.?!]+$/,'')
+    .match(/^(?:(?:please|tolong) )?(?:ask me|check in with me|follow up with me|tanya(?:kan)? aku)(?: again| lagi)? (.+)$/i)?.[1];
+}
+
+// Keep malformed attempts at the local command off the chat socket, including
+// the topic-first form. An ordinary question without a schedule is still chat.
+export function isCheckInRequest(text:string){
+  const body=requestBody(text);
+  return !!body && /^(?:(?:about|tentang|soal) .+ )?(?:(?:tomorrow|besok)\b|(?:in|dalam) [+-]?\d)/i.test(body);
+}
 
 export function parseCheckIn(text:string,now:number):CheckIn|null{
   if(!Number.isFinite(now)||text.length>350)return null;
-  const request=text.normalize('NFKC').trim().replace(/\s+/g,' ').replace(/[.?!]+$/,'')
-    .match(/^(?:(?:please|tolong) )?(?:ask me|check in with me|follow up with me|tanya(?:kan)? aku)(?: again| lagi)? (.+)$/i);
+  const request=requestBody(text);
   if(!request)return null;
-  const parts=request[1].match(/^(?:(.+?) )?(?:about|tentang|soal) (.+)$/i);
+  const parts=request.match(/^(?:(.+?) )?(?:about|tentang|soal) (.+)$/i);
   if(!parts)return null;
   let when=parts[1],topic=cleanTopic(parts[2]);
   if(!when){
@@ -47,17 +58,18 @@ export function parseCheckIn(text:string,now:number):CheckIn|null{
     topic=cleanTopic(tail[1]);
     when=tail[2];
   }
-  if(!schedule.test(when)||!topic||topic.length>MAX_TOPIC)return null;
+  if(!topic||topic.length>MAX_TOPIC)return null;
   let due:number;
-  if(/^(?:tomorrow|besok)/i.test(when)){
+  if(/^(?:tomorrow|besok)(?: |$)/i.test(when)){
     const date=new Date(now);
-    const clock=when.includes(' ')?parseTimeOfDay(when.toLowerCase().replace(' jam ',' at ')):{hour:DEFAULT_HOUR,minute:DEFAULT_MINUTE};
+    const clock=when.includes(' ')?parseTimeOfDay(when):{hour:DEFAULT_HOUR,minute:DEFAULT_MINUTE};
     if(!clock)return null;
     date.setDate(date.getDate()+1);
     date.setHours(clock.hour,clock.minute,0,0);
-    if(date.getHours()!==clock.hour)return null;
+    if(date.getHours()!==clock.hour||date.getMinutes()!==clock.minute)return null;
     due=date.getTime();
   }else{
+    if(!delay.test(when))return null;
     const [,count,unit]=when.split(' ');
     due=now+Number(count)*MINUTE*(/^(hours?|jam)$/i.test(unit)?60:1);
   }
@@ -80,7 +92,7 @@ export function readCheckIns(raw:string|null,now:number):CheckIn[] {
     if (typeof id!=='string'||!id.trim()) continue;
     if (typeof topic!=='string'||!topic.trim()) continue;
     if (typeof due!=='number'||!Number.isFinite(due)||due<=0) continue;
-    if (due-now>STALE_MS||now-due>7*DAY) continue;
+    if (due-now>STALE_MS||now-due>=7*DAY) continue;
     const cleanT=cleanTopic(topic).slice(0,MAX_TOPIC);
     if (!cleanT) continue;
     if (seenIds.has(id)) continue;

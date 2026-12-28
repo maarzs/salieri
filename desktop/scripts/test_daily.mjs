@@ -114,7 +114,12 @@ try {
   await page.keyboard.press('Escape');
   await typeLocal('I have a job interview tomorrow');
   await page.getByText(/ask about your job interview/).waitFor();
-  await typeLocal('ask me tomorrow at 6 pm about my audition');
+  const invalidCheck='please ask me about my audition tomorrow at 28:30';
+  await typeLocal(invalidCheck);
+  await page.getByText(/Check the topic and time/).waitFor();
+  assert.equal(await box.inputValue(),invalidCheck);
+  assert.equal(chatRequests,originalCount);
+  await typeLocal('please ask me about my audition tomorrow at 6 p.m.');
   await page.getByText(/ask about your audition/).waitFor();
   await open();
   await typeLocal('open check-ins');

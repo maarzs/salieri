@@ -1,6 +1,7 @@
 import {AlertActions} from './components/ChatChoices';
 import {OrbitMenu, type OrbitAction} from './components/OrbitMenu';
 import {Pocket} from './components/Pocket';
+import {isCheckInRequest} from './utils/checkIns';
 import {useCheckIns,CheckBubble,CheckIns} from './components/CheckIns';
 import {usePocket} from './hooks/usePocket';
 import {useChatDrafts} from './hooks/useChatDrafts';
@@ -750,9 +751,13 @@ export const App: React.FC = () => {
         setTray(/pocket/i.test(text)?'pocket':'checkins');return;
       }
       const result=checks.schedule(text);
-      if(result)return reply(result);
-      if(/^(ask me|check in with me|follow up with me|tanya aku) (tomorrow|besok|in \d|dalam \d)/i.test(text.trim())){
-        return reply('Try “ask me tomorrow at 5 pm about my interview” or “ask me in 10 minutes about practice”.');
+      if(result){
+        reply(result.message);
+        return result.saved;
+      }
+      if(isCheckInRequest(text)){
+        reply('Check the topic and time. Try “ask me tomorrow at 5 pm about my interview” or “ask me in 10 minutes about practice”.');
+        return false;
       }
     }
     const command=!image && !choice && focusCommand(text);
