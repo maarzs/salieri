@@ -2,11 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { parseCard, serializeCard, type Card, type Library } from '../utils/cards';
 import { readCardPng, writeCardPng } from '../utils/cardPng';
 import { CardFields } from './CardFields';
-import {useCharacterStyle} from '../utils/characterStyle';
 import tinyMale from '../assets/mascots/male/tiny.png';
 import tinyFemale from '../assets/mascots/female/tiny.png';
-import male from '../assets/mascots/male/preview.png';
-import female from '../assets/mascots/female/preview.png';
 import './cards.css';
 
 type Preview = { request:string; error?:string; prompt:string; voice:string; chat_tokens:number; voice_tokens:number };
@@ -24,7 +21,6 @@ export function CharacterCards({value,base,avatar,change,send,length,style}:Prop
   const {active,cards}=value;
   const current=cards[active] || base;
   const file=useRef<HTMLInputElement>(null);
-  const tiny=useCharacterStyle()==='3d';
   const [error,setError]=useState('');
   const [preview,setPreview]=useState<Preview>();
   const [busy,setBusy]=useState(false);
@@ -65,7 +61,7 @@ export function CharacterCards({value,base,avatar,change,send,length,style}:Prop
       const json=serializeCard(current);
       parseCard(json,avatar);
       const blob=format==='json' ? new Blob([json],{type:'application/json'}) :
-        new Blob([writeCardPng(new Uint8Array(await (await fetch(avatar==='male'?(tiny?tinyMale:male):(tiny?tinyFemale:female))).arrayBuffer()),json)],{type:'image/png'});
+        new Blob([writeCardPng(new Uint8Array(await (await fetch(avatar==='male'?tinyMale:tinyFemale)).arrayBuffer()),json)],{type:'image/png'});
       const link=document.createElement('a');
       link.href=URL.createObjectURL(blob);
       link.download='Salieri-'+current.name.replace(/[^\p{L}\p{N}_-]/gu,'_')+'.'+format;

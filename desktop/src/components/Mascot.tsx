@@ -2,25 +2,20 @@ import React, { useEffect, useRef } from 'react';
 import { PhysicalPosition } from '@tauri-apps/api/dpi';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import maleNeutral from '../assets/mascots/male/portrait.png';
-import femaleNeutral from '../assets/mascots/female/portrait.png';
+import maleNeutral from '../assets/mascots/male/tiny.png';
+import femaleNeutral from '../assets/mascots/female/tiny.png';
 import type { WalkSample } from '../utils/stride';
 import { perform, gaitAt } from './puppet';
-import { drawBody, puppetImages } from './puppetArt';
 import { PackContext } from '../utils/packStore';
-import { drawLayers } from './layerRig';
-import { hitsRig, makeRig } from './mascotRig';
+import { hitsRig } from './mascotRig';
 import { motion, type PoseInput } from './rigMotion';
 import type { Outfit } from '../utils/pet';
 import type { Reaction } from '../hooks/usePet';
-import { careImage, paintItem } from './careArt';
-import { drawOutfit } from './petArt';
 import { drawRare, type RareKind } from './rareArt';
 import { deskImage, drawDesk } from './deskArt';
 import { carrySpring, strokeTracker } from '../utils/gestures';
-import { drawJob, type JobProp } from './pocketArt';
+import type { JobProp } from './pocketArt';
 import { drawActivity } from './petActivity';
-import {useCharacterStyle} from '../utils/characterStyle';
 import {playCue} from '../utils/sfx';
 import './mascot.css';
 
@@ -60,8 +55,6 @@ export const Mascot: React.FC<MascotProps> = ({
 }) => {
   const activePack=React.useContext(PackContext);
   const pack=activePack?.avatar===character ? activePack : undefined;
-  const style=useCharacterStyle();
-  const tiny=style==='3d' && !pack && !preview;
   const press = useRef<{
     cheek:boolean; stroke:boolean; prev:number; at:number; x: number; y: number; scale: number; origin: Promise<PhysicalPosition>; dragging: boolean;
   } | null>(null);
@@ -99,25 +92,24 @@ export const Mascot: React.FC<MascotProps> = ({
     const p = input.current;
     if (motionMode !== 'full') Object.assign(p, {x:0,y:0,near:false});
     const male = character === 'male';
-    const parts=puppetImages(male);
     const sample = motion(male,Math.random,pack?.motion);
     const spring = carrySpring();
     let active = true;
     let model:ReturnType<typeof import('../../scripts/chibi/desktop.mjs').acquire>|undefined;
-    let pending=tiny;
+    // Always start the model, even for an old pack or saved style preference.
+    // A still rendered from this same model covers startup and GPU outages.
+    let unavailable=false;
     function fallback(){
       model?.release();
       model=undefined;
-      pending=false;
+      unavailable=true;
       queue();
     }
-    if(tiny)void import('../../scripts/chibi/desktop.mjs').then(({acquire})=>{
+    void import('../../scripts/chibi/desktop.mjs').then(({acquire})=>{
       if(!active)return;
       model=acquire(male,queue);
-      pending=false;
       queue();
     }).catch(()=>{if(active)fallback();});
-    let draw: ReturnType<typeof makeRig> | undefined;
     let frame = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     function stop() {
@@ -126,13 +118,13 @@ export const Mascot: React.FC<MascotProps> = ({
       frame = 0;
     }
     function queue() {
-      if (!active || document.hidden || !draw || frame) return;
+      if (!active || document.hidden || frame) return;
       clearTimeout(timer);
       frame = requestAnimationFrame(paint);
     }
     function paint(now: number) {
       frame = 0;
-      if (!draw || !active || document.hidden) return;
+      if (!active || document.hidden || (!model && !unavailable)) return;
       p.still = pref.matches || motionMode === 'still';
       const {outfit,activeReaction:moment,work,rare,gait,job,study}=extras.current;
       p.engaged=!!(moment || work || rare || gait);
@@ -167,7 +159,6 @@ export const Mascot: React.FC<MascotProps> = ({
       const tilt=p.still ? 0 : spring(now,now-speed.current.at<100 ? speed.current.vx : 0,held);
       const seated=gait==='perch'&&!held;
       const walking=gait==='walk' && !p.still && !held ? step?.current : undefined;
-      const mirror=walking?.direction===1 && !pack?.art.base;
       const {stride,passing}=!p.still && !held && gait
         ? walking ?? gaitAt(time,seated)
         : {stride:held&&!p.still ? Math.sin(time*8)*.5 : 0,passing:0};
@@ -195,49 +186,40 @@ export const Mascot: React.FC<MascotProps> = ({
       if(preview==='Blush') pose.blush=1;
       if(preview==='Talk' || preview==='Wide' || preview==='Round') pose.jaw=.65;
       const body=perform(pose,gesture,stride,passing,seated);
-      if(mirror) body.x=-body.x;
-      if(pack){
-        body.smile*=pack.expression.smile;
-        body.jaw=Math.min(1,body.jaw*pack.expression.mouth);
-        body.blush*=pack.expression.blush;
-      }
+      if(pack) body.jaw=Math.min(1,body.jaw*pack.expression.mouth);
+      let live=false;
       if(model){
         try{
-          model.paint(ctx!,{pose,time,age:t,held,still:p.still,tilt,angle:study?.angle,job,outfit,activity:moment?.activity,
-            special:moment?.special,gait,stride,passing,direction:walking?.direction??1,writing});
+          live=model.paint(ctx!,{pose:body,time,age:t,held,still:p.still,tilt,angle:study?.angle,job,outfit,
+            expression:pack?.expression,activity:moment?.activity,special:moment?.special,gait,stride,passing,
+            direction:walking?.direction??1,writing});
         }catch{fallback();}
       }
-      const renderStyle=model?'3d':pending?'loading':'2d';
+      if(!live){
+        if(!img.naturalWidth) return;
+        // A lost context will wake this canvas again when WebGL is restored.
+        ctx!.clearRect(0,0,el.width,el.height);
+        ctx!.drawImage(img,0,0,el.width,el.height);
+      }
+      const renderStyle=live?'3d':'still';
       if(el.dataset.style!==renderStyle)el.dataset.style=renderStyle;
-      if(model){
-        if(writing)drawDesk(ctx!,male,time,p.still,true);
+      if(writing)drawDesk(ctx!,time,p.still);
+      if(live){
         if(moment && !moment.special && ['music','nap','poke'].includes(moment.activity)){
-          // Larger heads put the eyes directly under the illustrated rig's notes.
+          // Keep notes and particles clear of the face.
           ctx!.save();
           if(moment.activity==='music')ctx!.translate(106,-64);
           if(moment.activity==='poke')ctx!.translate(104,-40);
           if(moment.activity==='nap')ctx!.translate(54,-8);
-          drawActivity(ctx!,male,moment.activity,t,p.still,paintItem,{x:250,y:310});
+          drawActivity(ctx!,male,moment.activity,t,p.still);
           ctx!.restore();
         }
-      }else{
-        const hand=pack?.art.base ? drawLayers(ctx!,pack,body,tilt,stride) : draw(body,
-          outfit ? () => drawOutfit(ctx!, male, outfit) : undefined,tilt,
-          {stride,passing,seated,writing,gesture,mirror,job});
-        if(job && pack?.art.base)drawJob(ctx!,job,holdTime,p.still,male);
-        if (writing) drawDesk(ctx!,male,time,p.still);
-        if (moment && !moment.special) drawActivity(ctx!,male,moment.activity,t,p.still,paintItem,hand);
       }
       if (rare) drawRare(ctx!,rare.kind,age,p.still);
       el.hidden = false;
       img.hidden = true;
-      if(p.still&&!pending)onStillFrame?.(el);
-      if (!p.still) timer = setTimeout(queue, pose.fast || moment || (job && holdTime<2) || held || tilt || gait || rare ? 12 : pose.asleep ? 136 : 67);
-    }
-    function begin() {
-      if (draw || !active || !img.naturalWidth || parts.some(part=>!part.naturalWidth)) return;
-      draw = makeRig(ctx!, img, male, drawBody);
-      queue();
+      if(p.still)onStillFrame?.(el);
+      if (live && !p.still) timer = setTimeout(queue, pose.fast || moment || (job && holdTime<2) || held || tilt || gait || rare ? 12 : pose.asleep ? 136 : 67);
     }
     function visibility() {
       if (document.hidden) stop();
@@ -247,8 +229,8 @@ export const Mascot: React.FC<MascotProps> = ({
       if (motionMode !== 'full' || pref.matches || !active || document.hidden || p.drag) return;
       const box = el.getBoundingClientRect();
       if (!box.width) return;
-      const dx = point ? (point[0] - box.left) / box.width - .49 : 0;
-      const dy = point ? (point[1] - box.top) / box.height - (male ? .39 : .36) : 0;
+      const dx = point ? (point[0] - box.left) / box.width - .5 : 0;
+      const dy = point ? (point[1] - box.top) / box.height - .44 : 0;
       const distance = Math.hypot(dx, dy);
       const scale = Math.max(.52, distance + .12);
       const x = dx / scale;
@@ -265,18 +247,15 @@ export const Mascot: React.FC<MascotProps> = ({
     document.addEventListener('pointerleave', away);
     document.addEventListener('visibilitychange', visibility);
     pref.addEventListener('change', queue);
-    careImage.addEventListener('load', queue);
     deskImage.addEventListener('load', queue);
-    for (const part of [img,...parts]) part.addEventListener('load', begin);
+    img.addEventListener('load', queue);
     wake.current = queue;
-    if (img.complete) begin();
     return () => {
       active = false;
       model?.release();
       stop();
-      careImage.removeEventListener('load', queue);
       deskImage.removeEventListener('load', queue);
-      for (const part of [img,...parts]) part.removeEventListener('load', begin);
+      img.removeEventListener('load', queue);
       pref.removeEventListener('change', queue);
       document.removeEventListener('visibilitychange', visibility);
       document.removeEventListener('pointerleave', away);
@@ -284,7 +263,7 @@ export const Mascot: React.FC<MascotProps> = ({
       unsub?.then(fn => fn());
       wake.current = () => {};
     };
-  }, [character, size, motionMode, pack, preview, step, onStillFrame, tiny]);
+  }, [character, size, motionMode, pack, preview, step, onStillFrame]);
 
   const poke = () => {
     const p = input.current;
@@ -344,7 +323,6 @@ export const Mascot: React.FC<MascotProps> = ({
   const appearance = {
     className: 'mascot mascot--' + size,
     'data-character': character,
-    'data-layered': pack?.art.base ? true : undefined,
     'data-mood': expression,
     'data-state': state,
     'data-work': props.work,
@@ -379,7 +357,7 @@ export const Mascot: React.FC<MascotProps> = ({
         const rect=e.currentTarget.getBoundingClientRect();
         const v=(e.clientY-rect.top)/rect.height;
         press.current = {
-          cheek:Math.abs(v-(character==='male'?.43:.4))<.065,
+          cheek:Math.abs(v-.49)<.065,
           stroke:e.shiftKey && !!onPat, prev:e.screenX,at:performance.now(),
           x: e.screenX, y: e.screenY, scale: window.devicePixelRatio,
           origin: getCurrentWindow().outerPosition(), dragging: false,
@@ -398,8 +376,8 @@ export const Mascot: React.FC<MascotProps> = ({
         else if (clicked && e.shiftKey) {
           const bounds = e.currentTarget.getBoundingClientRect();
           const y = (e.clientY - bounds.top) / bounds.height;
-          if (onPat && y < (character === 'male' ? .34 : .31)) onPat();
-          else if(onWave && y>.49 && y<.76 && Math.abs((e.clientX-bounds.left)/bounds.width-.5)>.09) onWave();
+          if (onPat && y < .31) onPat();
+          else if(onWave && y>.58 && y<.82 && Math.abs((e.clientX-bounds.left)/bounds.width-.5)>.09) onWave();
           else poke();
         } else if (clicked) onClick?.();
       }}

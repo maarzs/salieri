@@ -166,6 +166,21 @@ function make(kind){
   return g;
 }
 
+// A hand-to-hand toss with a brief catch. World units keep the apex below the face.
+// Four throws fit the four-second reaction and finish back in the starting hand.
+export function toss(time,still=false){
+  if(still)return {x:0,y:1.18,z:.72,spin:0};
+  const t=Math.min(4,Math.max(0,time));
+  const cycle=Math.floor(t);
+  const side=cycle%2===0 ? -1 : 1;
+  const u=t-cycle;
+  const flight=Math.max(0,Math.min(1,(u-.15)/.7));
+  const lift=4*flight*(1-flight);
+  const cushion=Math.max(0,1-Math.min(u,1-u)/.15);
+  return {x:side*.265*(1-2*flight),y:1.15+.395*lift-.058*cushion*cushion,
+    z:.705+.16*lift,spin:side*(flight-.5)*Math.PI};
+}
+
 export function heldProps(body){
   const root=new T.Group(),groups=new Map();
   body.add(root);
@@ -181,9 +196,15 @@ export function heldProps(body){
     }
     root.visible=true;
     const t=still?0:time;
-    const lift=kind==='ball' ? .85*Math.abs(Math.sin(t*4.5)):
-      ['cake','cup','berry'].includes(kind) ? .46*Math.max(0,Math.sin(t*3)):.017*Math.sin(t*2.1);
-    root.position.set(kind==='ball' ? .26*Math.sin(t*4.5):0,1.21+lift,.759+lift*.47);
+    if(kind==='ball'){
+      const {x,y,z,spin}=toss(t,still);
+      root.position.set(x,y,z);
+      root.rotation.set(0,spin*.47,spin);
+      root.scale.setScalar(1.24);
+      return root.position;
+    }
+    const lift=['cake','cup','berry'].includes(kind) ? .46*Math.max(0,Math.sin(t*3)):.017*Math.sin(t*2.1);
+    root.position.set(0,1.21+lift,.759+lift*.47);
     root.rotation.set(kind==='book'?-.22:-lift*.4,Math.sin(t*.9)*.03,Math.sin(t*1.3)*.035);
     root.scale.setScalar(kind==='book'?1.05:1.24);
     return root.position;

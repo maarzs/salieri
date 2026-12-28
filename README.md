@@ -1,6 +1,6 @@
 <p align="center">
-  <img src="desktop/src/assets/mascots/female/portrait.png" width="144" alt="Salieri’s female character">
-  <img src="desktop/src/assets/mascots/male/portrait.png" width="144" alt="Salieri’s male character">
+  <img src="desktop/src/assets/mascots/female/tiny.png" width="144" alt="Salieri’s female character">
+  <img src="desktop/src/assets/mascots/male/tiny.png" width="144" alt="Salieri’s male character">
 </p>
 
 <h1 align="center">Salieri AI</h1>
@@ -38,7 +38,7 @@ Try **“remind me every Friday to check seedlings”**. Pick a time, then say *
 
 Type **“show me your room”** to visit Salieri’s study. Rearrange the furniture, water the plant, or tap the desk to start a 25-minute focus session. Salieri pulls up a chair and writes alongside you. The room, diary and sticker collection work offline.
 
-Open [Character studio](desktop/README.md#character-studio-in-070) to change a smile, tune the blink interval or give chat a new palette. Export a pack with your character card, artwork, voice choice and reaction sound.
+Open [Character studio](desktop/README.md#character-studio) to change a smile, tune the blink interval or give chat a new palette. Export a pack with your character card, room background, voice choice and reaction sound.
 
 Press **Ctrl+K → Clipboard tools** to read copied text aloud locally. For a translation, summary or explanation, review the text and confirm before sending it to your chosen model. The global shortcut is optional.
 

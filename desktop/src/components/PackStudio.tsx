@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react';
-import { defaultPack, parsePack, serializePack, type Pack, type Layer } from '../utils/companionPack';
+import { defaultPack, parsePack, serializePack, type Pack } from '../utils/companionPack';
 import { PackLibrary } from './PackLibrary';
 import { contrast, getPack, PackContext, preparePack, storePack, type CompanionPack } from '../utils/packStore';
 import { serializeCard, type Library } from '../utils/cards';
@@ -7,14 +7,13 @@ import type { SettingsPatch } from '../types';
 import { Mascot } from './Mascot';
 import './packStudio.css';
 
-const layers:Layer[]=['base','hair','blink','smile','sad','blush','talk','wide','round'];
 const palettes={
   Ink:defaultPack('female').skin,
   Peach:{accent:'#ffb3a5',panel:'#32202b',bubble:'#553244',ink:'#fff3ed'},
   Lake:{accent:'#8dded7',panel:'#10252b',bubble:'#23434d',ink:'#e6fbff'},
   Linen:{accent:'#7c4229',panel:'#faf3df',bubble:'#efdfc6',ink:'#382b25'},
 };
-type Slot=Layer|'sound'|'background'|'import';
+type Slot='sound'|'background'|'import';
 
 async function dataUrl(file:File){
   const bytes=new Uint8Array(await file.arrayBuffer());
@@ -29,7 +28,7 @@ export function PackStudio({avatar,library,close,save,activeId,saving,result}:{
   const current=useContext(PackContext);
   const card=library.cards[library.active];
   const [pack,set]=useState<CompanionPack>(()=>{
-    const initial=current?.avatar===avatar ? current : {...defaultPack(avatar),art:{}};
+    const initial=current?.avatar===avatar ? current : defaultPack(avatar);
     return {...initial,card,name:initial===current ? initial.name : card?.name || initial.name};
   });
   const [source,setSource]=useState(current?.avatar===avatar ? activeId : undefined);
@@ -72,7 +71,6 @@ export function PackStudio({avatar,library,close,save,activeId,saving,result}:{
   const file=useRef<HTMLInputElement>(null);
   const slot=useRef<Slot>('import');
   useEffect(()=>{dialog.current?.showModal();},[]);
-  const {art,...data}=pack;
   const {skin,motion}=pack;
   const readable=contrast(skin.ink,skin.panel)>=4.5 && contrast(skin.ink,skin.bubble)>=4.5 && contrast(skin.accent,skin.panel)>=3;
   function change(p:Partial<CompanionPack>){warn('');setDirty(true);set({...pack,...p});}
@@ -95,27 +93,19 @@ export function PackStudio({avatar,library,close,save,activeId,saving,result}:{
       return;
     }
     const uri='data:'+(k==='sound'?'audio/wav':'image/png')+';base64,'+await dataUrl(f);
-    const next=k==='sound'||k==='background'?{...data,[k]:uri}:{...data,layers:{...data.layers,[k]:uri}};
+    const next={...pack,[k]:uri};
     set(await preparePack(parsePack(serializePack(next))));
     setDirty(true);
-    if(k!=='sound' && k!=='background') show(k==='base'||k==='hair'?'Idle':k[0].toUpperCase()+k.slice(1));
-  }
-  function remove(k:Exclude<Slot,'import'>){
-    if(k==='sound' || k==='background') return change({[k]:undefined});
-    if(k==='base') return change({layers:{},art:{}});
-    const images={...art},urls={...pack.layers};
-    delete images[k];delete urls[k];
-    change({art:images,layers:urls});
   }
   function asset(k:Exclude<Slot,'import'>,name:string){
-    const present=k==='sound'||k==='background'?!!pack[k]:!!art[k];
+    const present=!!pack[k];
     return <div key={k} className="studio-asset">
-      <button disabled={!art.base && layers.includes(k as Layer) && k!=='base'} onClick={()=>choose(k)}>{present?'✓ ':'+ '}{name}</button>
-      {present && <button aria-label={'Remove '+name} onClick={()=>remove(k)}>×</button>}
+      <button onClick={()=>choose(k)}>{present?'✓ ':'+ '}{name}</button>
+      {present && <button aria-label={'Remove '+name} onClick={()=>change({[k]:undefined})}>×</button>}
     </div>;
   }
   async function apply(){
-    const normalized=parsePack(serializePack({...data,name:pack.name.trim()}));
+    const normalized=parsePack(serializePack({...pack,name:pack.name.trim()}));
     const incoming=normalized.card;
     let active=-1;
     const cards=library.cards.slice();
@@ -133,7 +123,7 @@ export function PackStudio({avatar,library,close,save,activeId,saving,result}:{
     save({pack_id:id,pack_voice:pack.voice,mascot_character:pack.avatar,card_library:{active,cards}});
   }
   async function download(){
-    const url=URL.createObjectURL(new Blob([serializePack(data)],{type:'application/json'}));
+    const url=URL.createObjectURL(new Blob([serializePack(pack)],{type:'application/json'}));
     const a=document.createElement('a');
     a.href=url;
     a.download=pack.name.replace(/[^\p{L}\p{N}_-]/gu,'_')+'.salieri.json';
@@ -162,7 +152,7 @@ export function PackStudio({avatar,library,close,save,activeId,saving,result}:{
         </select>
       </div>
     </div>
-    <nav>{['Look','Layers','Face','Motion','Details'].map(v=><button key={v} aria-pressed={tab===v} onClick={()=>select(v)}>{v}</button>)}</nav>
+    <nav>{['Look','Face','Motion','Details'].map(v=><button key={v} aria-pressed={tab===v} onClick={()=>select(v)}>{v}</button>)}</nav>
     <fieldset disabled={busy}>
       {tab==='Packs' && <PackLibrary active={activeId} selected={source}
         preview={id=>void run(async()=>preview(await getPack(id),id))}/>}
@@ -171,17 +161,13 @@ export function PackStudio({avatar,library,close,save,activeId,saving,result}:{
           <button key={name} style={{background:colors.panel,color:colors.accent}} onClick={()=>change({skin:colors})}>{name}</button>)}</div>
         <div className="studio-row">{(Object.keys(skin) as (keyof Pack['skin'])[]).map(k=>
           <label key={k}>{k}<input type="color" value={skin[k]} onChange={e=>change({skin:{...skin,[k]:e.target.value}})}/></label>)}</div>
+        {pack.layers.base && <small>Legacy artwork is kept for export. This pack uses the 3D character.</small>}
         {asset('background','Room background')}
         <small>Room art uses a PNG up to 2048 × 2048. The palette also applies to chat and desktop bubbles.</small>
       </>}
-      {tab==='Layers' && <>
-        <small>Start with a transparent full-body PNG. Add same-size overlays positioned over the base. Include skin behind closed eyes and mouths to cover the original. Removing the base clears all overlays.</small>
-        <div className="studio-layers">{layers.map(k=>asset(k,k[0].toUpperCase()+k.slice(1)))}</div>
-        <small>Custom artwork uses layered motion. The jointed walk and fitted outfits use the built-in art.</small>
-      </>}
       {tab==='Face' && <>
         {(['smile','blush','mouth'] as const).map(k=><label key={k}>{k==='mouth'?'Mouth opening':k} · {pack.expression[k]}×
-          <input type="range" min={k==='mouth'?.4:0} max={art.base && k!=='mouth'?1:1.6} step=".1" value={pack.expression[k]}
+          <input type="range" min={k==='mouth'?.4:0} max={1.6} step=".1" value={pack.expression[k]}
             onChange={e=>{show(k==='mouth'?'Talk':k==='blush'?'Blush':'Smile');change({expression:{...pack.expression,[k]:Number(e.target.value)}});}}/></label>)}
         <button onClick={()=>change({expression:defaultPack(avatar).expression})}>Reset expressions</button>
       </>}

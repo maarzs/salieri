@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {toss} from './props.mjs';
 import {pose} from './motion.mjs';
 
 const KEYS = ['bounce','sway','lean','yaw','tilt','nod','turn','armL','armR','liftL','liftR','legL','legR','stepL','stepR','blink','smile','blush','hair'];
@@ -78,5 +79,22 @@ test('walk alternates legs and feet out of phase', () => {
     assert.ok(sawLift > 2, `${kind}: feet alternate`);
     assert.ok(legRange > 0.2, `${kind}: leg swing visible (${legRange})`);
     assert.ok(stepRange > 0.05, `${kind}: foot lift visible (${stepRange})`);
+  }
+});
+test('a toss settles in alternating hands and never crosses the eyes',()=>{
+  assert.deepEqual(toss(0),toss(4));
+  assert.deepEqual(toss(.1,true),toss(2.2,true));
+  for(let i=0;i<4;i++){
+    const start=toss(i),end=toss(i+1),apex=toss(i+.5);
+    assert.equal(start.x,-end.x);
+    assert.ok(Math.abs(apex.x)<1e-6 && apex.y>start.y+.32);
+    let last=start;
+    for(let j=1;j<=120;j++){
+      const f=toss(i+j/120);
+      assert.ok(f.y<1.56 && f.y>1);
+      assert.ok(Math.hypot(last.x-f.x,last.y-f.y,last.z-f.z)<.023);
+      assert.ok(Math.abs(last.spin-f.spin)<.04);
+      last=f;
+    }
   }
 });

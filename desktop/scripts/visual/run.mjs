@@ -45,7 +45,11 @@ async function open(query='',scale=1,width=380,height=404){
       const original=HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext=function(type,...opts){
         const result=original.call(this,type,...opts);
-        if(type==='webgl2')window.loseContext=()=>result.getExtension('WEBGL_lose_context').loseContext();
+        if(type==='webgl2'){
+          const extension=result.getExtension('WEBGL_lose_context');
+          window.loseContext=()=>extension.loseContext();
+          window.restoreContext=()=>extension.restoreContext();
+        }
         return result;
       };
     }
@@ -430,6 +434,16 @@ async function testPetMotion(){
   await p.locator('.mascot[data-mood=happy]').waitFor();
   await character.click({modifiers:['Shift'],position:{x:box.width/2,y:box.height*.34}});
   await p.locator('.mascot[data-mood=surprised]').waitFor();
+  await character.click({modifiers:['Shift'],position:{x:box.width*.63,y:box.height*.72}});
+  await p.locator('.mascot[data-mood=happy]').waitFor();
+  // Tug at the cheek of the 3D model, below the eye line.
+  await p.keyboard.down('Shift');
+  await p.mouse.move(box.x+box.width*.64,box.y+box.height*.49);
+  await p.mouse.down();
+  await p.mouse.move(box.x+box.width*.75,box.y+box.height*.49,{steps:4});
+  await p.mouse.up();
+  await p.keyboard.up('Shift');
+  await p.locator('.mascot[data-mood=surprised]').waitFor();
   await character.click({modifiers:['Shift'],position:{x:box.width*.63,y:box.height*.61}});
   await p.locator('.mascot[data-mood=happy]').waitFor();
   await p.mouse.move(box.x+box.width*.48,box.y+box.height*.33);
@@ -447,26 +461,25 @@ async function testPetMotion(){
   await button(p,'Play');
   await button(p,'Ball');
   const canvas=p.locator('.pet-stage canvas');
-  // Locate the coral stripe on the ball independently of the character's normal idle movement.
+  // Follow saturated red pixels on the ball, excluding blush and skin.
   const height=await canvas.evaluate(async el=>{
     const ctx=el.getContext('2d');
     const samples=[];
     const start=performance.now();
     do {
-      // The neck and fingers also contain coral. Sample inside the ball's
-      // path and require a cluster so single moving edges cannot pass.
-      const pixels=ctx.getImageData(267,208,50,142).data;
-      let count=0;
+      const pixels=ctx.getImageData(175,230,150,145).data;
+      let count=0,ys=0;
       for(let i=0;i<pixels.length;i+=4){
-        if(pixels[i]>212 && pixels[i+1]>70 && pixels[i+1]<153 &&
-            pixels[i+2]>76 && pixels[i+2]<177 && pixels[i+3]>240 && ++count===40){
-          samples.push(Math.floor(i/200));
-          break;
+        const r=pixels[i],g=pixels[i+1],b=pixels[i+2],a=pixels[i+3];
+        if(r>155 && r>1.9*g && r>1.6*b && a>240){
+          count++;
+          ys+=Math.floor(i/600);
         }
       }
-      if(samples.length>1 && Math.max(...samples)-Math.min(...samples)>25) break;
+      if(count>100)samples.push(ys/count);
+      if(samples.length>1 && Math.max(...samples)-Math.min(...samples)>25)break;
       await new Promise(done=>requestAnimationFrame(done));
-    } while(performance.now()-start<3000);
+    } while(performance.now()-start<2600);
     return Math.max(...samples)-Math.min(...samples);
   });
   assert.ok(height>25,'The ball should travel while motion is enabled');
@@ -525,19 +538,21 @@ async function studioAndClipboard(){
   await slider.press('End');
   assert.equal(await page.getByLabel('Preview expression').inputValue(),'Blush');
   await snap(page,'studio-expression');
-  await button(page,'Layers');
+  assert.equal(await page.getByRole('button',{name:'Layers',exact:true}).count(),0);
+  await button(page,'Look');
   const picker=page.waitForEvent('filechooser');
-  await button(page,'+ Base');
-  await (await picker).setFiles(path.join(root,'src/assets/mascots/female/portrait.png'));
-  await page.getByLabel('Remove Base').waitFor();
+  await button(page,'+ Room background');
+  await (await picker).setFiles(path.join(root,'src/assets/mascots/female/tiny.png'));
+  await page.getByLabel('Remove Room background').waitFor();
   const download=page.waitForEvent('download');
   await button(page,'Export');
   const json=fs.readFileSync(await (await download).path(),'utf8');
   const pack=JSON.parse(json);
-  assert.ok(pack.layers.base.startsWith('data:image/png;'));
+  assert.ok(pack.background.startsWith('data:image/png;'));
+  assert.deepEqual(pack.layers,{});
   assert.equal(pack.skin.panel,'#32202b');
   assert.equal(pack.expression.blush,1.6);
-  await page.getByLabel('Remove Base').click();
+  await page.getByLabel('Remove Room background').click();
   async function load(data){
     const chooser=page.waitForEvent('filechooser');
     await page.locator('.pack-studio').getByRole('button',{name:'Import',exact:true}).click();
@@ -545,19 +560,24 @@ async function studioAndClipboard(){
   }
   await load(JSON.stringify({...pack,background:'https://invalid.test/private.png'}));
   await page.locator('.pack-studio [role=alert]').waitFor();
-  await load(json);
+  // Packs created before 0.8 must round-trip without taking over the 3D view.
+  const legacy={...pack,layers:{base:pack.background}};
+  delete legacy.background;
+  await load(JSON.stringify(legacy));
+  await page.getByText(/Legacy artwork/).waitFor();
   await button(page,'Apply & save');
   await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--surface')==='#32202b');
+  await page.locator('.tiny-study canvas[data-style="3d"]').waitFor();
   await button(page,'Character studio');
-  await button(page,'Layers');
-  await page.getByLabel('Remove Base').waitFor();
-  await snap(page,'studio-layers');
+  await page.locator('.studio-preview canvas[data-style="3d"]').waitFor();
+  await page.getByText(/Legacy artwork/).waitFor();
+  const roundTrip=page.waitForEvent('download');
+  await button(page,'Export');
+  assert.deepEqual(JSON.parse(fs.readFileSync(await (await roundTrip).path(),'utf8')).layers,legacy.layers);
+  await snap(page,'studio-legacy');
   await button(page,'Close studio');
   await button(page,'Close settings');
-  const layered=page.locator('.companion-portrait [data-layered] canvas');
-  await layered.waitFor();
-  assert.ok(await layered.evaluate(c=>c.getBoundingClientRect().width<=c.closest('.companion-portrait').clientWidth+1),
-    'custom art fits without assuming where its face is');
+  await page.locator('.companion-portrait canvas[data-style="3d"]').waitFor();
   await snap(page,'portrait-custom');
   await button(page,'Settings');
   await button(page,'Character');
@@ -571,8 +591,7 @@ async function studioAndClipboard(){
   await page.locator('.studio-entry').waitFor();
   await snap(page,'studio-library');
   await page.locator('.studio-entry button').first().click();
-  await button(page,'Layers');
-  await page.getByLabel('Remove Base').waitFor();
+  await page.getByText(/Legacy artwork/).waitFor();
   await button(page,'Apply & save');
   await page.waitForFunction(()=>document.documentElement.style.getPropertyValue('--surface')==='#32202b');
   await button(page,'Character studio');
@@ -855,85 +874,6 @@ async function scenes(){
     await p.close();
   }
 }
-async function film(studio,model) {
-  await studio.selectOption('#model',model);
-  const image=await studio.evaluate(()=>{
-    const byId=id=>document.getElementById(id);
-    const out=document.createElement('canvas');
-    out.width=1170;out.height=880;
-    const ctx=out.getContext('2d');
-    ctx.fillStyle='#29393c';ctx.fillRect(0,0,out.width,out.height);
-    byId('bones').checked=false;
-    ['read','wave','tea','walk','stretch'].forEach((action,row)=>{
-      byId('action').value=action;
-      const times=action==='walk' ? [0,.08,.16,.24,.32,.40,.48,.56,.64] : [0,.15,.28,.44,.76,1.3,2.4,3.7,3.98];
-      times.forEach((t,i)=>{
-        byId('scrub').value=t;
-        byId('scrub').dispatchEvent(new Event('input'));
-        ctx.drawImage(byId('character'),55,0,390,500,i*130,row*176,130,167);
-      });
-    });
-    return out.toDataURL();
-  });
-  fs.writeFileSync(read('motion-'+model),Buffer.from(image.split(',')[1],'base64'));
-}
-
-async function sprites(){
-  const portraits=[];
-  for(const character of ['female','male']){
-    const page=await open('character='+character);
-    for(const [name,pose] of Object.entries({
-      idle:{}, blink:{closed:1,asleep:true}, smile:{happy:true,smile:1,closed:1},
-      talk:{jaw:.84,talking:true,x:-1,y:.75,angle:-.09},
-      stretch:{reach:1,rise:5,angle:.12,lag:.16,closed:.45}, step:{stride:1},
-      pass:{passing:1}, perch:{seated:true,stride:-.75},
-      wave:{gesture:{activity:'wave',time:1,still:false}},
-      eat:{gesture:{activity:'tea',time:2.4,still:false}},
-      read:{gesture:{activity:'read',time:1,still:false}}
-    })){
-      const frame=await page.evaluate(c=>window.drawFrame('idle','neutral',0,0,c),pose);
-      fs.writeFileSync(read('proof-'+character+'-'+name),Buffer.from(frame.image.split(',')[1],'base64'));
-      if(name==='idle') portraits.push(frame.image);
-      assert(frame.head && !frame.corner,character+' '+name+' hit test');
-      if(name==='idle') assert(!frame.gap,character+' gap between shoes');
-    }
-    await page.close();
-  }
-  const gallery=await browser.newPage({viewport:{width:600,height:360}});
-  await gallery.setContent('<style>body{margin:0;display:flex;justify-content:center;align-items:center;height:100vh;background:linear-gradient(120deg,#173c36,#202335)}img{width:320px;margin:0 -22px}</style>'+
-    portraits.map(src=>'<img src="'+src+'">').join(''));
-  await gallery.screenshot({path:read('characters')});
-  await gallery.close();
-  const preview=await build({root,configFile:false,logLevel:'error',build:{
-    write:false,assetsInlineLimit:Infinity,
-    rollupOptions:{input:path.join(here,'puppet-preview.js'),output:{format:'iife'}}
-  }});
-  const source=preview.output.find(f=>f.isEntry).code;
-  const file=path.join(out,'puppet.html');
-  fs.writeFileSync(file,fs.readFileSync(path.join(here,'puppet-preview.html'),'utf8')
-    .replace('/* PREVIEW */',()=>source));
-  const studio=await browser.newPage({viewport:{width:1080,height:662},reducedMotion:'reduce'});
-  studio.on('pageerror',e=>fail(e.message));
-  await studio.goto(pathToFileURL(file).href);
-  await studio.locator('body[data-ready=yes]').waitFor({timeout:7000});
-  for (const model of ['female','male']) {
-    await studio.selectOption('#model',model);
-    await studio.check('#bones');
-    await studio.selectOption('#action','wave');
-    await studio.screenshot({path:read('puppet-'+model),fullPage:true});
-    await film(studio,model);
-  }
-  await studio.selectOption('#action','walk');
-  await studio.uncheck('#bones');
-  await studio.locator('#toggle').click();
-  await studio.waitForFunction(()=>Number(document.querySelector('#scrub').value)>1.25);
-  await studio.locator('#toggle').click();
-  await studio.locator('#scrub').fill('2.75');
-  assert.equal(await studio.innerText('#clock'),'2.75 s');
-  await studio.close();
-  console.log('22 sprite poses checked',file);
-}
-
 async function tinyStudy(){
   for(const kind of ['female','male']){
     const page=await open('character='+kind+'&animate');
@@ -975,34 +915,33 @@ async function tinyStudy(){
       poses.set(shot,id);
     }
     assert.equal(poses.size,7,kind+' must show distinct actions');
-    const style=page.getByRole('combobox',{name:'Character style'});
-    await style.selectOption('2d');
-    assert.equal(await page.evaluate(()=>localStorage.getItem('salieri.character.style')),'2d');
+    assert.equal(await page.getByRole('combobox',{name:'Character style'}).count(),0);
     await button(page,'Close settings');
-    await page.locator('.mascot canvas[data-style="2d"]').first().waitFor();
+    await page.evaluate(()=>localStorage.setItem('salieri.character.style','2d'));
     await page.reload();
-    await page.locator('.mascot canvas[data-style="2d"]').first().waitFor();
+    await page.locator('.mascot canvas[data-style="3d"]').first().waitFor();
     await page.close();
   }
   const lost=await open('lose-context');
   await lost.locator('canvas[data-style="3d"]').waitFor();
   await lost.evaluate(()=>window.loseContext());
-  await lost.locator('canvas[data-style="2d"]:visible').waitFor();
+  await lost.locator('canvas[data-style="still"]:visible').waitFor();
+  await lost.evaluate(()=>window.restoreContext());
+  await lost.locator('canvas[data-style="3d"]:visible').waitFor();
   await lost.close();
   const fallback=await open('no-webgl');
-  await fallback.locator('canvas[data-style="2d"]:visible').waitFor();
+  await fallback.locator('canvas[data-style="still"]:visible').waitFor();
+  const still=await fallback.locator('canvas[data-style="still"]').evaluate(el=>el.toDataURL());
+  const png=PNG.sync.read(Buffer.from(still.split(',')[1],'base64'));
+  assert.ok(png.data[(250*png.width+250)*4+3]>128,'the 3D still is visible without WebGL');
   await fallback.close();
-  console.log('PASS 3D style, rotation, poses, 2D persistence and WebGL fallback.');
+  console.log('PASS 3D poses, rotation, legacy settings and WebGL loss and recovery.');
 }
 // Verify the actual visible circle, not just the full backing canvas bounds.
 async function portraitAudit(){
   for(const kind of ['female','male']){
-    const page=await open('character='+kind,kind==='female'?1:1.5);
-    for(const style of ['3d','2d']){
-      if(style==='2d'){
-        await page.evaluate(()=>localStorage.setItem('salieri.character.style','2d'));
-        await page.reload();
-      }
+    for(const style of ['3d','still']){
+      const page=await open('character='+kind+(style==='still'?'&no-webgl':''),kind==='female'?1:1.5);
       await page.locator('canvas[data-style="'+style+'"]').first().waitFor();
       await chat(page,kind==='female'?420:360,600);
       const portrait=page.locator('.companion-portrait');
@@ -1012,7 +951,7 @@ async function portraitAudit(){
         return {width:b.width,x:(c.left-b.left)/b.width,y:(c.top-b.top)/b.height,scale:c.width/b.width};
       });
       // Landmarks from the built-in 500px neutral renders.
-      const [eye,lip,chin]=style==='3d'?[.44,.52,.61]:kind==='female'?[.345,.415,.48]:[.38,.46,.52];
+      const [eye,lip,chin]=[.44,.52,.61];
       const y=v=>target.y+target.scale*v;
       const label=kind+' '+style;
       assert.ok(target.width>=48 && target.scale>=1.45,label+' readable size');
@@ -1021,8 +960,8 @@ async function portraitAudit(){
       await snap(page,'portrait-'+kind+'-'+style);
       await portrait.click();
       await page.getByRole('button',{name:'Expand chat'}).waitFor();
+      await page.close();
     }
-    await page.close();
   }
   const orbit=await open();
   for(const size of [120,300]){
@@ -1060,17 +999,16 @@ async function portraitAudit(){
   await pocket.close();
   console.log('Checked four portrait frames and compact layouts.');
 }
-const spriteOnly=process.argv.includes('--sprites');
 try {
   if(process.argv.includes('--portraits'))await portraitAudit();
   else if(process.argv.includes('--tiny'))await tinyStudy();
-  else if(spriteOnly) await sprites();
+  else if(process.argv.includes('--motion'))await testPetMotion();
   else if(process.argv.includes('--studio')) await studioAndClipboard();
   else if(process.argv.includes('--desk')) await creativeDesk();
   else if(process.argv.includes('--pocket')) await companionDesk();
   else {await portraitAudit(); await tinyStudy(); await companionDesk(); await studioAndClipboard(); await creativeDesk(); await testHome(); await scenes();}
 } finally {await browser.close();}
-if(spriteOnly||process.argv.includes('--tiny')) process.exit(failures.length ? 1 : 0);
+if(process.argv.includes('--tiny')||process.argv.includes('--motion')) process.exit(failures.length ? 1 : 0);
 
 console.log(shots.length,'screens captured',meta);
 const manifest = path.join(baseline,'manifest.json');

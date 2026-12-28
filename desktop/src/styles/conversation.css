@@ -8,16 +8,7 @@
    keeps the eyes and chin in the portrait. The live canvas stays interactive. */
 .companion-portrait .mascot--small {
   position:absolute; left:50%; top:50%; margin:0;
-  width:192%; transform:translate(-50%,-31%);
-}
-.companion-portrait .mascot--small[data-character="male"] { transform:translate(-50%,-34%); }
-.companion-portrait .mascot--small:has(canvas[data-style="3d"]) {
   width:162%; transform:translate(-50%,-39%);
-}
-/* Custom layers have no guaranteed face position. Fit the complete drawing. */
-.companion-portrait:has([data-layered]) { border-radius:12px; }
-.companion-portrait .mascot--small[data-layered] {
-  width:100%; transform:translate(-50%,-50%);
 }
 .companion-portrait .mascot__image { filter:none; }
 .companion-portrait:focus-within { outline:2px solid var(--mint); outline-offset:2px; }

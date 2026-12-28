@@ -1,37 +1,16 @@
 import { createContext, useEffect, useState } from 'react';
-import { parsePack, serializePack, type Pack, type Layer } from './companionPack';
+import { parsePack, serializePack, type Pack } from './companionPack';
 
-type Art=Partial<Record<Layer,HTMLImageElement>>;
-export type CompanionPack = Pack & {art:Art};
+export type CompanionPack = Pack;
 export const PackContext=createContext<CompanionPack | undefined>(undefined);
 
-async function image(url:string,layer:string) {
-  const img=new Image();
-  img.src=url;
-  try { await img.decode(); } catch { throw Error('Cannot decode '+layer+' PNG.'); }
-  if(layer!=='background'){
-    const c=document.createElement('canvas');
-    c.width=Math.min(512,img.width);
-    c.height=Math.min(512,img.height);
-    const ctx=c.getContext('2d')!;
-    ctx.drawImage(img,0,0,c.width,c.height);
-    const pixels=ctx.getImageData(0,0,c.width,c.height).data;
-    let clear=false, visible=false;
-    for(let i=3;i<pixels.length && !(visible && clear);i+=4){
-      clear ||= pixels[i]<16;
-      visible ||= pixels[i]>16;
-    }
-    if(!clear || !visible) throw Error('Use a transparent PNG with visible artwork for '+layer+'.');
-  }
-  return img;
-}
-
+// Keep legacy layer URLs round-trippable without decoding or displaying sprites.
 export async function preparePack(pack:Pack):Promise<CompanionPack>{
-  const art:Art={};
-  for(const key of Object.keys(pack.layers) as Layer[]){
-    art[key]=await image(pack.layers[key]!,key);
+  if(pack.background){
+    const img=new Image();
+    img.src=pack.background;
+    try { await img.decode(); } catch { throw Error('Cannot decode background PNG.'); }
   }
-  if(pack.background) await image(pack.background,'background');
   if(pack.sound){
     const audio=new Audio(pack.sound);
     await new Promise<void>((resolve,reject)=>{
@@ -39,7 +18,7 @@ export async function preparePack(pack:Pack):Promise<CompanionPack>{
       audio.onerror=()=>reject(Error('Cannot decode this WAV.'));
     });
   }
-  return {...pack,art};
+  return pack;
 }
 
 // Store the media here. Only the reference, preferences and optional card enter settings.

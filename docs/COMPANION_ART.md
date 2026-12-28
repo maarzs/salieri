@@ -1,6 +1,6 @@
 # Companion illustrations
 
-See [Character sprites](CHARACTER_ART.md) for the two full-body portraits, generation prompts and animation checks.
+See [Characters](CHARACTER_ART.md) for the 3D models and animation checks.
 
 Salieri bundles the artwork in [desktop/src/assets/illustrations](../desktop/src/assets/illustrations). All seven source images were generated with the built-in OpenAI image generation tool. The WebP exports are self-contained. Opening a view or interacting with a character never contacts an image service.
 

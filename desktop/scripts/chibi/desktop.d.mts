@@ -4,8 +4,9 @@ import type {JobProp} from '../../src/components/pocketArt';
 export function acquire(male:boolean,wake:()=>void):{
   paint(ctx:CanvasRenderingContext2D,frame:{
     pose:Pose;time:number;age:number;held:boolean;still:boolean;tilt:number;
+    expression?:{smile:number;blush:number};
     angle?:number;job?:JobProp;outfit?:Outfit;activity?:Activity;special?:string;
     gait?:'walk'|'perch';stride:number;passing:number;direction:number;writing:boolean;
-  }):void;
+  }):boolean;
   release():void;
 };

@@ -8,8 +8,7 @@
 .studio-entry>button:first-child{flex:1;display:flex;align-items:center;gap:10px;text-align:left;overflow-wrap:anywhere}
 .studio-library input[type=search]{padding:7px 9px;font:inherit;min-width:0;width:100%}
 .studio-portrait{position:relative;flex:none;width:44px;height:44px;background:var(--lift);border:2px solid;border-radius:50%;overflow:hidden}
-.studio-portrait img{position:absolute;top:50%;left:50%;width:192%;max-width:none;transform:translate(-50%,-31%)}
-.studio-portrait[data-character="male"] img{transform:translate(-50%,-34%)}
+.studio-portrait img{position:absolute;top:50%;left:50%;width:162%;max-width:none;transform:translate(-50%,-39%)}
 .studio-copy,.studio-entry,.studio-entry>button:first-child{min-width:0}
 .studio-copy b,.studio-copy small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .studio-exit[open]{display:grid;gap:12px;padding:18px;width:min(334px,90%);background:var(--surface);color:var(--ink);border-radius:16px;border:1px solid var(--line)}
@@ -31,9 +30,8 @@
 .pack-studio label{display:grid;gap:4px;text-transform:capitalize}
 .pack-studio input[type=color]{width:100%;background:none;height:36px;cursor:pointer;border:0;padding:0}
 .pack-studio input[type=range]{width:100%}
-.studio-layers{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .studio-asset{gap:3px}
 .studio-asset button{padding:6px}
 .studio-row{flex-wrap:wrap}
 .studio-launch{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
-@media(max-width:408px){.pack-studio[open]{padding:10px}.pack-studio button{padding:5px 6px}.studio-layers{grid-template-columns:1fr 1fr}}
+@media(max-width:408px){.pack-studio[open]{padding:10px}.pack-studio button{padding:5px 6px}}

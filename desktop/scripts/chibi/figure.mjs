@@ -117,9 +117,19 @@ export function figure(stage,kind){
       p.nod+=q.nod*.014;p.bounce-=q.rise*.006;
       p.hair-=q.lag*.58;
       p.blush=Math.max(p.blush,q.blush*.6);
+      if(frame.expression){
+        if(p.smile>0)p.smile=Math.min(1,p.smile*frame.expression.smile);
+        p.blush=Math.min(1,p.blush*frame.expression.blush);
+      }
       p.armL+=q.reach*.63;p.armR+=q.reach*.63;
       if(q.listening){p.tilt+=.11;p.turn+=.08;}
       if(q.curious){p.tilt-=.1;p.turn-=.06;}
+      if(frame.item==='ball' && frame.object && !still){
+        gx=frame.object.x*2.4;
+        gy=.85-(frame.object.y-1.1);
+        p.nod+=.16*gy;
+        p.tilt+=gx*.06;
+      }
       if(frame.writing){p.liftL=1.04;p.liftR=1.18;p.armR=.08;}
       if(still){p.sway=p.bounce=p.yaw=p.lean=p.hair=0;}
     }
@@ -146,8 +156,14 @@ export function figure(stage,kind){
       arm.rotation.set(-p['lift'+side],0,s*p['arm'+side],'ZXY');
       if(frame?.object){
         const pos=frame.object;
-        const ball=frame.item==='ball';
-        reach.set(s*(frame.item==='book' ? .249 : .194),ball?1.12:pos.y-.052,ball ? .72 : pos.z+.08).sub(arm.position);
+        if(frame.item==='ball'){
+          const near=Math.max(0,s*pos.x/.265);
+          const height=frame.still ? 1.06 : .965+near*(pos.y-1.15)+.105*Math.max(0,(pos.y-1.15)/.395);
+          reach.set(s*(frame.still ? .18 : .27+.04*(1-near)),height,.62+.04*near);
+        }else{
+          reach.set(s*(frame.item==='book' ? .249 : .194),pos.y-.052,pos.z+.08);
+        }
+        reach.sub(arm.position);
         arm.scale.y=reach.length()/.652;
         arm.quaternion.setFromUnitVectors(down,reach.normalize());
         hand.visible=true;hand.scale.setScalar(1);

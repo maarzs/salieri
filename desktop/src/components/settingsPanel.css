@@ -96,5 +96,5 @@
 .tiny-picks input { min-width:0; width:100%; }
 .tiny-picks button { color:var(--mint); border:0; background:none; text-align:left; padding:3px 0; cursor:pointer; }
 .tiny-study .tiny-fallback { display:none; grid-column:1/-1; }
-.tiny-study:has(canvas[data-style="2d"]) .tiny-fallback { display:block; }
-.tiny-study:has(canvas[data-style="2d"]) .tiny-picks { display:none; }
+.tiny-study:has(canvas[data-style="still"]) .tiny-fallback { display:block; }
+.tiny-study:has(canvas[data-style="still"]) .tiny-picks { display:none; }

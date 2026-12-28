@@ -5,15 +5,12 @@ import {DesktopSettings} from './DesktopSettings';
 import React, { useEffect, useState } from 'react';
 import { InputTools, SpeakerPicker, VoicePreview } from './VoiceSettings';
 import { Settings, SettingsPatch } from '../types';
-import { useCharacterStyle, setCharacterStyle } from '../utils/characterStyle';
 
 import { MemoryPanel, type MemoryData, type MemorySend } from './MemoryPanel';
 import type { Usage } from '../types';
 import {TinyPreview} from './TinyPreview';
 import maleTiny from '../assets/mascots/male/tiny.png';
 import femaleTiny from '../assets/mascots/female/tiny.png';
-import maleDrawing from '../assets/mascots/male/preview.png';
-import femaleDrawing from '../assets/mascots/female/preview.png';
 import './settingsPanel.css';
 
 const sectionIcons = {
@@ -85,9 +82,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [library,setLibrary] = useState<Library>({active:-1,cards:[]});
   const [character, setCharacter] = useState<'male' | 'female'>(selectedCharacter);
   const [proactivityLevel, setProactivityLevel] = useState<Settings['proactivity_level']>('off');
-  const characterStyle = useCharacterStyle();
-  const maleNeutral=characterStyle==='3d'?maleTiny:maleDrawing;
-  const femaleNeutral=characterStyle==='3d'?femaleTiny:femaleDrawing;
 
   useEffect(() => {
     if (!settings) return;
@@ -191,7 +185,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         {tab === 'Models' && <>
         <div className="settings-section">
           {settings.first_run ? <div className="intro">
-            <img alt="" src={character==='male'?maleNeutral:femaleNeutral}/>
+            <img alt="" src={character==='male'?maleTiny:femaleTiny}/>
             <div><h2>Connect a model</h2><p>Bring your own key or use Ollama on this PC.</p></div>
           </div> : <div className="preferences-heading">
             <h2>Connections</h2>
@@ -425,7 +419,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               aria-pressed={character === 'male'}
               onClick={() => chooseAvatar('male')}
             >
-              <img src={maleNeutral} alt="Male mascot" className="character-option__image" />
+              <img src={maleTiny} alt="Male mascot" className="character-option__image" />
               <span className="character-option__label">Male</span>
             </button>
             <button type="button"
@@ -433,7 +427,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               aria-pressed={character === 'female'}
               onClick={() => chooseAvatar('female')}
             >
-              <img src={femaleNeutral} alt="Female mascot" className="character-option__image" />
+              <img src={femaleTiny} alt="Female mascot" className="character-option__image" />
               <span className="character-option__label">Female</span>
             </button>
           </div>
@@ -461,16 +455,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           <label className="settings-field">Desktop size · {extra.mascot_size} px
             <input type="range" min="120" max="300" step="4" value={extra.mascot_size ?? 184}
               onChange={e=>setExtra({...extra,mascot_size:Number(e.target.value)})}/></label>
-          <label className="settings-field">Character style
-            <select className="settings-field__input" value={characterStyle}
-              aria-describedby="character-style-help"
-              onChange={e=>setCharacterStyle(e.target.value as '3d' | '2d')}>
-              <option value="3d">Tiny 3D</option>
-              <option value="2d">Illustrated 2D</option>
-            </select>
-          </label>
-          <span id="character-style-help" className="settings-field__hint">Switches the desktop companion immediately. Custom character packs always use Illustrated 2D.</span>
-          {characterStyle==='3d'&&!settings.pack_id&&<TinyPreview key={character} character={character} motion={extra.motion}/>}
+          <TinyPreview key={character} character={character} motion={extra.motion}/>
           <label className="settings-field">Movement
             <select className="settings-field__input" value={extra.motion}
               onChange={e=>setExtra({...extra,motion:e.target.value as Settings['motion']})}>

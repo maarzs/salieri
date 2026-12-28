@@ -13,9 +13,14 @@ function makeEngine(){
   if(!context)throw Error('WebGL 2 unavailable');
   const renderer=new T.WebGLRenderer({canvas,context,alpha:true,antialias:true});
   renderer.setSize(384,384,false);
-  renderer.domElement.addEventListener('webglcontextlost',()=>{
-    for(const rig of rigs)rig.wake?.();
+  const wake=()=>{
+    if(engine===renderer)for(const rig of rigs)rig.wake?.();
+  };
+  canvas.addEventListener('webglcontextlost',event=>{
+    event.preventDefault();
+    wake();
   });
+  canvas.addEventListener('webglcontextrestored',wake);
   return renderer;
 }
 function clean(){
@@ -72,7 +77,7 @@ export function acquire(male,wake){
   let last=-1,turn=0;
   return {
     paint(ctx,f){
-      if(engine.getContext().isContextLost())throw Error('3D context unavailable');
+      if(engine.getContext().isContextLost())return false;
       const [action,item]=select(male,f);
       const snap=f.still||last<0||f.time-last>.6;
       const dt=snap?1:Math.min(.12,Math.max(0,f.time-last));
@@ -90,8 +95,10 @@ export function acquire(male,wake){
       const object=props(item,t,f.still);
       model.update(action,t,clock,dt,f.pose.x,f.pose.y,{...f,item,object,seat,snap});
       engine.render(scene,camera);
+      if(engine.getContext().isContextLost())return false;
       ctx.clearRect(0,0,500,500);
       ctx.drawImage(engine.domElement,0,0,500,500);
+      return true;
     },
     release(){
       rig.busy=false;rig.wake=undefined;

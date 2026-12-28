@@ -46,6 +46,6 @@ export function TinyPreview({character,motion}:{character:'male'|'female';motion
       </label>
       <button type="button" onClick={()=>turn(0)}>Front view</button>
     </div>
-    <span className="settings-field__hint tiny-fallback">3D is unavailable here. Showing the illustrated character.</span>
+    <span className="settings-field__hint tiny-fallback">Live 3D is unavailable. Showing a still of the model.</span>
   </div>;
 }

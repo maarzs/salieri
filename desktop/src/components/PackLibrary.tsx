@@ -1,8 +1,8 @@
 import {useEffect, useState} from 'react';
 import {forgetPack, savedPacks, type PackEntry} from '../utils/packStore';
 
-import female from '../assets/mascots/female/preview.png';
-import male from '../assets/mascots/male/preview.png';
+import female from '../assets/mascots/female/tiny.png';
+import male from '../assets/mascots/male/tiny.png';
 
 type Props={
   active?:string;

@@ -15,9 +15,9 @@ If you have a local build, open `release/win-unpacked/Salieri AI.exe` directly. 
 
 ### Try the 3D characters
 
-The built-in scientist and conductor start in **Tiny 3D**. Open **Settings → Character → Appearance** and choose an action. Drag the preview or use the Turn slider to see it from another angle. Try Coffee with the scientist or Conduct with the maestro. The preview leaves your inventory and bond unchanged.
+The built-in scientist and conductor use **Tiny 3D**. Open **Settings → Character → Appearance** and choose an action. Drag the preview or use the Turn slider to see it from another angle. Try Coffee with the scientist or Conduct with the maestro. The preview leaves your inventory and bond unchanged.
 
-Choose **Illustrated 2D** in the same section for the original rig. This preference takes effect immediately and stays on this device. Custom character packs use their illustrated artwork. Salieri also falls back to 2D if WebGL 2 is unavailable.
+Salieri uses the same local model in chat, calls, postcards and character packs. If WebGL 2 is unavailable, a still of the model keeps the companion visible. Motion resumes when a lost graphics context returns.
 
 On the desktop, drag to carry the character and let go to hear the landing. Shift-click the head to pat or the hand to wave. Adjust the effects in **Settings → Desktop → Sound effects**.
 
@@ -81,7 +81,7 @@ These features run locally and need no provider key.
 Open **Settings → Character → Character studio** or press **Ctrl+K** and search for **pack**. Pick a palette in **Look**, choose an expression in the preview and adjust the sliders in **Face** and **Motion**. **Details** sets a favorite snack, a bundled voice and an optional reaction sound. **Apply & save** saves the settings form and activates the pack.
 
 - **Export** saves a `.salieri.json` file. Choose **Packs** to preview, restore or remove saved designs. New edits keep a separate local copy. Once you have five packs, filter them by name or character card. If you close the studio after editing, choose **Keep editing** to go back or **Discard edits** to leave your saved copies unchanged. Switching avatars and restoring the built-in art leave saved packs available. Export a pack before moving to another computer. When you select a custom character card, export includes its greetings, examples and notes. Use **Detach card** for an art-only export.
-- **Layers** accepts transparent PNGs up to 2048 × 2048. Start with the full character, then use the same canvas size and alignment for each overlay. Cover the original eyes with skin behind the closed lids. Try **Blink** to check the alignment. The jointed walk and fitted clothes need the built-in sprites.
+- Packs saved with older versions keep their original layer files for export. The 3D character uses the pack’s expression, motion, voice and palette.
 - Room backgrounds use PNG. Reaction sounds use WAV up to five seconds and follow the reaction audio settings. The complete file must fit in 12 MiB.
 - Scroll over the desktop character to resize. Hold Shift and click the head, cheek or hand for different reactions. Shift-drag a cheek for a gentle tug.
 
