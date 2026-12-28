@@ -93,28 +93,32 @@ export async function packPocket(files: File[]): Promise<Blob> {
 
 const SUPPORTED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
-function loadImage(blob: Blob): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(blob);
-    const image = new Image();
-    image.onload = () => {
-      URL.revokeObjectURL(url);
-      resolve(image);
-    };
-    image.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('Unable to decode image.'));
-    };
-    image.decoding = 'async';
-    image.src = url;
-  });
+async function loadImage(blob: Blob, signal?: AbortSignal): Promise<HTMLImageElement> {
+  signal?.throwIfAborted();
+  const url=URL.createObjectURL(blob);
+  const image=new Image();
+  const stop=()=>image.removeAttribute('src');
+  signal?.addEventListener('abort',stop,{once:true});
+  try {
+    image.src=url;
+    await image.decode();
+    signal?.throwIfAborted();
+    return image;
+  } catch {
+    signal?.throwIfAborted();
+    throw new Error('Unable to decode image.');
+  } finally {
+    signal?.removeEventListener('abort',stop);
+    URL.revokeObjectURL(url);
+  }
 }
 
-export async function shrinkPicture(file: File): Promise<Blob> {
+export async function shrinkPicture(file: File, signal?:AbortSignal): Promise<Blob> {
   if (!file || !SUPPORTED_IMAGE_TYPES.has(file.type)) {
     throw new Error('Only PNG, JPEG and WebP pictures can be shrunk.');
   }
-  const image = await loadImage(file);
+  const image = await loadImage(file,signal);
+  signal?.throwIfAborted();
   const width = image.naturalWidth || image.width;
   const height = image.naturalHeight || image.height;
   if (!width || !height) throw new Error('Image has no dimensions.');
@@ -138,11 +142,13 @@ export async function shrinkPicture(file: File): Promise<Blob> {
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(image, 0, 0, outW, outH);
 
-  return await new Promise<Blob>((resolve, reject) => {
+  const jpeg=await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
       (blob) => (blob ? resolve(blob) : reject(new Error('Unable to encode shrunk picture.'))),
       'image/jpeg',
       JPEG_QUALITY,
     );
   });
+  signal?.throwIfAborted();
+  return jpeg;
 }

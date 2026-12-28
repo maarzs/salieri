@@ -146,7 +146,7 @@ async function companionDesk(){
   const character=p.getByRole('button',{name:'Expand chat'});
   const orbit=async label=>{
     await character.click({button:'right'});
-    if(label==='Pocket')await snap(p,'orbit');
+    if(label==='Pocket'&&!shots.some(s=>s.name==='orbit'))await snap(p,'orbit');
     await p.getByRole('menuitem',{name:label,exact:true}).click();
     await p.setViewportSize({width:420,height:680});
   };
@@ -177,6 +177,36 @@ async function companionDesk(){
   assert.deepEqual(pieces.sort(),['Alpha','Beta']);
   await button(p,'Clear all');
   await p.locator('.pocket input').setInputFiles({name:'moss.png',mimeType:'image/png',buffer:fs.readFileSync(read('orbit'))});
+  // Delay decoding and ZIP completion so both ways of closing Pocket are covered.
+  await p.evaluate(()=>{
+    const decode=HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode=function(){
+      if(!this.src.startsWith('blob:'))return decode.call(this);
+      HTMLImageElement.prototype.decode=decode;
+      return new Promise((_,reject)=>{window.rejectPicture=()=>reject(new Error('Late decode failure'));});
+    };
+  });
+  await button(p,'Resize JPEG');
+  await p.waitForFunction(()=>!!window.rejectPicture);
+  await compact();
+  await orbit('Pocket');
+  await p.evaluate(()=>window.rejectPicture());
+  await p.getByText('moss.png').waitFor();
+  assert.equal(await p.locator('.pocket [role="alert"]').count(),0);
+  await p.evaluate(()=>{
+    const original=window.Worker;
+    window.Worker=class extends original{
+      postMessage(){window.zipStarted=true;}
+      terminate(){window.zipStopped=true; window.Worker=original;super.terminate();}
+    };
+  });
+  await button(p,'Pack ZIP');
+  await p.waitForFunction(()=>window.zipStarted);
+  await button(p,'Close pocket');
+  await p.waitForFunction(()=>window.zipStopped);
+  await p.setViewportSize({width:380,height:404});
+  await orbit('Pocket');
+  assert.equal(await p.locator('.pocket [role="alert"]').count(),0);
   await button(p,'Resize JPEG');
   const [jpg]=await Promise.all([p.waitForEvent('download'),p.getByRole('link',{name:/Save JPEG/}).click()]);
   assert.equal(fs.readFileSync(await jpg.path()).readUInt16BE(0),0xffd8);
