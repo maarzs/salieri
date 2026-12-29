@@ -110,7 +110,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           dialog.current?.close();
         }}>
           <h2 id="keep-title">Keep in memory</h2>
-          <p>Edit this note before saving. It may appear in future prompts.</p>
+          <p>Saved notes may appear in future prompts.</p>
           <textarea className="settings-field__input" aria-label="Memory" maxLength={500} rows={5}
             value={note} onChange={e=>setNote(e.target.value)} />
           <div className="settings-actions">
@@ -171,7 +171,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             {msg.alertId != null && alertById.has(msg.alertId) &&
               <AlertActions alert={alertById.get(msg.alertId)!} send={send} disabled={disabled || !connected} />}
             {msg.role !== 'system' && !isThinking && <button className="keep-action" type="button"
-              aria-label="Keep in memory" title="Keep in memory" onMouseDown={e=>e.preventDefault()}
+              aria-label="Keep in memory" onMouseDown={e=>e.preventDefault()}
               onClick={()=>{
                 const selected = window.getSelection()?.toString().trim();
                 setNote((selected && msg.content.includes(selected) ? selected : msg.content).slice(0,500));
@@ -189,7 +189,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         <div ref={messagesEndRef} />
       </div>
       {showLatest && <button className="to-latest" onClick={jumpToLatest}
-        aria-label="Jump to latest message" title="Jump to latest message"><Icon name="collapse"/></button>}
+        aria-label="Jump to latest message"><Icon name="collapse"/></button>}
     </div>
   );
 };

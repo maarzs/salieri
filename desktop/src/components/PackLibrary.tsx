@@ -35,8 +35,8 @@ export function PackLibrary({active,selected,preview}:Props){
     {error && <span role="alert">{error}</span>}
     {!list && !error && <small>Loading packs…</small>}
     {list && <small>{list.length
-      ? 'Preview a saved design, then apply it when ready. Changes save as a new copy.'
-      : 'Design a character or import a pack, then apply it to save your first copy here.'}</small>}
+      ? 'Edits save as a new copy.'
+      : 'No saved packs yet. Apply a design to save it here.'}</small>}
     {list && (list.length>=5 || filter) && <input type="search" value={filter}
       onChange={event=>{setFilter(event.target.value);confirm('');}}
       placeholder="Filter by name or card" aria-label="Filter saved packs by name or card"/>}

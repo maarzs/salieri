@@ -153,7 +153,7 @@ export function Organizer({captureRef,board,send,focus,blocks,stats,onFocus,acti
         request();
         dialog.current?.showModal();
       }}/>}
-    <button type="button" className="planner-open" title="Daily agenda, tasks, reminders and notes"
+    <button type="button" className="planner-open"
       onClick={()=>{request(); dialog.current?.showModal();}}>
       <svg width="15" height="15" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" fill="none">
         <rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M7 2v6m10-6v6M7 15h4"/>
@@ -236,7 +236,7 @@ export function Organizer({captureRef,board,send,focus,blocks,stats,onFocus,acti
                     {!t.done && t.day<today && 'Overdue '+dayDistance(t.day,today)+'d · '}{dayLabel(t.day,today)}
                   </small>}
                 </span>
-                {!t.done && !focus && <button onClick={()=>start(t.id)} title="Start 25 minutes of focus">
+                {!t.done && !focus && <button onClick={()=>start(t.id)} aria-description="Starts a 25-minute focus session">
                   {tab==='Today' && index===0?'Focus 25m':'Focus'}</button>}
                 <button onClick={()=>edit({...t,kind:'Tasks'})}>Edit</button>
               </article>)}
@@ -252,7 +252,7 @@ export function Organizer({captureRef,board,send,focus,blocks,stats,onFocus,acti
                   {new Date(r.fire_at*1000).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})}
                   {r.recurring && ' · '+r.recurring}
                 </small></span>
-                <button title="Postpone by ten minutes" onClick={()=>request('snooze',r.id)}>+10m</button>
+                <button aria-label="Postpone by ten minutes" onClick={()=>request('snooze',r.id)}>+10m</button>
                 <button onClick={()=>edit({kind:'Reminders',id:r.id,title:r.message,day:local(new Date(r.fire_at*1000))})}>Edit</button>
               </article>)}
             </>}

@@ -95,6 +95,7 @@ export function Actions({clipboard,close,localOnly,toggleLocal,focus,start,tasks
       <button onClick={close} aria-label="Close actions"><Icon name="close"/></button></header>
     {page==='list' ? <>
       <input data-first role="combobox" aria-label="Search actions and tasks" aria-expanded="true" aria-controls="actions-list"
+        aria-keyshortcuts="ArrowUp ArrowDown Enter Escape"
         aria-activedescendant={results.length?'action-'+current:undefined}
         placeholder="Search or type “3m tea”, “task call Sam”…" value={query} onChange={e=>{setQuery(e.target.value);setIndex(0);}}
         onKeyDown={e=>{
@@ -107,11 +108,10 @@ export function Actions({clipboard,close,localOnly,toggleLocal,focus,start,tasks
         }}/>
       <div role="listbox" id="actions-list" aria-label="Actions">
         {results.map((c,i)=><button key={i} id={'action-'+i} role="option" tabIndex={-1} aria-selected={current===i} onClick={c.run}>
-          <span title={c.title}>{c.title}</span><small>{c.hint}</small>
+          <span>{c.title}</span><small>{c.hint}</small>
         </button>)}
       </div>
       {!results.length && <p>No matches. Try “timer”, “task” or “local”.</p>}
-      <small>↑ ↓ Choose · Enter Open · Esc Close</small>
     </> : page==='privacy' ? <>
       <p>{localOnly?'Turning this off allows requests to your configured provider again. Later prompts may include earlier chat history and saved notes.':'Use local commands, the planner, installed voices and downloaded Whisper models. This turns off chat model requests, including Ollama, Edge speech and model downloads.'}</p>
       <p>Chat history and notes stay saved. This setting applies to all profiles.</p>

@@ -167,7 +167,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   };
   return (
     <div className="settings-panel">
-      {settings.local_only && <p className="local-banner">Local Only · model calls and downloads are off. Character speech runs on this device. Change this in Actions.</p>}
+      {settings.local_only && <p className="local-banner">Local Only · Model calls and downloads are off.</p>}
       <nav className="preferences-tabs" aria-label="Settings sections">
         {Object.entries(sectionIcons).map(([name, path]) =>
           <button key={name} type="button" aria-pressed={name === tab}
@@ -407,7 +407,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           <label className="settings-field">Speed · {ttsRate}
             <input type="range" value={parseInt(ttsRate) || 0} min="-30" max="75" step="5"
               onChange={e=>setTtsRate((Number(e.target.value)>=0?'+':'')+e.target.value+'%')}/></label>
-          <p className="connection-note">Hold Ctrl + Space in Salieri to talk. Release to transcribe locally. Chat transcripts go to your provider.</p>
+          <p className="connection-note">Speech is transcribed locally. Chat transcripts go to your provider.</p>
         </div>}
 
         {tab === 'Character' && <>
@@ -432,7 +432,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             </button>
           </div>
           <span className="settings-field__hint">
-            {library.active>=0 ? 'Choose the animated mascot and default voice for this card.'
+            {library.active>=0 ? 'The character sets this card’s default voice.'
               : character==='female' ? 'Quietly caring, curious and dry-witted.' : 'Precise, reserved and deadpan.'}
           </span>
         </div>
@@ -444,7 +444,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         </div>
         <div className="settings-section">
           <h2>Character pack</h2>
-          <span className="settings-field__hint">{packError || 'Choose Packs in Character studio to switch saved designs. Your art, colors and reactions stay on this device.'}</span>
+          <span className="settings-field__hint">{packError || 'Pack artwork and reactions stay on this device.'}</span>
           <div className="studio-launch">
             <button type="button" disabled={isSaving} className="pack-launch" onClick={()=>openStudio(true)}>Character studio</button>
             {settings.pack_id && <button type="button" disabled={isSaving} className="pack-launch" onClick={()=>onSave({...formValues(),pack_id:'',pack_voice:''})}>Restore built-in art and voice</button>}
@@ -464,7 +464,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               <option value="still">Still · expressions only</option>
             </select>
           </label>
-          {settings.pack_id && <span className="settings-field__hint">Character studio colors override these presets while the pack is active. You can reopen this design from Packs.</span>}
+          {settings.pack_id && <span className="settings-field__hint">Your active pack overrides these colors.</span>}
           <div className="swatches">{(['forest','paper','twilight','character'] as const).map(t =>
             <button key={t} type="button" data-palette={t} aria-pressed={t===extra.theme}
               onClick={()=>{setExtra({...extra,theme:t});onTheme(t);}}>{t==='character'?'Match':t[0].toUpperCase()+t.slice(1)}</button>)}</div>

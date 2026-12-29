@@ -141,8 +141,8 @@ export function ClipboardTools({initial,close,localOnly,model,ask,read,cancel,re
         </label>
         <div className="clipboard-tools__row">
           <button disabled={busy} onClick={()=>void paste()}>Paste</button>
-          <button disabled={busy||!valid} title="Trim trailing spaces and extra blank lines" onClick={()=>edit(cleanText(text),true)}>Clean up</button>
-          <button disabled={busy||!valid} title="Join lines wrapped by a PDF" onClick={()=>edit(unwrapText(text),true)}>Join lines</button>
+          <button disabled={busy||!valid} aria-description="Trims trailing spaces and extra blank lines" onClick={()=>edit(cleanText(text),true)}>Clean up</button>
+          <button disabled={busy||!valid} aria-description="Joins lines wrapped by a PDF" onClick={()=>edit(unwrapText(text),true)}>Join lines</button>
           <button disabled={busy||!valid} onClick={()=>extract('links')}>Links</button>
           <button disabled={busy||!valid} onClick={()=>extract('emails')}>Emails</button>
           {before!==undefined && <button disabled={busy} onClick={()=>edit(before)}>Undo</button>}

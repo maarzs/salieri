@@ -40,10 +40,10 @@ export function CodeBlock({ raw }: { raw: string }) {
       <div className="code-bar">
         {language && <span className="code-lang">{language}</span>}
         <button type="button" className="code-btn" onClick={() => setWrap(v => !v)}
-          aria-pressed={wrap} title="Toggle line wrapping">
+          aria-pressed={wrap}>
           {wrap ? 'No wrap' : 'Wrap lines'}
         </button>
-        <button type="button" className="code-btn" onClick={copy} title="Copy code">
+        <button type="button" className="code-btn" onClick={copy}>
           {label}
         </button>
       </div>

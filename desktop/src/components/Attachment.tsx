@@ -29,6 +29,6 @@ export function Attachment({ image, label, clear }: { image:string; label:string
   return <div className="attachment">
     {image.startsWith('data:') && <img alt="Selected attachment" src={image} />}
     <span>{image.startsWith('data:') ? <>Shared once with <strong>{label}</strong> when you press Send. Requires a vision model.</> : image}</span>
-    <button title="Remove attachment" type="button" aria-label="Remove attachment" onClick={clear}><Icon name="close"/></button>
+    <button type="button" aria-label="Remove attachment" onClick={clear}><Icon name="close"/></button>
   </div>;
 }

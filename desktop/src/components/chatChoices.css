@@ -5,14 +5,14 @@
   font-size:13px; font-weight:550; line-height:1.3; border-radius:16px;
   border:1px solid var(--line); color:var(--mint); background:var(--lift);
 }
-.chat-choices button span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.chat-choices button span { overflow-wrap:anywhere; }
 .chat-choices button:hover:not(:disabled), .chat-choices button:focus-visible { border-color:var(--mint); }
 .chat-choices button:active:not(:disabled) { background:var(--mint); color:var(--on-accent); }
 .chat-alert-inline .chat-choices { justify-content:center; }
 .chat-alert { margin:4px 16px 0; padding:10px 14px; border-radius:12px; background:var(--lift); }
 .chat-alert-heading { display:flex; align-items:center; gap:7px; color:var(--mint); font-size:12px; }
 .chat-alert-heading time { margin-left:auto; color:var(--muted); }
-.chat-alert p { margin:4px 0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.chat-alert p { margin:4px 0; overflow-wrap:anywhere; max-height:4.5em; overflow:auto; }
 .chat-alert .chat-choices { margin-top:6px; }
 .chat-alert button { background:var(--surface); }
 .welcome .welcome-day { font-size:12px; font-weight:600; letter-spacing:.05em; margin-bottom:7px; color:var(--mint); }

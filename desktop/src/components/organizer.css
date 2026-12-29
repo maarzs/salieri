@@ -59,7 +59,8 @@
 .actions[open] { display:flex; flex-direction:column; gap:12px; }
 .actions [role=listbox] { min-height:0; overflow-y:auto; }
 .actions [role=option] { width:100%; justify-content:space-between; padding:10px; gap:12px; color:var(--ink); font-size:14px; }
-.actions [role=option] span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.actions [role=option] span { text-align:left; min-width:0; overflow-wrap:anywhere; }
+.actions [role=option][aria-selected=false] span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .actions [role=option] small { flex:none; }
 .actions [role=option][aria-selected=true] { background:var(--lift); color:var(--mint); box-shadow:inset 3px 0 var(--mint); }
 .actions label { display:grid; gap:5px; color:var(--muted); font-size:13px; min-width:0; }

@@ -75,7 +75,7 @@ async function open(query='',scale=1,width=380,height=404){
     return route.abort();
   });
   await page.goto('http://localhost/?'+query);
-  await page.locator('.mascot canvas:visible').waitFor({timeout:8000}).catch(async e=>{
+  await page.locator(query.includes('first-run')?'.settings-panel .intro':'.mascot canvas:visible').waitFor({timeout:8000}).catch(async e=>{
     console.error('Renderer:',(await page.locator('body').innerText()).slice(0,500));throw e;
   });
   await page.addStyleTag({content:'*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important;scroll-behavior:auto!important}'});
@@ -994,6 +994,50 @@ async function tinyStudy(){
   console.log('PASS 3D poses, rotation, legacy settings and WebGL loss and recovery.');
 }
 // Verify the actual visible circle, not just the full backing canvas bounds.
+async function controlsAudit(){
+  const tip='Right-click me for shortcuts!';
+  const p=await open('first-run',1,420,680);
+  const character=p.getByRole('button',{name:'Expand chat'});
+  await button(p,'Close settings');
+  await p.setViewportSize({width:380,height:404});
+  await p.locator('.mascot canvas[data-style="3d"]').waitFor();
+  await p.getByText(tip,{exact:true}).waitFor();
+  await snap(p,'first-desktop');
+  await character.click({button:'right'});
+  await p.locator('.orbit-menu').waitFor();
+  assert.equal(await p.locator('.orbit-menu [title]').count(),0);
+  await p.keyboard.press('Escape');
+  await p.locator('.orbit-menu').waitFor({state:'detached'});
+  assert.equal(await p.getByText(tip).count(),0);
+  await p.reload();
+  await button(p,'Close settings');
+  await character.hover();
+  assert.equal(await p.getByText(tip).count(),0,'first-run setup must not repeat desktop tips');
+  await p.close();
+
+  const page=await open('animate');
+  const avatar=page.locator('.mascot');
+  await avatar.hover();
+  assert.equal(await page.getByText(tip).count(),0,'no unsolicited hints for existing profiles');
+  assert.equal(await avatar.locator('[title]').count(),0);
+  assert.equal(await avatar.getAttribute('title'),null);
+  await chat(page,360,600);
+  assert.equal(await page.locator('.companion-portrait [title], .message-editor [title],.chat-nav [title]').count(),0);
+  await button(page,'Settings');
+  await button(page,'Desktop');
+  const guide=page.locator('.control-guide');
+  assert.equal(await guide.evaluate(e=>e.open),false);
+  await guide.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await guide.getByText('Shift-drag a cheek').waitFor();
+  assert.equal(await guide.evaluate(e=>e.scrollWidth<=e.clientWidth+1),true);
+  await snap(page,'controls');
+  await guide.getByText('New line').scrollIntoViewIfNeeded();
+  await snap(page,'controls-keyboard');
+  await page.close();
+  console.log('PASS one-time welcome, silent desktop hover and keyboard-accessible controls.');
+}
+
 async function portraitAudit(){
   for(const kind of ['female','male']){
     for(const style of ['3d','still']){
@@ -1062,14 +1106,15 @@ async function portraitAudit(){
   console.log('Checked four portrait frames and compact layouts.');
 }
 try {
-  if(process.argv.includes('--portraits'))await portraitAudit();
+  if(process.argv.includes('--controls'))await controlsAudit();
+  else if(process.argv.includes('--portraits'))await portraitAudit();
   else if(process.argv.includes('--tiny'))await tinyStudy();
   else if(process.argv.includes('--motion'))await testPetMotion();
   else if(process.argv.includes('--writing'))await writingStudy();
   else if(process.argv.includes('--studio')) await studioAndClipboard();
   else if(process.argv.includes('--desk')) await creativeDesk();
   else if(process.argv.includes('--pocket')) await companionDesk();
-  else {await portraitAudit(); await tinyStudy(); await writingStudy(); await companionDesk(); await studioAndClipboard(); await creativeDesk(); await testHome(); await scenes();}
+  else {await controlsAudit(); await portraitAudit(); await tinyStudy(); await writingStudy(); await companionDesk(); await studioAndClipboard(); await creativeDesk(); await testHome(); await scenes();}
 } finally {await browser.close();}
 if(process.argv.includes('--tiny')||process.argv.includes('--motion')||process.argv.includes('--writing')) process.exit(failures.length ? 1 : 0);
 

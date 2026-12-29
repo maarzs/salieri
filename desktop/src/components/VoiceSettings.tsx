@@ -114,7 +114,7 @@ export function InputTools({ send, values, change }: {
       <input type="checkbox" checked={values.stt_review ?? true} onChange={e=>change({...values, stt_review:e.target.checked})}/>
       Review dictation before sending
     </label>
-    <span className="settings-field__hint">Calls send directly. Live captions show recent speech with an installed model.</span>
+    <span className="settings-field__hint">Calls send directly. Live captions need an installed model.</span>
     <label className="settings-field settings-field--row">
       <input type="checkbox" checked={values.stt_denoise ?? true} onChange={e=>change({...values, stt_denoise:e.target.checked})}/>
       Reduce noise between words
@@ -177,7 +177,7 @@ export function SpeakerPicker({engine,selected,choose,send}:{
       <input className="settings-field__input" type="number" min={0} max={2147483647}
         value={selected} onChange={e=>choose(Number(e.target.value))}/>
     </label>
-    <span className="settings-field__hint">Start {engine==='aivis'?'AivisSpeech on port 10101':'VOICEVOX on port 50021'} on this PC. Find voices reads the local speaker list. Preview sends a Japanese sample to that engine.</span>
+    <span className="settings-field__hint">Start {engine==='aivis'?'AivisSpeech on port 10101':'VOICEVOX on port 50021'} locally. Preview sends a Japanese sample to that engine.</span>
   </div>;
 }
 
@@ -213,7 +213,7 @@ export function VoicePreview({ send, values, character }: {
     {status && <span role="status">{status}</span>}
   </div>;
   return <div className="settings-field">
-    <span className="settings-field__hint">Both chibi voices work offline. Preview either voice without changing characters.</span>
+    <span className="settings-field__hint">Both voices work offline.</span>
     <div className="character-voices">
       {(['female','male'] as const).map(gender=>{
         const female = gender === 'female';

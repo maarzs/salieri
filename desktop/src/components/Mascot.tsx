@@ -340,8 +340,7 @@ export const Mascot: React.FC<MascotProps> = ({
       role="button"
       tabIndex={0}
       aria-label={size === 'small' ? 'Collapse chat' : 'Expand chat'}
-      aria-keyshortcuts="Shift+Enter Shift+F10"
-      title="Click for chat · Drag to move · Scroll to resize on desktop · Right-click for shortcuts · Shift+F10 for companion · Shift-click head, cheek or hand · Shift-drag cheek to tug"
+      aria-keyshortcuts={size==='normal' ? 'Enter Space Shift+Enter Shift+F10 Alt+M' : 'Enter Space Shift+Enter Shift+F10'}
       onWheel={e=>{
         if(onResize && e.deltaY && !e.ctrlKey && hitsRig(e.currentTarget,e.clientX,e.clientY))
           onResize(e.deltaY<0?8:-8);

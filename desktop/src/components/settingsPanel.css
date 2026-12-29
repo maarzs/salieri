@@ -98,3 +98,45 @@
 .tiny-study .tiny-fallback { display:none; grid-column:1/-1; }
 .tiny-study:has(canvas[data-style="still"]) .tiny-fallback { display:block; }
 .tiny-study:has(canvas[data-style="still"]) .tiny-picks { display:none; }
+
+/* Keep reference material available without displacing settings. */
+.control-guide, .desktop-diagnostics {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0 13px;
+  font-size: 13px;
+}
+.control-guide summary, .desktop-diagnostics summary {
+  padding: 12px 0;
+  font-weight: 600;
+  color: var(--mint);
+  cursor: pointer;
+}
+.control-guide summary:focus-visible, .desktop-diagnostics summary:focus-visible {
+  border-radius: 6px;
+  outline-offset: 1px;
+}
+.control-guide h3 {
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.control-guide dl {
+  display: grid;
+  grid-template-columns: minmax(78px, .75fr) minmax(0, 1.5fr);
+  gap: 9px 12px;
+  margin: 9px 0 15px;
+  line-height: 1.55;
+}
+.control-guide dt { color: var(--muted); }
+.control-guide dd { margin: 0; }
+.control-guide kbd {
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--lift);
+  white-space: nowrap;
+  font: inherit;
+  font-size: 12px;
+}
+.desktop-diagnostics .settings-link { margin: 6px 0 12px; }

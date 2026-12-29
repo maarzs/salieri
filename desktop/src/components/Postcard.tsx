@@ -163,6 +163,6 @@ export function Postcard({character,name,outfit,garden,back}:Props){
       <button disabled={!ready} onClick={()=>void share(true)}>Copy image</button>
       <button disabled={!ready} className="card-save" onClick={()=>void share(false)}>Save PNG</button>
     </div>
-    <small role="status">{status||'Pick a flower in the garden for a new stamp.'}</small>
+    <small role="status">{status||(!flowers.some(f=>garden.blooms[f]) && 'Garden flowers unlock stamps.')}</small>
   </section>;
 }

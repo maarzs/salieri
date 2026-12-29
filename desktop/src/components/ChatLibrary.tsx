@@ -101,11 +101,11 @@ export function ChatLibrary({onClearHistory, drafts, recovery, onActions,send, d
 
   return <>
     <nav className="chat-nav" aria-label="Chat tools">
-      <button disabled={locked} onClick={() => open()} title="Search and export conversations">
+      <button disabled={locked} onClick={() => open()}>
         <Icon name="chat" size={15}/> Chats
       </button>
       <button disabled={locked} onClick={() => open(true)}><Icon name="pen" size={15}/> New chat</button>
-      {!speaking && !isThinking && <button className="action-key" disabled={locked} onClick={onActions} title="Actions · Ctrl+K">
+      {!speaking && !isThinking && <button className="action-key" disabled={locked} onClick={onActions} aria-keyshortcuts="Control+K">
         Actions <kbd>Ctrl K</kbd>
       </button>}
       {(isThinking || speaking) && <button className="chat-stop" onClick={onStop}>
@@ -149,7 +149,7 @@ export function ChatLibrary({onClearHistory, drafts, recovery, onActions,send, d
             {pins.includes(thread.id)?'Unpin':'Pin'}
           </button>
           </div>)}
-        {hits.map(hit => <button key={hit.id} disabled={locked} title="Open this chat"
+        {hits.map(hit => <button key={hit.id} disabled={locked}
           onClick={() => request('switch',{thread:hit.thread, match:(hit.role === 'You' ? 'h-u-' : 'h-s-') + hit.id})}>
           <strong>{threads.find(t=>t.id === hit.thread)?.title}</strong>
           <span>{hit.role} · {new Date(hit.time.replace(' ', 'T')+'Z').toLocaleString()}</span>

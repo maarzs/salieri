@@ -13,6 +13,8 @@ If you have a local build, open `release/win-unpacked/Salieri AI.exe` directly. 
 
 **Right-click Salieri** or press **Alt+M** in the focused compact window. Use the arrow keys to choose a shortcut, Enter to open it and Escape to close it. **Shift+F10** still opens Care directly. Click the character for regular chat.
 
+The first time you return to the desktop after setup, Salieri briefly points out the right-click menu. Open **Settings → Desktop → Controls** for gestures and keyboard shortcuts.
+
 ### Try the 3D characters
 
 The built-in scientist and conductor use **Tiny 3D**. Open **Settings → Character → Appearance** and choose an action. Drag the preview or use the Turn slider to see it from another angle. Try Coffee with the scientist or Conduct with the maestro. The preview leaves your inventory and bond unchanged.

@@ -14,10 +14,9 @@ export function FocusControl({ value, change }: {
     tick();
     return () => clearInterval(timer);
   }, [value]);
-  if (!value && !choose) return <button className="focus-start" onClick={() => setChoose(true)}
-      title="Start a focus timer"><Icon name="timer" size={15}/> Focus</button>;
+  if (!value && !choose) return <button className="focus-start" onClick={() => setChoose(true)}><Icon name="timer" size={15}/> Focus</button>;
   if (!value) return <div className="focus-choice">
-    {[15,25,50].map(n => <button key={n} title={'Focus for ' + n + ' minutes'} onClick={() => {
+    {[15,25,50].map(n => <button key={n} aria-description={'Focus for ' + n + ' minutes'} onClick={() => {
       const time = Date.now();
       setNow(time);
       change(beginFocus(n, time));
@@ -31,7 +30,7 @@ export function FocusControl({ value, change }: {
       {value.waiting?'Ready':value.phase==='break'?'Break':'Round'} {value.round}/{value.plan.rounds}
     </small>}{value.phase==='break' && (value.plan?.rounds??1)===1?'Break ':''}{clock(left)}</time>
     <button onClick={()=>{ const time = Date.now(); setNow(time); change(toggleFocus(value,time)); }}
-      aria-label={value.waiting?'Start round '+value.round:value.paused?'Resume':'Pause'} title={value.paused?'Resume':'Pause'}>
+      aria-label={value.waiting?'Start round '+value.round:value.paused?'Resume':'Pause'} title={value.waiting?'Start round':value.paused?'Resume':'Pause'}>
       <Icon name={value.paused?'play':'pause'} size={15}/></button>
     <button onClick={()=>change(null)} aria-label="End timer" title="End timer"><Icon name="close" size={14}/></button>
     <progress value={value.duration-left} max={value.duration} />

@@ -137,7 +137,7 @@ export function PackStudio({avatar,library,close,save,activeId,saving,result}:{
     <div className="studio-header"><h2>Character studio</h2>
       <button disabled={busy} aria-pressed={tab==='Packs'} onClick={()=>select('Packs')}>Packs</button>
       <button disabled={busy} onClick={()=>choose('import')}>Import</button>
-      <button disabled={busy} onClick={()=>void run(download)} title={pack.card?'Includes the full card, notes and examples':'Export this pack'}>Export</button>
+      <button disabled={busy} onClick={()=>void run(download)} aria-description={pack.card?'Includes the full card, notes and examples':undefined}>Export</button>
       <button disabled={busy} aria-label="Close studio" onClick={requestClose}>×</button>
     </div>
     <div className="studio-preview" style={{backgroundColor:skin.panel,backgroundImage:pack.background?'url("'+pack.background+'")':undefined}}>
@@ -163,7 +163,7 @@ export function PackStudio({avatar,library,close,save,activeId,saving,result}:{
           <label key={k}>{k}<input type="color" value={skin[k]} onChange={e=>change({skin:{...skin,[k]:e.target.value}})}/></label>)}</div>
         {pack.layers.base && <small>Legacy artwork is kept for export. This pack uses the 3D character.</small>}
         {asset('background','Room background')}
-        <small>Room art uses a PNG up to 2048 × 2048. The palette also applies to chat and desktop bubbles.</small>
+        <small>PNG up to 2048 × 2048. Colors also apply to chat.</small>
       </>}
       {tab==='Face' && <>
         {(['smile','blush','mouth'] as const).map(k=><label key={k}>{k==='mouth'?'Mouth opening':k} · {pack.expression[k]}×
@@ -185,7 +185,7 @@ export function PackStudio({avatar,library,close,save,activeId,saving,result}:{
             {['tea','coffee','cake','berry'].map(k=><option key={k}>{k}</option>)}</select></label>
         </div>
         {asset('sound','Reaction sound · WAV up to 5 s')}
-        <small>{pack.card?'Includes the full character card for '+pack.card.name+'. Export shares its greetings, examples and notes.':'Uses the built-in '+pack.avatar+' personality. Select a custom card in Character to include it.'}</small>
+        <small>{pack.card?'Includes the full character card for '+pack.card.name+'. Export shares its greetings, examples and notes.':'Uses the built-in '+pack.avatar+' personality.'}</small>
         {pack.card && <button onClick={()=>change({card:undefined})}>Detach card</button>}
       </>}
     </fieldset>

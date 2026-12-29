@@ -6,7 +6,7 @@ export const phase = params.get('phase');
 const today = '2026-05-08';
 const config = {
   profiles:[{name:'Personal',model:'demo-model'}], profile_name:'Personal', model:'demo-model',
-  provider:'openai',model_defaults:{openai:'demo-model'},first_run:false,
+  provider:'openai',model_defaults:{openai:'demo-model'},first_run:params.has('first-run'),
   api_key_set:false,base_url:'',ollama_host:'',context_turns:10,monthly_budget:0,price_input:0,price_output:0,
   memory_model:'',mascot_character:character,theme:params.get('theme')||'forest',motion:params.has('animate')?'full':'still',
   mascot_size:184,personality_style:'',response_length:'normal',proactivity_level:'off',

@@ -79,7 +79,7 @@ export function InputArea({
         editor.current?.focus();
       }}>
         <textarea ref={editor} rows={1} enterKeyHint="send"
-          title="Enter to send · Shift+Enter for a new line"
+          aria-description="Enter to send. Shift+Enter for a new line."
           onKeyDown={event=>{
             if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
             event.preventDefault();
@@ -95,28 +95,28 @@ export function InputArea({
       <div className="composer-footer">
         {tools}
         <div className="composer-buttons">
-        {imageTarget && !capturing && <button type="button" aria-label="Attach image" title="Attach or paste an image"
+        {imageTarget && !capturing && <button type="button" aria-label="Attach image"
           onClick={()=>chooser.current?.click()}><Icon name="photo"/></button>}
         {(speaking || capturing) && (
-          <button type="button" title={speaking ? 'Stop playback' : 'Cancel voice input'}
+          <button type="button"
             aria-label={speaking ? 'Stop playback' : 'Cancel voice input'} onClick={onCancel}>
             <Icon name={speaking ? 'stop' : 'close'} />
           </button>
         )}
-        <button type="button" title={micLabel} aria-label={micLabel} aria-pressed={isRecording}
+        <button type="button" aria-label={micLabel} aria-pressed={isRecording}
           onClick={onVoiceRecord} disabled={disabled && !isRecording}>
           {isRecording ? <span style={{display:'flex', alignItems:'center', gap:2, color:'var(--danger, #ef785f)'}}>
             {[.5,1,.65].map(scale=><i key={scale} style={{display:'block', borderRadius:4,
               background:'currentColor', width:3, height:5+Math.round(voice.level*scale*16)}}/>)}
           </span> : <Icon name="mic" />}
         </button>
-        {onVoiceCall && !capturing && <button type="button" title="Voice call" aria-label="Voice call"
+        {onVoiceCall && !capturing && <button type="button" aria-label="Voice call"
           onClick={onVoiceCall} disabled={disabled || isRecording}><Icon name="phone" /></button>}
-        {onOpenSettings && !capturing && <button type="button" title="Settings" aria-label="Settings"
+        {onOpenSettings && !capturing && <button type="button" aria-label="Settings"
           onClick={onOpenSettings}><Icon name="settings" /></button>}
-        {onToggleChat && <button type="button" title="Open chat" aria-label="Open chat"
+        {onToggleChat && <button type="button" aria-label="Open chat"
           onClick={onToggleChat}><Icon name="chat" /></button>}
-        {!capturing && <button type="submit" form={formId} className="send" aria-label="Send message" title="Send message"
+        {!capturing && <button type="submit" form={formId} className="send" aria-label="Send message"
           disabled={!canSend}><Icon name="send" /></button>}
         </div>
       </div>

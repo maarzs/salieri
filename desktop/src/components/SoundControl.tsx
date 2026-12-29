@@ -47,6 +47,6 @@ export function SoundControl({ compact = false }: { compact?: boolean }) {
         onChange={e => update(Number(e.target.value))}
         onPointerUp={() => playCue('pat')} onKeyUp={() => playCue('pat')}/>
     </label>
-    <p className="connection-note">Applies immediately to companion actions, focus sounds, rewards and timers. Set to zero to mute effects without changing spoken replies.</p>
+    <p className="connection-note">Changes apply immediately. Voice volume stays the same.</p>
   </>;
 }

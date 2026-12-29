@@ -43,7 +43,7 @@ export const SpeechBubble: React.FC<SpeechBubbleProps> = ({
     <button className="speech-bubble speech-bubble--visible" type="button"
       onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-      title={clipped ? 'Read in chat' : 'Dismiss'} onClick={clipped ? onRead : onDismiss}>
+      aria-description={clipped ? 'Read in chat' : 'Dismiss'} onClick={clipped ? onRead : onDismiss}>
       <span className="speech-bubble__text" ref={body}>
         {isThinking ? (
           <span className="speech-bubble__thinking" aria-label="Thinking">

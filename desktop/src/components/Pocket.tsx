@@ -84,7 +84,7 @@ export function Pocket({files,change,close,character,motion,outfit,error,setErro
     onDrop={e=>{e.preventDefault();setOver(false);if(!busy)add(e.dataTransfer.files);}}>
     <header data-tauri-drag-region><strong>Pocket</strong>
       <span>{files.length} / 12 · {size(total)}</span>
-      <button onClick={()=>{abort.current?.abort();close();}} title="Close pocket" aria-label="Close pocket"><Icon name="close"/></button></header>
+      <button onClick={()=>{abort.current?.abort();close();}} aria-label="Close pocket"><Icon name="close"/></button></header>
     <section className="pocket-scene">
       <Mascot character={character} motionMode={motion} size="call" outfit={outfit}
         isSpeaking={false} emotion={result?'happy':error?'concerned':over?'surprised':'neutral'} job={job}/>
@@ -96,7 +96,7 @@ export function Pocket({files,change,close,character,motion,outfit,error,setErro
         <button type="button" onClick={()=>pick.current?.click()} disabled={!!busy}>＋ Add files</button>
         {visible && <button onClick={()=>update([],0)} disabled={!!busy}>Clear all</button>}
       </div>
-      {!visible && <p>Gather files from different folders, save them together as a ZIP or resize a picture. Up to 32 MiB total.</p>}
+      {!visible && <p>Pack a ZIP or resize a picture. Up to 32 MiB total.</p>}
       <div className="pocket-list">
         {files.map((f,i)=><div key={i} data-picked={selected===i}>
           <button disabled={!!busy} aria-pressed={selected===i} onClick={()=>{setSelected(i);setResult(undefined);setError('');}}>
@@ -116,7 +116,7 @@ export function Pocket({files,change,close,character,motion,outfit,error,setErro
         <button onClick={()=>setResult(undefined)}>Back</button>
         {link&&<a download={result.name} href={link}>Save {result.name.endsWith('.zip')?'ZIP':'JPEG'} · {size(result.blob.size)}</a>}
       </div>}
-      <small>On this device only. Originals stay in place.<br/>Pocket clears when you quit.</small>
+      <small>Local copies only. Pocket clears when you quit.</small>
     </div>
   </div>;
 }

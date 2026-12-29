@@ -26,7 +26,7 @@ export function Timers({ items, cancel, compact = false, send }: {
       <time>{clock(timer.paused != null ? timer.paused * 1000 : Math.max(0, timer.fire_at * 1000 - now))}</time>
       {send && <>
         <button type="button" onClick={()=>send({type:'organizer',action:'extend',item_id:timer.id,seconds:60})}
-          title="Add one minute" aria-label="Add one minute">+1m</button>
+          aria-label="Add one minute">+1m</button>
         <button type="button" onClick={()=>send({type:'organizer',action:timer.paused ? 'resume':'pause',item_id:timer.id})}
           aria-label={timer.paused?'Resume timer':'Pause timer'} title={timer.paused?'Resume timer':'Pause timer'}>
           <Icon name={timer.paused?'play':'pause'} size={15}/>

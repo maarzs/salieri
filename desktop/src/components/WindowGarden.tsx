@@ -16,10 +16,10 @@ export function WindowGarden({companion:c,children,back,postcard}:{
   const ready=growth===3;
   const [picked,setPicked]=useState<Flower>();
   const count=flowers.reduce((n,f)=>n+blooms[f],0);
-  const hint=ready?'It’s open! Pick the flower to keep it for postcards.':growth===0 && picked?
-    names[picked]+' saved. Choose the next seed below.':
-    today===watered?'Watered today. A focus session will help it grow.':
-    'Water once a day or finish a focus session. It never wilts.';
+  const hint=ready?'In bloom! Pick it for postcards.':growth===0 && picked?
+    names[picked]+' saved.':
+    today===watered?'Watered today. Focus helps it grow.':
+    'Grows with daily watering or focus sessions.';
   return <section className="window-garden home-room">
     <div className="garden-view">
       <div className="garden-friend">{children}</div>

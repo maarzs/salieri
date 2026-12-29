@@ -79,7 +79,9 @@ try {
   async function open() {
     await page.goto('http://localhost:5174/');
     await page.locator('.mascot canvas[data-style="3d"]:visible').first().waitFor();
-    await page.getByRole('button', { name: 'Expand chat' }).press('Enter');
+    const avatar=page.getByRole('button', { name: 'Expand chat' });
+    assert.equal(await avatar.getAttribute('title'),null,'desktop hover has no tooltip');
+    await avatar.press('Enter');
     await page.locator('.title-bar').getByText('Local Only', { exact: true }).waitFor();
   }
   async function ask(text, pattern) {
@@ -111,6 +113,7 @@ try {
   await open();
   await page.locator('.companion-portrait canvas[data-style="3d"]:visible').waitFor();
   console.log('PASS Production 3D desktop and header with a legacy appearance preference.');
+  assert.equal(await page.locator('.companion-portrait [title],.message-editor [title]').count(),0);
   await snapshot('welcome');
   // Check that desktop-only actions never reach the chat socket.
   const originalCount=chatRequests;

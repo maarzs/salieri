@@ -70,6 +70,8 @@ export const App: React.FC = () => {
   const [emotion, setEmotion] = useState<string>('neutral');
   const [jumpStudio,setJumpStudio]=useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const firstSetup=useRef(false);
+  const [showHint,setShowHint]=useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [inputs, setInputs] = useState<string[]>();
   const now = new Date(clock);
@@ -170,7 +172,7 @@ export const App: React.FC = () => {
     setBubbleVisible(true);
   }, []);
 
-  const dismissBubble = useCallback(() => setBubbleVisible(false), []);
+  const dismissBubble = useCallback(() => {setBubbleVisible(false);setShowHint(false);}, []);
   useEffect(()=>{
     const tick = setInterval(()=>setClock(Date.now()),10000);
     enableShortcuts().catch(e=>setMemoryLine(String(e)));
@@ -515,6 +517,7 @@ export const App: React.FC = () => {
             setMemoryLine(values.local_only ? 'Local Only · chat model off' : 'Settings saved');
             setTestResult({ ok: true, message: 'Settings saved' });
           } else if (values.first_run) {
+            firstSetup.current=true;
             setShowSettings(true);
           }
           break;
@@ -682,9 +685,24 @@ export const App: React.FC = () => {
   useEffect(()=>{if(expandedWindow)setOrbit(false);},[expandedWindow]);
   const receive=useCallback(()=>{setTray('pocket');companion.observe('drop');},[companion.observe]);
   const pocket=usePocket(tray==='pocket',!expandedWindow && !voiceBusy && !isSpeaking && status==='idle',receive);
+  // A real reply, quiet hours or opening the menu takes priority over setup help.
+  const idleDesktop=!expandedWindow && !orbit && !pocket.receiving && !silenceEffects &&
+    !draft && !rest && !focus && !bubbleVisible && !checks.due && status==='idle';
+  useEffect(()=>{
+    if(!idleDesktop)setShowHint(false);
+    if(expandedWindow || !firstSetup.current)return;
+    firstSetup.current=false;
+    try{
+      const key='salieri.desktopHint.v1';
+      if(localStorage.getItem(key))return;
+      localStorage.setItem(key,'seen');
+    }catch{return;}
+    if(idleDesktop && !document.hidden)setShowHint(true);
+  },[expandedWindow,idleDesktop]);
+  const hintVisible=showHint && idleDesktop;
   const canMove=!tray && !orbit && !pocket.receiving && !silenceEffects && !focus && !rest && status==='idle' && settings?.motion!=='still'
     && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const auto=companion.pet.mode!=='assistant' && !draft && !bubbleVisible && !companion.reaction;
+  const auto=companion.pet.mode!=='assistant' && !draft && !hintVisible && !bubbleVisible && !companion.reaction;
   const roaming=useRoaming(expandedWindow || !canMove,hovering || !auto,
     companion.home.wander,companion.home.perch,companion.record);
   const collapse=useCallback(()=>{setPetOpen(false);setIsExpanded(false);dismissBubble();},[setPetOpen,dismissBubble]);
@@ -1037,9 +1055,9 @@ export const App: React.FC = () => {
           if(send(packet)){dismissBubble();setAlertId(undefined);}
         }}/>
       </div> : <SpeechBubble
-        message={pocket.receiving?'Drop into Pocket':bubbleMessage}
+        message={pocket.receiving?'Drop into Pocket':hintVisible?'Right-click me for shortcuts!':bubbleMessage}
         isThinking={status === 'thinking' && !bubbleMessage}
-        isVisible={!orbit && (pocket.receiving || bubbleVisible || status === 'thinking')}
+        isVisible={!orbit && (pocket.receiving || bubbleVisible || hintVisible || status === 'thinking')}
         pending={status === 'thinking' || isSpeaking}
         onDismiss={dismissBubble}
         onRead={toggleExpand}

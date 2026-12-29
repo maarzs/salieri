@@ -64,7 +64,7 @@ export function Room({pet:c,actions,children,garden}:{garden:()=>void;pet:Pet;ac
   function toggleVisitor(){
     try{localStorage.setItem(visitorStore,visitor?'off':'on');}catch{/* Session only. */}
     setVisitor(!visitor);
-    tell(visitor?'Pip flew home.':'Pip is back! Tap the bird to say hello.');
+    tell(visitor?'Pip flew home.':'Pip is back!');
   }
   const volume=useEffectsVolume();
   const {previewRoom}=actions;
@@ -108,7 +108,7 @@ export function Room({pet:c,actions,children,garden}:{garden:()=>void;pet:Pet;ac
       <div className="home-resident">{children}</div>
       {layout.map((item,i)=><button key={i} className="home-prop" data-item={item} disabled={!editing && !item}
         aria-label={editing?spots[i]+', '+(item||'empty'):item?labels[item]:spots[i]}
-        title={editing?spots[i]:item?labels[item]:undefined} onClick={()=>touch(item,i)}>
+        onClick={()=>touch(item,i)}>
         {item==='plant'?<GardenFlower seed={c.garden.seed} growth={c.garden.growth}/>:item?<RoomObject item={item}/>:editing?'＋':null}
       </button>)}
       {!editing && visitor && <RoomVisitor tell={tell} quiet={actions.quiet} still={actions.still}/>}
@@ -119,9 +119,9 @@ export function Room({pet:c,actions,children,garden}:{garden:()=>void;pet:Pet;ac
       <button aria-pressed={editing} onClick={()=>{edit(!editing);tell('');}}>{editing?'Done':'Decorate'}</button>
     </div>
     <div role="status" className="home-hint">{c.unsaved?'Changes will last until you quit.':editing?
-      'Pick a piece, then a spot to place or swap it.':rare?stickers[rare]?.name+'! See Diary for the story.':note||'Tap the furniture to spend time together.'}</div>
+      'Choose a piece, then a spot.':rare?stickers[rare]?.name+'! Saved in Diary.':note}</div>
     {editing?<div className="home-tray">{[...furniture,null].map(item=>
-      <button key={item||'remove'} aria-pressed={choice===item} aria-label={item?'Place '+item:'Remove furniture'} title={item||'Remove'} onClick={()=>choose(item)}>
+      <button key={item||'remove'} aria-pressed={choice===item} aria-label={item?'Place '+item:'Remove furniture'} onClick={()=>choose(item)}>
         {item?<RoomObject item={item}/>:'−'}
       </button>)}</div>:<div className="home-keys">
       {layout.map((item,i)=>item && <button key={item} onClick={()=>touch(item,i)}>{item==='desk' && actions.focusBusy?'Session open':labels[item]}</button>)}
@@ -178,14 +178,13 @@ export function Life({pet:c,actions,children}:{pet:Pet;actions:HomeActions;child
     <label>{name}<input type="checkbox" checked={c.home[id]} onChange={e=>c.configure({[id]:e.target.checked})}/></label>);
   return <section className="home-page home-life">
     <h2>Life on your desktop</h2>
-    <div className="home-hint">Stroke my hair back and forth. Drag to carry me, or hold Shift and click to poke.</div>
     {option('voices','Little voice reactions')}
     {option('work','Work beside me during focus')}
     <div className="home-mode">{children}</div>
     <h3>Movement</h3>
     {option('wander','Take occasional walks')}
     {option('perch','Sit on window edges')}
-    <div className="home-hint">Sitting uses the front window’s position only. If the edge is out of reach, I’ll bring a shelf. Automatic trips pause in Assistant mode.</div>
+    <div className="home-hint">Sitting uses only the front window’s position. Assistant mode pauses automatic trips.</div>
     <div className="home-trips">
       <button disabled={!actions.canMove} onClick={()=>actions.travel('walk')}>Walk now</button>
       <button disabled={!actions.canMove} onClick={()=>actions.travel('perch')}>Sit in 3 seconds</button>

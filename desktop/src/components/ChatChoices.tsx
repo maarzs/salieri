@@ -17,7 +17,7 @@ export function ChatChoices({offer, onChoice, disabled}: {
   if (hidden || Date.now() >= offer.expires) return null;
   return <div className="chat-choices" role="group" aria-label="Suggested replies">
     {offer.items.map(item => <button type="button" key={item.reply} disabled={disabled}
-      title={item.label} onClick={() => {
+      onClick={() => {
         setHidden(true);
         if (Date.now() < offer.expires) onChoice(item.reply, offer.token);
       }}>
@@ -45,7 +45,7 @@ export function AlertActions({alert, missed, disabled, send}: {
       <strong>Recent reminder</strong>
       <time>{new Date(alert.fired_at * 1000).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</time>
     </div>}
-    {missed && <p title={alert.message}>{alert.message}</p>}
+    {missed && <p>{alert.message}</p>}
     <div className="chat-choices" role="group" aria-label="Reminder actions">
       <button type="button" disabled={disabled || sent} onClick={() => act('snooze_alert')}>Snooze 10 min</button>
       <button type="button" disabled={disabled || sent} onClick={() => act('dismiss')}>Dismiss</button>

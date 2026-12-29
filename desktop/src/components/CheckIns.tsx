@@ -75,7 +75,7 @@ export function CheckIns({checks,close}:{checks:Checks;close:()=>void}){
     <header data-tauri-drag-region><strong>Check-ins</strong>
       <button onClick={close} aria-label="Close check-ins"><Icon name="close"/></button>
     </header>
-    <p>Choose something you’d like me to ask about when I’m on your desktop. I’ll wait until you’re free.</p>
+    <p>I’ll check in when you’re free.</p>
     <form onSubmit={e=>{
       e.preventDefault();
       const result=checks.schedule('ask me '+when+' about '+topic.trim());
@@ -99,7 +99,7 @@ export function CheckIns({checks,close}:{checks:Checks;close:()=>void}){
     </article>)}</section>
     <label className="checks-auto"><input type="checkbox" checked={checks.automatic}
       onChange={e=>checks.toggle(e.target.checked)}/>Notice plans for tomorrow</label>
-    <small>Turn “I have a job interview tomorrow” and similar typed plans into a 5 pm check-in here. This keeps matching messages out of chat.</small>
-    <p>Or type “ask me tomorrow at 6 pm about my exam”. Topics stay in plain text on this device until answered, dismissed or a week overdue.</p>
+    <small>Plans like “I have an interview tomorrow” become a 5 pm check-in and stay out of chat.</small>
+    <p>Topics stay on this device in plain text until answered, dismissed or a week overdue.</p>
   </div>;
 }

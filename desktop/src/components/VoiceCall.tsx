@@ -52,7 +52,7 @@ export function VoiceCall({ name='Salieri', outfit, character, emotion, voice, s
     else onPause();
   };
   const hint = notice || (voice.monitoring ? 'Listening for interruption · Say “Hey”, then wait for Listening' : listening
-    ? automatic ? 'Pause briefly to send' : 'Press Send now when finished'
+    ? automatic ? 'Pause briefly to send' : 'Mic on'
     : phase === 'transcribing' ? 'The first transcription may download Whisper.'
     : automatic ? 'Your mic restarts after each reply.' : 'Your mic stays off between turns.');
 
@@ -94,7 +94,7 @@ export function VoiceCall({ name='Salieri', outfit, character, emotion, voice, s
         <button className="call-talk" onClick={toggle}>
           <Icon name={listening ? 'send' : idle || speaking ? 'mic' : 'stop'} /> {action}
         </button>
-        <button className="call-hangup" onClick={onEnd} aria-label="End call" title="End call (Esc)">
+        <button className="call-hangup" onClick={onEnd} aria-label="End call" aria-keyshortcuts="Escape">
           <Icon name="phone" size={20} />
         </button>
       </footer>

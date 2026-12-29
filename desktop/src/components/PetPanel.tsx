@@ -15,11 +15,11 @@ import './pet.css';
 const tabs = ['Feed','Play','Wardrobe','Shop'] as const;
 const games = {pat:'Headpat',poke:'Poke',ball:'Ball',read:'Read',nap:'Nap',music:'Music',wave:'Wave'};
 const modes = {assistant:'Manual play only', companion:'Occasional idle activities', pet:'Frequent idle activities'};
-const hints = {
-  Feed:'Pick a treat or drag one to Salieri.',
-  Play:'Pick an activity. Play earns 1 star every 30 seconds.',
-  Wardrobe:'Choose a piece to wear or take it off.',
-  Shop:'Earn 5 stars per task, 10 per routine and 20 per 25-minute focus block.',
+const rewards = {
+  Feed:'',
+  Play:'Earn 1 star every 30 seconds of play.',
+  Wardrobe:'',
+  Shop:'5 stars per task · 10 per routine · 20 per 25 min of focus',
 };
 
 // Keep the moving highlights independent of the painted lake.
@@ -69,7 +69,7 @@ export function PetPanel({name,companion,character,motionMode,actions,initialPag
   }, [gain]);
   const favorite = companion.favorite;
   const wearing = Object.values(pet.outfit);
-  const message = unsaved ? 'Storage unavailable. Changes will last until you quit.' : line || hints[tab].replace('Salieri',()=>name);
+  const message = unsaved ? 'Storage unavailable. Changes will last until you quit.' : line || rewards[tab];
   const resident = <button aria-label={'Pat '+name} onPointerMove={e=>{
           const box=e.currentTarget.getBoundingClientRect();
           if (!e.buttons && stroke.current.sample(((e.clientX-box.left)/box.width-.30)/.4,
@@ -114,7 +114,7 @@ export function PetPanel({name,companion,character,motionMode,actions,initialPag
       <button key={t} aria-pressed={t===tab} onClick={()=>{setTab(t);setGain(undefined);}}>{t}</button>)}</nav>
     <section className="pet-grid" key={tab} aria-label={tab}>
       {tab==='Feed' && foods.map(f=><button key={f} className="pet-treat" disabled={!pet.stock[f]}
-        aria-label={'Feed '+items[f].name+', '+pet.stock[f]+' left'} title={items[f].hint}
+        aria-label={'Feed '+items[f].name+', '+pet.stock[f]+' left'}
         onPointerDown={e=>{
           if(e.button!==0)return;
           start.current={x:e.clientX,y:e.clientY};
@@ -147,7 +147,7 @@ export function PetPanel({name,companion,character,motionMode,actions,initialPag
         <button key={activity} onClick={()=>dispatch({type:'play',activity})}>
           <PetIcon name={activity} size={40}/>{games[activity]}</button>)}
       {tab==='Wardrobe' && <>
-        {pet.owned.map(w=><button key={w} title={items[w].hint} aria-pressed={wearing.includes(w)}
+        {pet.owned.map(w=><button key={w} aria-pressed={wearing.includes(w)}
           onClick={()=>dispatch({type:wearing.includes(w)?'remove':'wear',item:w})}>
           <PetIcon name={w} size={42}/>{items[w].name}<small>{wearing.includes(w)?'On':'Wear'}</small>
         </button>)}
@@ -157,7 +157,7 @@ export function PetPanel({name,companion,character,motionMode,actions,initialPag
       {tab==='Shop' && [...foods,...wearables].map(id=>{
         const owned=pet.owned.some(w=>w===id);
         const item=items[id];
-        return <button key={id} title={item.hint} disabled={owned || pet.stars<item.price}
+        return <button key={id} disabled={owned || pet.stars<item.price}
           aria-label={owned?item.name+' owned':'Buy '+item.name+' for '+item.price+' stars'}
           onClick={()=>dispatch({type:'buy',item:id})}>
           <PetIcon name={id} size={38}/><b>{item.name}</b><small>{owned?'Owned':<><PetIcon name="star" size={15}/>{item.price}</>}</small>

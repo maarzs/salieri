@@ -105,7 +105,6 @@ export function OrbitMenu({
           className={`orbit-menu__item orbit-menu__item--${item.id}`}
           role="menuitem"
           aria-label={item.label}
-          title={item.label}
           tabIndex={index === activeIndex ? 0 : -1}
           disabled={working}
           onFocus={() => {
