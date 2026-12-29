@@ -7,8 +7,8 @@
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: 0 2px 6px var(--lift);
+  border-radius: 4px 10px 10px 4px;
+  box-shadow: inset 3px 0 var(--binding), 0 2px 6px var(--lift);
   font-size: 13px;
   line-height: 1.35;
 }

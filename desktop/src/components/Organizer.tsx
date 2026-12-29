@@ -163,8 +163,10 @@ export function Organizer({captureRef,board,send,focus,blocks,stats,onFocus,acti
     <dialog className="planner agenda" ref={dialog} aria-label="Planner"
       onClose={()=>{setDraft(undefined); resetSearch(); setSaving(false);}}>
       <header>
-        <strong>Planner</strong>
-        <span>{new Date(today+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span>
+        <div className="agenda-heading">
+          <strong>Planner</strong>
+          <time className="agenda-date" dateTime={today}>{new Date(today+'T12:00:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'})}</time>
+        </div>
         {!draft && board && addKind!=='Week' &&
           <button className="agenda-add" onClick={()=>edit({kind:addKind,title:'',day:addKind==='Tasks'?today:local(new Date(Date.now()+900000))})}>
             + {addKind.slice(0,-1)}</button>}

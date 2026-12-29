@@ -331,7 +331,7 @@ try {
   // Validate decoding against Vite's production URLs, including transparent
   // padding between props, instead of relying on the inline visual fixture.
   const artFiles=fs.readdirSync(path.join(root,'dist/assets')).filter(name=>name.endsWith('.webp'));
-  const grids={care:[4,4],keepsakes:[4,4],furniture:[3,2],desk:[1,1],study:[1,1],lake:[1,1],morning:[1,1]};
+  const grids={care:[4,4],keepsakes:[4,4],furniture:[3,2],desk:[1,1],study:[1,1],lake:[1,1],morning:[1,1],lamplight:[1,1],daylight:[1,1]};
   for (const [sheet,grid] of Object.entries(grids)) {
     const asset=artFiles.find(file=>file.startsWith(sheet+'-'));
     assert(asset,'Missing artwork '+sheet);
@@ -359,7 +359,7 @@ try {
       if (cells.length>1 || sheet==='desk') assert(cell.clear>200,sheet+' cell '+i+' lost transparency');
     }
   }
-  console.log('PASS All seven local WebP sheets decoded, with visible art and expected transparency.');
+  console.log('PASS All nine local WebP images decoded, with visible art and expected transparency.');
   const priorRequests=chatRequests;
   await button('Chats').click();
   await page.locator('.chat-thread').first().getByRole('button',{name:/^Unpin /}).waitFor();

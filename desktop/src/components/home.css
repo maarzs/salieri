@@ -61,3 +61,23 @@
 .mascot[data-shelf=true] canvas {position:relative}
 @media (prefers-reduced-motion:reduce){.home-scene::after{transition:none}}
 .pet-panel[data-motion=still] .home-scene::after {transition:none}
+
+.home-page h2,.home-room h2 {font:23px/1.15 var(--display)}
+.home-page h3 {font:italic 17px/1.35 var(--display);color:var(--brass)}
+.home-heading button,.home-trips button {border-radius:6px;padding:7px 9px}
+.home-room .home-heading {gap:6px;flex-wrap:wrap}
+.home-keys button {border-radius:5px;box-shadow:inset 0 -2px #17120729}
+.pet-panel[data-page=Diary] .home-page {
+  padding-left:16px; margin-left:-9px;
+  background:linear-gradient(90deg,var(--binding) 6px,transparent 6px 8px,var(--line) 8px 9px,transparent 9px);
+}
+.home-page .memory {
+  margin:12px 4px 0 0;padding:11px;position:relative;background:var(--lift);
+  box-shadow:0 2px 4px #0002;font:16px/1.45 var(--display);
+  border-left:3px solid var(--brass);border-radius:2px;overflow-wrap:anywhere;
+}
+.home-page .memory::before {
+  content:"";position:absolute;width:32px;height:9px;right:12px;top:-5px;
+  background:color-mix(in srgb,var(--brass) 45%,var(--surface));transform:rotate(6deg)
+}
+.home-page .sticker-grid button {border-radius:4px;border:1px dashed var(--line)}

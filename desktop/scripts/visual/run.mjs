@@ -677,12 +677,48 @@ async function studioAndClipboard(){
   await page.close();
 }
 
+async function studyAudit(){
+  const p=await open('',1,360,600);
+  await chat(p,360,600);
+  await p.locator('.study-view[data-night=false]').waitFor();
+  const canvas=await p.locator('.companion-portrait canvas').elementHandle();
+  await p.evaluate(()=>window.visual.emit({type:'history',history:Array.from({length:14},(_,n)=>({
+    id:n+1,source:'ai',timestamp:Date.now(),user_message:'Garden plan '+(n+1),
+    response:'Leave space for the path and a bench under the trees.'
+  }))}));
+  const list=p.locator('.messages-container');
+  await p.waitForFunction(()=>document.querySelector('.messages-container').scrollTop>250);
+  await list.evaluate(el=>el.scrollTop=20);
+  await p.locator('.study[data-folded=true]').waitFor();
+  const portrait=p.locator('.companion-portrait');
+  assert.ok(await portrait.evaluate(box=>{
+    const b=box.getBoundingClientRect(), c=box.querySelector('canvas').getBoundingClientRect();
+    const eye=(c.top-b.top+.44*c.height)/b.height;
+    return b.width>=48 && c.width/b.width>=1.45 && eye>.38 && eye<.67 &&
+      (c.top-b.top+.61*c.height)/b.height<.96;
+  }),'reading mode shows the complete face');
+  await snap(p,'reading-portrait');
+  await button(p,'Jump to latest message');
+  await p.locator('.study[data-folded=false]').waitFor();
+  await p.waitForFunction(()=>{ const el=document.querySelector('.messages-container');
+    return el.scrollHeight-el.scrollTop-el.clientHeight<2; });
+  assert.ok(await canvas.evaluate(el=>el.isConnected),'folding preserves the live 3D renderer');
+  await button(p,'Focus');
+  await snap(p,'radio-chooser');
+  await button(p,'25m');
+  await button(p,'Pause');
+  await snap(p,'radio-paused');
+  await button(p,'Resume');
+  await button(p,'End timer');
+  await p.locator('.study[data-folded=false]').waitFor();
+  await p.close();
+}
 async function scenes(){
   await testPetMotion();
   const night=await open('empty');
   await night.clock.setFixedTime(new Date('2026-05-08T22:00:00+07:00'));
   await chat(night);
-  await night.locator('.welcome-landscape[data-night=true]').waitFor();
+  await night.locator('.study-view[data-night=true]').waitFor();
   await snap(night,'welcome-night');
   await night.close();
   const cards=await open('empty');
@@ -759,6 +795,9 @@ async function scenes(){
   await page.locator('.planner-open').click();
   await page.locator('.day-card').waitFor();
   await snap(page,'planner');
+  await page.evaluate(()=>window.visual.theme('paper'));
+  await snap(page,'planner-paper');
+  await page.evaluate(()=>window.visual.theme('forest'));
   await page.locator('.routines').scrollIntoViewIfNeeded();
   await snap(page,'routines');
   await button(page,'+ Routine');
@@ -1054,7 +1093,8 @@ async function portraitAudit(){
       const [eye,lip,chin]=[.44,.52,.61];
       const y=v=>target.y+target.scale*v;
       const label=kind+' '+style;
-      assert.ok(target.width>=48 && target.scale>=1.45,label+' readable size');
+      assert.ok(target.width>=100 && Math.abs(target.scale-1)<.02,label+' full body');
+      assert.ok(y(.08)>=0 && y(.95)<=1,label+' head and feet fit');
       assert.ok(Math.abs(target.x+target.scale/2-.5)<.02,label+' centered');
       assert.ok(y(eye)>.38 && y(eye)<.67 && y(lip)<.8 && y(chin)<.96,label+' visible eyes, mouth and chin');
       await snap(page,'portrait-'+kind+'-'+style);
@@ -1106,7 +1146,9 @@ async function portraitAudit(){
   console.log('Checked four portrait frames and compact layouts.');
 }
 try {
-  if(process.argv.includes('--controls'))await controlsAudit();
+  if(process.argv.includes('--study'))await studyAudit();
+  else if(process.argv.includes('--scenes'))await scenes();
+  else if(process.argv.includes('--controls'))await controlsAudit();
   else if(process.argv.includes('--portraits'))await portraitAudit();
   else if(process.argv.includes('--tiny'))await tinyStudy();
   else if(process.argv.includes('--motion'))await testPetMotion();
@@ -1114,7 +1156,7 @@ try {
   else if(process.argv.includes('--studio')) await studioAndClipboard();
   else if(process.argv.includes('--desk')) await creativeDesk();
   else if(process.argv.includes('--pocket')) await companionDesk();
-  else {await controlsAudit(); await portraitAudit(); await tinyStudy(); await writingStudy(); await companionDesk(); await studioAndClipboard(); await creativeDesk(); await testHome(); await scenes();}
+  else {await studyAudit(); await controlsAudit(); await portraitAudit(); await tinyStudy(); await writingStudy(); await companionDesk(); await studioAndClipboard(); await creativeDesk(); await testHome(); await scenes();}
 } finally {await browser.close();}
 if(process.argv.includes('--tiny')||process.argv.includes('--motion')||process.argv.includes('--writing')) process.exit(failures.length ? 1 : 0);
 

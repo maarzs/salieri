@@ -71,9 +71,11 @@ export const App: React.FC = () => {
   const [jumpStudio,setJumpStudio]=useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const firstSetup=useRef(false);
+  const [readingHistory,setReadingHistory]=useState(false);
   const [showHint,setShowHint]=useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [inputs, setInputs] = useState<string[]>();
+  const hour = new Date().getHours();
   const now = new Date(clock);
   const hm = now.toTimeString().slice(0,5);
   const start = settings?.quiet_start, end = settings?.quiet_end;
@@ -974,7 +976,12 @@ export const App: React.FC = () => {
     return withPack(
       <div className="app-container app-container--expanded">
         {petPanel}
-        <TitleBar portrait={
+        <TitleBar
+          scene={companion.home.scene}
+          still={settings?.motion==='still' || silenceEffects}
+          night={hour<6 || hour>=18}
+          folded={readingHistory || !!focus || timers.length>0 || clip!==null}
+          portrait={
         <Mascot
           character={selectedCharacter}
           emotion={faceEmotion}
@@ -984,10 +991,11 @@ export const App: React.FC = () => {
           onClick={toggleExpand}
           size="small"
         />
-        } onCompanion={openCompanion} status={companionLabel} characterName={displayName} onSuspend={suspendVoice} model={isConnected ? settings?.local_only ? 'Local Only' : settings?.model : 'Reconnecting...'} onBack={toggleExpand}
+        } onCompanion={openCompanion} status={companionLabel} characterName={displayName} onSuspend={suspendVoice} localOnly={settings?.local_only} onBack={toggleExpand}
           onOpenSettings={handleOpenSettings}
           profiles={settings?.local_only ? undefined : settings?.profiles} onSwitch={name=>handleSaveSettings({switch_profile:name})}
           disabled={inputDisabled || isSaving} />
+        {focus && <FocusControl value={focus} change={setFocus} />}
         <Timers items={timers} cancel={cancelTimer} send={send} />
         {focus?.phase==='break' && linkedTask && !linkedTask.done &&
           <div className="finish-task"><span>Finished {linkedTask.title}?</span>
@@ -1004,7 +1012,7 @@ export const App: React.FC = () => {
             toolRequest.current={id,resolve,reject,timer:window.setTimeout(()=>cancelClipboard('Request timed out.'),50000)};
             if(!send({type:'clipboard_tool',id,action,content,language})) endTool('Reconnect to the local service.');
           })}/>}
-        <ChatArea onPlan={(kind,title)=>planMessage.current?.(kind,title)} onClearHistory={handleClearHistory} drafts={drafts} recovery={recovery} card={card} board={board} onChoice={(text,token)=>handleSendMessage(text,undefined,token)}
+        <ChatArea readingHistory={readingHistory} onReading={setReadingHistory} onPlan={(kind,title)=>planMessage.current?.(kind,title)} onClearHistory={handleClearHistory} drafts={drafts} recovery={recovery} card={card} board={board} onChoice={(text,token)=>handleSendMessage(text,undefined,token)}
           localOnly={!!settings?.local_only} onActions={()=>setActions(true)} send={chatSend} onSend={handleSendMessage} onStop={stopReply} disabled={inputDisabled} speaking={isSpeaking}
           character={selectedCharacter} onStart={text=>setDraft(prev=>prev ? prev+'\n'+text : text)}
           onKeep={text=>{pendingNote.current=true;sendMemory('save_memory',undefined,text);}}
@@ -1023,7 +1031,7 @@ export const App: React.FC = () => {
           actions={actions} clipboard={()=>void openClipboard()} closeActions={()=>setActions(false)}
           localOnly={!!settings?.local_only} toggleLocal={()=>handleSaveSettings({local_only:!settings?.local_only})}
           onFocus={(taskId,minutes=25,plan)=>setFocus(plan?startPlan(plan,Date.now(),taskId):{...beginFocus(minutes,Date.now()),taskId})}/>
-        <FocusControl value={focus} change={setFocus} />
+        {!focus && <FocusControl value={focus} change={setFocus} />}
         </>}
           imageTarget={settings && !settings.local_only ? settings.profile_name + ' · ' + settings.model : undefined}
           draft={draft} onDraft={setDraft}
@@ -1041,7 +1049,7 @@ export const App: React.FC = () => {
     <div className="app-container app-container--compact" style={{'--mascot-size':scale+'px'} as React.CSSProperties}>
       {petPanel}
       {!focus && timers.length > 0 && <div className="floating-timer"><Timers items={timers} cancel={cancelTimer} compact/></div>}
-      {focus && <div className="floating-timer"><FocusControl value={focus} change={setFocus}/></div>}
+      {focus && <div className="floating-timer"><FocusControl compact value={focus} change={setFocus}/></div>}
       {desktop.playing && !concentrating && !rest && !desktop.quiet && !isSpeaking && !isRecording && <span className="music-note" aria-hidden="true">♫</span>}
       {(status==='thinking'||isSpeaking||reading) && <button className="compact-stop" onClick={stopReply}>Stop</button>}
       {orbit && <OrbitMenu choose={selectOrbit} working={false} dismiss={()=>setOrbit(false)}/>}

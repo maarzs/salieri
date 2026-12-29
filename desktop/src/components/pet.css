@@ -124,3 +124,27 @@
   .pet-grid > button { min-height:72px; }
   .pet-grid .pet-treat { min-height:93px; }
 }
+
+/* A set of shallow inventory wells, with the current page held by a cloth tab. */
+.pet-panel header strong,.pet-panel .pet-caption b { font:italic 21px/1.2 var(--display) }
+.pet-panel nav {border-color:color-mix(in srgb,var(--brass) 52%,var(--line))}
+.pet-panel nav button[aria-pressed=true] {
+  color:var(--ink);background:var(--lift);border-color:var(--brass);border-radius:5px 5px 0 0;
+}
+.pet-panel .pet-grid button {
+  border-radius:5px 5px 9px 9px;
+  border:1px solid color-mix(in srgb,var(--brass) 20%,var(--line));
+  box-shadow:inset 0 2px 5px #17120720, inset 0 -3px #17120714;
+}
+.pet-panel .pet-grid button:is(:hover:enabled,[aria-pressed=true]) {
+  border-color:var(--brass);box-shadow:inset 0 -3px var(--brass);
+}
+.pet-panel footer {
+  flex-shrink:0; margin:0 -15px; padding:5px 9px 0; border-top:1px solid var(--brass);
+  background:repeating-linear-gradient(45deg,#fff1 0 1px,transparent 1px 4px),var(--binding);
+}
+.pet-panel footer button {border-radius:7px 7px 0 0;color:#fff4dd;font:16px var(--display)}
+.pet-panel footer button[aria-pressed=true] {
+  background:var(--surface);color:var(--ink);box-shadow:inset 0 3px var(--brass);
+}
+.pet-panel footer button:hover:not(:disabled) {background:var(--lift);color:var(--ink)}

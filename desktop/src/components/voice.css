@@ -1,3 +1,43 @@
+/* Night Radio. Keep the small desktop transport clear of the character. */
+.focus-choice.focus-radio:not(.focus-radio--compact), .home-room .home-mix {
+  background: linear-gradient(155deg,#534852,#38313e 63%);
+  color: #ffebd2; border: 1px solid #756672; border-radius: 12px;
+  box-shadow: inset 0 1px #fff3, inset 0 -3px #231b2a,0 2px 5px #160e182b;
+  padding: 8px 11px 11px; gap: 7px;
+}
+.composer-box .focus-radio {order:-1;flex-basis:100%;margin-bottom:5px}
+.app-container--expanded > .active-timer.focus-radio {
+  margin:6px 12px 2px; padding-bottom:14px;
+}
+.focus-radio:not(.focus-radio--compact) button, .home-room .home-mix button {
+  color:#382939;background:linear-gradient(#fef6ea,#ddcdbb);
+  box-shadow:0 3px #aa968b,0 4px 3px #10091880;
+  min-width:34px; min-height:30px; padding:4px 8px; border-radius:6px; font-weight:600;
+}
+.focus-radio:not(.focus-radio--compact) button:hover:enabled, .home-room .home-mix button:hover:enabled,
+.active-timer.focus-radio:not(.focus-radio--compact) button:first-of-type, .home-room .home-mix button[aria-pressed=true] {
+  color:#321e22; background:#ffad7e; box-shadow:0 3px #b76a4d;
+}
+.focus-radio:not(.focus-radio--compact) button:active, .home-room .home-mix button:active { transform:translateY(2px) }
+.tuning, .home-room .home-mix strong {
+  flex:1; min-width:0; color:#ffe5c0; font:italic 17px/1.1 var(--display);
+}
+.tuning::after,.home-room .home-mix strong::after {
+  content:"";display:block;margin-top:5px;height:6px;
+  background:repeating-linear-gradient(90deg,#dfc7ae99 0 1px,transparent 1px 5px);
+}
+.focus-radio:not(.focus-radio--compact) time {
+  min-width:38%; padding:5px 8px; border:1px solid #ffffff24; border-radius:6px;
+  color:#ffb184; background:repeating-linear-gradient(#150d2029 0 1px,transparent 1px 3px), #221d32;
+  box-shadow:inset 0 2px 7px #0008; text-shadow:0 0 8px #ff865066;
+  font:600 25px/1.05 Consolas,monospace; letter-spacing:.03em; text-align:center;
+}
+.focus-radio .focus-round {display:block; margin-bottom:2px; color:#e9bda0; font:12px/1.2 "Segoe UI",sans-serif}
+.active-timer.focus-radio:not(.focus-radio--compact) progress {accent-color:#ffae7a; bottom:6px}
+@media(max-width:375px){
+  .home-room .home-mix strong,.tuning {font-size:14px}
+  .home-room .home-mix button,.focus-radio:not(.focus-radio--compact) button {padding-inline:6px}
+}
 /* The caption area can scroll without displacing the call controls. */
 .call {
   display: flex;
@@ -9,16 +49,36 @@
   position:relative;
   isolation:isolate;
 }
+/* The window doubles as an intercom with a recessed glass display. */
+.call {
+  color:#fcf0db;
+  background:linear-gradient(150deg,#504657,#322b3a 60%,#443644);
+  --lift:#211c2e; --muted:#ddd1cf; --mint:#ffb888; --on-accent:#372123;
+  box-shadow:inset 0 2px #fff3,inset 0 -5px #201b25;
+}
 .call::before {
-  content:""; position:absolute; inset:0 0 auto; z-index:-1; pointer-events:none;
-  height:clamp(164px,43vh,293px);
-  background:linear-gradient(to bottom,#131a3499,transparent 28%),url('../assets/illustrations/lake.webp') center / cover;
-  mask-image:linear-gradient(#000 66%,transparent);
+  content:""; position:absolute; inset:44px 16px auto; z-index:-1; pointer-events:none;
+  height:clamp(150px,33vh,225px); border-radius:16px;
+  background:repeating-linear-gradient(#130e2326 0 1px,transparent 1px 4px),
+    radial-gradient(ellipse at center,#695567,#211e34 79%);
+  border:4px solid #211b2b;box-shadow:inset 0 3px 10px #0c0717,0 1px 2px #fff4;
 }
-.call header, .call header time {
-  color:#fffaf1;
-  text-shadow:0 1px 3px #142343;
+.call header::after {
+  content:"";order:1;flex:1;height:12px;margin:0 8%;
+  background:repeating-linear-gradient(100deg,#191423 0 3px,transparent 3px 7px);
 }
+.call header time {order:2;color:#ffcea9;font:16px Consolas,monospace}
+.call header span {font:italic 20px/1.1 var(--display)}
+.call header span::before {content:"✦";color:#ffb580;margin-right:7px}
+.call .call-meter {color:#ffaf80}
+.call .call-status {font:19px/1.25 var(--display);margin-top:9px}
+.call .call-text {box-shadow:inset 0 2px 7px #15101c;border:1px solid #63596c;border-radius:9px}
+.call footer .call-talk,.call footer .call-pause {
+  border-radius:9px;box-shadow:inset 0 1px #fff6,0 3px #211825;
+}
+.call footer .call-talk:active {transform:translateY(2px)}
+.call footer .call-pause {background:#544860}
+@media(max-height:540px){.call::before {height:104px;top:39px}}
 .call header, .call-options, .call footer {
   display: flex;
   align-items: center;
@@ -71,5 +131,5 @@
   .call-hint { margin:5px 0; max-height:34px; }
   .call-options, .call .interruption { margin-bottom:6px; }
   .call-text { padding:8px 12px; min-height:50px; }
-  .call::before { height:calc(100vh - 248px); }
+  .call::before { top:29px; height:clamp(60px,calc(100vh - 322px),100px); }
 }

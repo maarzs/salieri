@@ -1,11 +1,14 @@
 :root {
   font: 14px/1.52 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --surface: #111c1b;
-  --lift: #1e2c2b;
-  --ink: #ecf3ed;
+  --display: Georgia, "Times New Roman", serif;
+  --brass: #ebc58c;
+  --binding: #356052;
+  --surface: #172421;
+  --lift: #253832;
+  --ink: #faf2e1;
   --line: #344441;
   --muted: #a3bab3;
-  --mint: #a2eac3;
+  --mint: #b2debc;
   --on-accent: #103023;
   --user: #285b48;
   --danger: #ffa9a6;
@@ -15,16 +18,17 @@
   accent-color: var(--mint);
 }
 :root[data-theme="paper"] {
-  --surface: #f8f5ed; --lift: #ebe8dc; --ink: #242f2c; --line: #c8ccbF;
+  --surface: #fff8e8; --lift: #f2e8d1;
+  --brass: #875423; --binding: #315344; --ink: #242f2c; --line: #c8ccbF;
   --muted: #53625c; --mint: #11634b; --on-accent: #fffef6; --user: #236351;
   --danger: #9c3033; --scheme: light;
 }
 :root[data-theme="twilight"] {
-  --surface: #161829; --lift: #24283e; --ink: #f6f4ff; --line: #414563;
+  --surface: #161829; --binding:#40496a; --brass:#f3cb9a; --lift: #24283e; --ink: #f6f4ff; --line: #414563;
   --muted: #b5b6d1; --mint: #b7caff; --on-accent: #141f41; --user: #404e85;
 }
 :root[data-theme="rose"] {
-  --surface: #251a23; --lift: #362832; --ink: #fff1ee; --line: #51404d;
+  --surface: #251a23; --binding:#684354; --brass:#f1c09a; --lift: #362832; --ink: #fff1ee; --line: #51404d;
   --muted: #d5b6bf; --mint: #ffb9b4; --on-accent: #451d22; --user: #794052;
 }
 * { margin: 0; padding: 0; box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }

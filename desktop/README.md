@@ -11,6 +11,12 @@ If you have a local build, open `release/win-unpacked/Salieri AI.exe` directly. 
 
 ## New in 0.8.0
 
+**Lamplight** puts the live 3D character at a desk above your conversation. The window switches between daylight and evening at 6 am and 6 pm local time. Scroll back through a long chat to fold the room into a portrait, then jump to the latest message to bring it back.
+
+**Field Notes** gives Planner a stitched binding and a ribbon for the current tab. For a lighter journal, pick **Settings → Character → Appearance → Paper**. Diary and saved memories use the same stationery.
+
+**Night Radio** brings the countdown, pause and stop buttons together above chat. Choose **Focus** beside the composer to start a session, or use **Companion → Room → Focus sounds** to pick an ambient sound. Voice calls use the same radio controls and keep the microphone state visible.
+
 **Right-click Salieri** or press **Alt+M** in the focused compact window. Use the arrow keys to choose a shortcut, Enter to open it and Escape to close it. **Shift+F10** still opens Care directly. Click the character for regular chat.
 
 The first time you return to the desktop after setup, Salieri briefly points out the right-click menu. Open **Settings → Desktop → Controls** for gestures and keyboard shortcuts.

@@ -4,7 +4,11 @@ import { PetIcon } from './PetIcon';
 import { Icon } from './Icon';
 
 interface TitleBarProps {
-  model?: string;
+  scene?: string;
+  night?: boolean;
+  still?: boolean;
+  folded?: boolean;
+  localOnly?: boolean;
   characterName?: string;
   profiles?: { name: string; model: string }[];
   disabled?: boolean;
@@ -17,11 +21,15 @@ interface TitleBarProps {
   onCompanion?: () => void;
 }
 
-export function TitleBar({ profiles, disabled, onSwitch, model, characterName, onSuspend, onBack, onOpenSettings, portrait, status, onCompanion }: TitleBarProps) {
+export function TitleBar({ scene, night, still, folded, profiles, disabled, onSwitch, localOnly, characterName, onSuspend, onBack, onOpenSettings, portrait, status, onCompanion }: TitleBarProps) {
   const title = onOpenSettings ? (characterName || 'Salieri') : 'Settings';
   const backLabel = onOpenSettings ? 'Back to character' : 'Close settings';
   return (
-    <header className="title-bar" data-tauri-drag-region>
+    <header className={portrait ? 'title-bar study' : 'title-bar'} data-tauri-drag-region
+      data-folded={folded} data-still={still}>
+      {portrait && <div className="study-view" aria-hidden="true" data-night={night}>
+        {scene && scene!=='off' && <div className="room-weather" data-scene={scene}/>}
+      </div>}
       <button className="title-bar__btn" onClick={onBack} aria-label={backLabel}>
         <Icon name={onOpenSettings ? 'collapse' : 'back'} />
       </button>
@@ -33,7 +41,7 @@ export function TitleBar({ profiles, disabled, onSwitch, model, characterName, o
         {status ? <small className="live-status" role="status">{status}</small> : profiles && profiles.length > 1 ? <select className="quick-model" aria-label="Switch profile" value={profiles[0].name}
           disabled={disabled} onChange={e=>onSwitch?.(e.target.value)}>
           {profiles.map(p=><option key={p.name} value={p.name}>{p.name} · {p.model}</option>)}
-        </select> : model && <small data-tauri-drag-region title={model}>{model}</small>}
+        </select> : localOnly && <small data-tauri-drag-region>Local Only</small>}
       </div>
       {onOpenSettings && <button className="title-bar__btn" onClick={onOpenSettings} aria-label="Settings">
         <Icon name="settings" />

@@ -1,4 +1,5 @@
 .planner .routines *{box-sizing:border-box;min-width:0}
+.planner .routines { padding-top: 4px; }
 .planner .routines{margin-top:12px;display:grid;gap:8px;color:var(--ink);font-size:13px;line-height:1.35}
 .planner .routines :is(input,select,button){font:inherit;color:inherit}
 .planner .routines .routine-head{display:flex;align-items:center;justify-content:space-between;gap:8px}

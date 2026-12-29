@@ -129,3 +129,46 @@
     transition: none;
   }
 }
+
+/* Enamel keeps the existing icon silhouettes and orbit geometry intact. */
+.orbit-menu__item { --enamel: #315b51; }
+.orbit-menu__item--chat { --enamel: #395965; }
+.orbit-menu__item--focus { --enamel: #594455; }
+.orbit-menu__item--room { --enamel: #665448; }
+.orbit-menu__item--garden { --enamel: #426044; }
+.orbit-menu__item--pocket { --enamel: #544b68; }
+.orbit-menu__item--settings { --enamel: #49565a; }
+.orbit-menu__item--care { --enamel: #754a50; }
+.orbit-menu__item--checkins { --enamel: #62533c; }
+
+.orbit-menu .orbit-menu__glyph {
+  color: #fff4d9;
+  background: radial-gradient(circle at 35% 24%, #ffffff24, transparent 45%), var(--enamel);
+  border-color: var(--brass, #c4a36a);
+  box-shadow: 0 3px 8px #0006, inset 0 0 0 2px #392a1c88, inset 0 1px 2px #fff8;
+  text-shadow: 0 1px 1px #0008;
+}
+.orbit-menu .orbit-menu__glyph svg { filter: drop-shadow(0 1px 1px #0009); }
+.orbit-menu .orbit-menu__item:hover:not(:disabled) .orbit-menu__glyph,
+.orbit-menu .orbit-menu__item:focus-visible .orbit-menu__glyph {
+  color: #fff9e9;
+  background: radial-gradient(circle at 35% 24%, #ffffff40, transparent 50%), var(--enamel);
+  border-color: #f2d89c;
+  box-shadow: 0 0 0 2px #e5c98a66, 0 3px 8px #0006, inset 0 0 0 2px #392a1c88, inset 0 1px 2px #fff8;
+}
+.orbit-menu .orbit-menu__item:focus-visible .orbit-menu__glyph {
+  outline: 2px solid var(--mint, #a2eac3);
+  outline-offset: 3px;
+}
+.orbit-menu .orbit-menu__label {
+  border-radius: 4px;
+  color: var(--ink, #ecf3ed);
+  background: var(--surface, #1e2c2b);
+  border-color: var(--line, #344441);
+  box-shadow: 0 2px 4px #0004;
+}
+.orbit-menu .orbit-menu__item:hover:not(:disabled) .orbit-menu__label,
+.orbit-menu .orbit-menu__item:focus-visible .orbit-menu__label {
+  color: var(--ink, #ecf3ed);
+  border-color: var(--brass, #c4a36a);
+}

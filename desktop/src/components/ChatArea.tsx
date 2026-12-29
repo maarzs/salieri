@@ -10,6 +10,8 @@ import { ChatLibrary, type LibraryProps } from './ChatLibrary';
 import { MessageActions, type Resend } from './MessageActions';
 
 interface ChatAreaProps extends LibraryProps {
+  readingHistory:boolean;
+  onReading:(reading:boolean)=>void;
   onSend: Resend;
   onPlan: import('./PlanMessage').Capture;
   board?: Board;
@@ -30,7 +32,7 @@ interface ChatAreaProps extends LibraryProps {
 }
 
 export const ChatArea: React.FC<ChatAreaProps> = ({
-  onClearHistory, drafts, recovery, card, character, board, onChoice, onStart, onKeep, connected, onSend, onPlan, send, onActions, localOnly, disabled, onStop, speaking,
+  readingHistory, onReading, onClearHistory, drafts, recovery, card, character, board, onChoice, onStart, onKeep, connected, onSend, onPlan, send, onActions, localOnly, disabled, onStop, speaking,
   messages,
   messagesEndRef, scrollHeight, chatId,
   isThinking,
@@ -59,7 +61,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     if (list) list.scrollTop = list.scrollHeight;
     pinned.current = true;
     setShowLatest(false);
-  }, [messagesEndRef]);
+    onReading(false);
+  }, [messagesEndRef,onReading]);
   React.useLayoutEffect(() => {
     jumpToLatest();
     const list = messagesEndRef.current?.parentElement;
@@ -70,6 +73,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     observer.observe(list);
     return () => observer.disconnect();
   }, [chatId, jumpToLatest, messagesEndRef]);
+  // Re-anchor after the desk opens, before the browser sends its queued scroll
+  // event for the smaller portrait layout.
+  React.useLayoutEffect(() => {
+    if (!readingHistory && pinned.current) jumpToLatest();
+  }, [readingHistory, jumpToLatest]);
   const last = messages.at(-1);
   const showingAlert = last?.alertId != null && alertById.has(last.alertId);
   React.useLayoutEffect(() => {
@@ -124,6 +132,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         const below = list.scrollHeight - list.clientHeight - list.scrollTop;
         pinned.current = below < 18;
         setShowLatest(below > 80);
+        // Hysteresis keeps the extra space from immediately reopening the scene.
+        if (pinned.current) onReading(false);
+        else if (below > 160) onReading(true);
       }}>
         {hasMore && (
           <div className="chat-load-more">
@@ -138,7 +149,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         )}
         {messages.length === 0 && (
           <div className="welcome">
-            {connected && <div className="welcome-landscape" aria-hidden="true" data-night={today.getHours()<6 || today.getHours()>=18}/>}
             {connected && <div className="welcome-day">{day}</div>}
             {connected && card ? <h2 className="card-greeting">{renderLine(card.first_mes || card.alternate_greetings[0] || 'Hello.',card.name)}</h2> :
               <h2>{connected ? character === 'female' ? 'What’s on your mind?' : 'Standing by.' : 'Connecting…'}</h2>}
