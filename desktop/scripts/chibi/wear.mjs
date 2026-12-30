@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {group,ball,drum,line} from './forms.mjs';
+import {group,ball,drum,line,batchFigure} from './forms.mjs';
 
 // Real 3D wearable accessories layered on the Tiny Stage head/body groups.
 // Everything is built once on first request and only toggled afterwards.
@@ -99,7 +99,11 @@ export function wardrobe(head,body,green){
   return outfit=>{
     for(const key of Object.keys(builders)){
       const on=outfit?.head===key || outfit?.face===key || outfit?.pin===key;
-      if(on&&!pieces.has(key))pieces.set(key,builders[key]());
+      if(on&&!pieces.has(key)){
+        const piece=builders[key]();
+        batchFigure(piece);
+        pieces.set(key,piece);
+      }
       if(pieces.has(key))pieces.get(key).visible=on;
     }
   };

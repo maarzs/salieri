@@ -969,6 +969,72 @@ async function writingStudy(){
   }
 }
 
+// Count actual GPU calls on one deterministic production frame, not the React shell.
+async function modelAudit(){
+  for(const kind of ['female','male']){
+    const page=await open('character='+kind);
+    await page.locator('canvas[data-style="3d"]').waitFor();
+    const {calls,triangles,models,strip}=await page.evaluate(()=>{
+      const canvas=document.querySelector('.mascot canvas');
+      const gl=WebGL2RenderingContext.prototype;
+      let calls=0, triangles=0;
+      const originals={drawElements:gl.drawElements,drawArrays:gl.drawArrays};
+      let ok=false;
+      try{
+        gl.drawElements=function(...args){calls++;triangles+=args[1]/3;return originals.drawElements.apply(this,args)};
+        gl.drawArrays=function(...args){calls++;triangles+=args[2]/3;return originals.drawArrays.apply(this,args)};
+        ok=window.drawFrame('idle','neutral',1.2,0,{still:true});
+      }finally{Object.assign(gl,originals)}
+      if(!ok)throw Error('No WebGL model');
+      const models=[canvas.toDataURL()];
+      const sheet=document.createElement('canvas');
+      sheet.width=840;sheet.height=630;
+      const ctx=sheet.getContext('2d');
+      ctx.fillStyle='#f2e3cf';ctx.fillRect(0,0,sheet.width,sheet.height);
+      const frames=[{}, {angle:48}, {angle:92}, {angle:180},
+        {activity:'wave'}, {activity:'read'}, {activity:'pat'}, {activity:'nap'},
+        {activity:'tea'}, {activity:'music'}, {outfit:{head:'ears',face:'glasses',pin:'flower'}}, {angle:-46}];
+      frames.forEach((frame,i)=>{
+        window.drawFrame('idle','neutral',1.2,0,{...frame,age:.8});
+        ctx.drawImage(canvas,i%4*210,Math.floor(i/4)*210,210,210);
+        if(i>0)models.push(canvas.toDataURL());
+      });
+      return {calls,triangles,models,strip:sheet.toDataURL()};
+    });
+    console.log(kind+' idle: '+calls+' calls, '+triangles+' triangles');
+    const png=url=>Buffer.from(url.split(',')[1],'base64');
+    fs.writeFileSync(read('turns-'+kind),png(strip));
+    fs.writeFileSync(read('neutral-'+kind),png(models[0]));
+    assert.ok(calls>0 && calls<60 && triangles>0 && triangles<100000,'idle render budget');
+    if(process.argv.includes('--refresh-stills')){
+      fs.writeFileSync(path.join(root,'src/assets/mascots',kind,'tiny.png'),png(models[0]));
+    }else{
+      const fallback=PNG.sync.read(fs.readFileSync(path.join(root,'src/assets/mascots',kind,'tiny.png')));
+      const live=PNG.sync.read(png(models[0]));
+      const mismatch=pixelmatch(fallback.data,live.data,null,live.width,live.height,{threshold:.12});
+      assert.ok(mismatch<2500,kind+' startup portrait is stale, check --models --refresh-stills');
+    }
+    for(const url of models){
+      const {width,height,data}=PNG.sync.read(png(url));
+      let cropped=0;
+      for(let offset=3;offset<data.length;offset+=4){
+        const i=(offset-3)/4;
+        if(data[offset]>32 && (i%width===0 || i%width===width-1 || i<width || i>=width*(height-1)))cropped++;
+      }
+      assert.equal(cropped,0,kind+' clipped at the canvas edge');
+    }
+    await page.close();
+    if(!process.argv.includes('--refresh-stills')){
+      const offline=await open('character='+kind+'&no-webgl');
+      const still=await offline.locator('canvas[data-style="still"]').evaluate(el=>el.toDataURL());
+      const visible=PNG.sync.read(png(still));
+      const portrait=PNG.sync.read(png(models[0]));
+      assert.ok(pixelmatch(visible.data,portrait.data,null,500,500,{threshold:.12})<2500,kind+' failed WebGL fallback');
+      await offline.close();
+    }
+  }
+}
+
 async function tinyStudy(){
   for(const kind of ['female','male']){
     const page=await open('character='+kind+'&animate');
@@ -1146,7 +1212,8 @@ async function portraitAudit(){
   console.log('Checked four portrait frames and compact layouts.');
 }
 try {
-  if(process.argv.includes('--study'))await studyAudit();
+  if(process.argv.includes('--models'))await modelAudit();
+  else if(process.argv.includes('--study'))await studyAudit();
   else if(process.argv.includes('--scenes'))await scenes();
   else if(process.argv.includes('--controls'))await controlsAudit();
   else if(process.argv.includes('--portraits'))await portraitAudit();
@@ -1156,9 +1223,9 @@ try {
   else if(process.argv.includes('--studio')) await studioAndClipboard();
   else if(process.argv.includes('--desk')) await creativeDesk();
   else if(process.argv.includes('--pocket')) await companionDesk();
-  else {await studyAudit(); await controlsAudit(); await portraitAudit(); await tinyStudy(); await writingStudy(); await companionDesk(); await studioAndClipboard(); await creativeDesk(); await testHome(); await scenes();}
+  else {await modelAudit(); await studyAudit(); await controlsAudit(); await portraitAudit(); await tinyStudy(); await writingStudy(); await companionDesk(); await studioAndClipboard(); await creativeDesk(); await testHome(); await scenes();}
 } finally {await browser.close();}
-if(process.argv.includes('--tiny')||process.argv.includes('--motion')||process.argv.includes('--writing')) process.exit(failures.length ? 1 : 0);
+if(process.argv.includes('--models')||process.argv.includes('--tiny')||process.argv.includes('--motion')||process.argv.includes('--writing')) process.exit(failures.length ? 1 : 0);
 
 console.log(shots.length,'screens captured',meta);
 const manifest = path.join(baseline,'manifest.json');

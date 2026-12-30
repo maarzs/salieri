@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {batchFigure,lightStage} from './forms.mjs';
 import {figure} from './figure.mjs';
 import {wardrobe} from './wear.mjs';
 import {heldProps} from './props.mjs';
@@ -55,10 +56,9 @@ function deskPlane(camera,image){
 }
 function studio(male){
   const scene=new T.Scene();
-  const key=new T.DirectionalLight(0xfff3e3,1.87);key.position.set(-4,7,4);
-  const rim=new T.DirectionalLight(0xfff4ff,2.12);rim.position.set(4,5,-4);
-  scene.add(key,rim,new T.HemisphereLight(0xfffaff,0xffd6bd,1.97));
+  lightStage(scene);
   const model=figure(scene,male?'maestro':'scientist');
+  batchFigure(model.root);
   const wear=wardrobe(model.head,model.body,!male);
   const props=heldProps(model.body);
   return {male,scene,model,wear,props};

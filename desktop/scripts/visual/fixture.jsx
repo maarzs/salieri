@@ -25,15 +25,15 @@ if (phase) {
 } else root.render(<App/>);
 
 // Use the production canvas renderer and a fixed clock for the motion strip.
-window.drawFrame = (state, mood, time, level) => {
+window.drawFrame = (state, mood, time, level, frame = {}) => {
   const canvas = document.querySelector('.mascot canvas');
   const male = character==='male';
   const rig = acquire(male,()=>{});
   const sample = motion(male,()=>.4);
-  const input = {status:state,mood,level,shape:'open',x:0,y:0,near:false,drag:0,pokes:0,pokeAt:-100,still:false};
+  const input = {status:state,mood,level,shape:'open',x:0,y:0,near:false,drag:0,pokes:0,pokeAt:-100,still:!!frame.still};
   for(let i=0;i<time*30;i++) sample(i/30,input);
   try {
-    rig.paint(canvas.getContext('2d'),{pose:sample(time,input),time,age:time,
-      held:false,still:false,tilt:0,stride:0,passing:0,direction:1});
+    return rig.paint(canvas.getContext('2d'),{pose:sample(time,input),time,age:time,
+      held:false,still:false,tilt:0,stride:0,passing:0,direction:1,...frame});
   } finally { rig.release(); }
 };

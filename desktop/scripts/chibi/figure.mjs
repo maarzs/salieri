@@ -1,10 +1,36 @@
 import * as T from 'three';
-import {group,ball,drum,line,lock} from './forms.mjs';
+import {group,ball,drum,line,lock,mesh} from './forms.mjs';
 import {face} from './face.mjs';
 import {hair} from './hair.mjs';
 import {pose} from './motion.mjs';
 
-const coat='#dac8b9',coal='#302c38',red='#c32937',gold='#edb044',skin='#ffe1cb';
+const coat='#e4ccb1',coal='#302c38',red='#c32937',gold='#edb044',skin='#ffe1cb';
+
+// Alternating radii give the fabric real folds, including on the back of the figure.
+function foldedBand(parent,color,y,top,bottom,height,folds,depth){
+  const geometry=new T.CylinderGeometry(top,bottom,height,folds*2);
+  const points=geometry.attributes.position;
+  for(let i=0;i<points.count;i++){
+    const angle=Math.atan2(points.getX(i),points.getZ(i));
+    if(Math.cos(angle*folds)<0)points.setXYZ(i,points.getX(i)*depth,points.getY(i),points.getZ(i)*depth);
+  }
+  geometry.computeVertexNormals();
+  return mesh(parent,geometry,color,0,y,0);
+}
+
+function starPin(body){
+  const gem=new T.ConeGeometry(1,1,8);
+  const points=gem.attributes.position;
+  for(let i=0;i<points.count;i++){
+    const x=points.getX(i),z=points.getZ(i);
+    if(Math.abs(x*z)>.3)points.setXYZ(i,x*.396,points.getY(i),z*.396);
+  }
+  const star=mesh(body,gem.toNonIndexed(),gold,.222,1.214,.386,.043);
+  star.geometry.computeVertexNormals();
+  star.rotation.x=Math.PI/2;
+  star.scale.set(.098,.073,.123);
+}
+
 export function figure(stage,kind){
   const g=kind==='scientist',cloth=g?coat:coal;
   const root=group(stage),body=group(root),head=group(body,0,2.265,0);
@@ -14,14 +40,17 @@ export function figure(stage,kind){
   const draw=face(head,g),{loose,tuft}=hair(head,g);
   const limbs=[];
   drum(body,cloth,0,1.096,0,.316,.413,.798,.776);
-  if(g)drum(body,'#473639',0,.637,0,.36,.465,.266,.92);
+  if(g)foldedBand(body,'#4e393e',.616,.365,.482,.254,20,.91).scale.z=.92;
   else drum(body,coal,0,.669,0,.416,.424,.185,.781);
   if(g){
-    drum(body,'#fff4de',0,1.102,.062,.285,.314,.761,.91);
-    for(let i=-5;i<=5;i++){
-      const a=i*.28;
-      line(body,'#30222a',.009,[[.375*Math.sin(a),.736,.351*Math.cos(a)],[.464*Math.sin(a),.511,.431*Math.cos(a)]]);
+    drum(body,'#fff4de',0,1.122,.062,.285,.314,.722,.91);
+    drum(body,'#f1d9b9',0,.763,.078,.312,.32,.066,.92,0);
+    for(const s of [-1,1]){
+      lock(body,coat,[[s*.226,1.48,.25,.089],[s*.235,1.12,.291,.109],[s*.27,.771,.308,.142],[s*.273,.672,.326,.14]],.37);
+      ball(body,'#edd7bb',s*.292,.848,.356,.097,.111,.044,.025);
+      line(body,'#af856a',.017,[[s*.2,.926,.375],[s*.29,.92,.394],[s*.377,.918,.356]]);
     }
+    starPin(body);
   }else{
     for(let i=0;i<21;i++){
       const a=i*Math.PI*2/21;
@@ -29,36 +58,50 @@ export function figure(stage,kind){
     }
     lock(body,red,[[0,1.61,.31,.081],[0,1.415,.335,.11],[-.021,1.141,.359,.077],[-.016,1.049,.37,.004]],.53);
     ball(body,'#e13a39',0,1.428,.392,.104,.091,.08);
-    line(body,gold,.013,[[-.274,1.369,.219],[0,.938,.411],[.274,1.369,.219]]);
-    ball(body,gold,0,.908,.409,.117,.12,.046);
-    ball(body,'#8d4728',0,.908,.447,.084,.089,.012,0);
-    ball(body,'#ffd35a',0,.908,.459,.052,.057,.014,0);
-    for(let j=0;j<2;j++)ball(body,gold,.052,.68+j*.1,.351,.025,.027,.021);
+    lock(body,'#a82431',[[-.055,1.35,.393,.035],[.025,1.27,.395,.045],[-.015,1.16,.39,.008]],.35,0);
+    line(body,gold,.012,[[-.213,1.071,.293],[-.102,.96,.356],[.067,.924,.364],[.241,.995,.299],[.247,.878,.302]]);
+    ball(body,gold,.247,.801,.318,.091,.106,.036,0);
+    ball(body,'#fff1c2',.247,.801,.35,.069,.081,.012,0);
+    line(body,'#79412c',.009,[[.233,.854,.362],[.247,.801,.365],[.286,.818,.362]]);
+    for(let j=0;j<2;j++)ball(body,gold,.032,.673+j*.141,.349,.028,.034,.023,0);
   }
   for(const s of [-1,1]){
     const at=(x,y,z)=>[s*x,y,z];
     if(g){
       line(body,'#446030',.047,[at(.178,1.484,.283),at(.091,1.332,.321),at(.002,1.199,.357)]);
-      line(body,'#524039',.032,[at(.198,1.505,.303),at(.196,1.015,.341),at(.216,.578,.337)]);
+      line(body,'#634237',.026,[at(.162,1.505,.303),at(.155,1.015,.34),at(.171,.67,.36)]);
     }else{
-      line(body,'#171623',.041,[at(.274,1.49,.204),at(.181,1.269,.293),at(.014,1.034,.343)]);
+      lock(body,'#48414b',[[s*.26,1.48,.22,.055],[s*.193,1.295,.296,.096],[s*.012,1.014,.35,.008]],.36,.009);
+      line(body,gold,.011,[at(.23,1.48,.253),at(.265,1.319,.305),at(.141,1.157,.359),at(.012,1.014,.366)]);
       lock(body,'#752433',[[.251*s,1.213,-.227,.113],[.387*s,.746,-.25,.18],[.415*s,.42,-.301,.131],[.571*s,.391,-.263,.002]],.55);
     }
     const arm=group(body,...at(.353,1.377,0));
-    const r=g?.172:.129;
-    ball(arm,cloth,0,-.255,0,r,.374,r);
-    drum(arm,cloth,0,-.32,0,r*.862,r*1.086,.425);
-    drum(arm,g?'#b39b90':red,0,-.522,0,r*1.07,r*1.087,.052);
+    const r=g?.174:.14;
+    ball(arm,cloth,0,-.216,0,r,.326,r);
+    drum(arm,cloth,0,g?-.327:-.349,0,r*.947,r,g?.221:.26);
+    if(g){
+      foldedBand(arm,'#f0dabe',-.492,r*1.08,r*.94,.126,17,.945);
+    }else{
+      drum(arm,red,0,-.433,0,r*1.02,r*1.02,.024,1,0);
+      drum(arm,'#fff1da',0,-.532,0,r*.9,r*.89,.07);
+      drum(arm,'#292333',0,-.479,0,r*1.02,r*1.04,.07);
+    }
     const hand=group(arm,0,-.634,0);
-    ball(hand,g?skin:'#322531',0,0,0,.116,.124,.121,.052);
-    ball(hand,g?skin:'#322531',-.062*s,.005,.081,.055,.073,.053);
+    const glove=g?skin:'#382730';
+    ball(hand,glove,0,0,0,.118,.13,.123,.035);
+    ball(hand,glove,-.078*s,.007,.082,.057,.078,.055);
+    const fingers=group(hand,0,-.068,0);
+    if(s>0)for(let j=-1;j<=1;j++){
+      const digit=ball(fingers,glove,j*.068,-.052,.014,.041,j?.077:.093,.058,0);
+      digit.rotation.z=j*.24;
+    }
     const leg=group(body,...at(.193,.677,0));
     drum(leg,coal,0,-.259,0,g?.144:.177,g?.114:.138,.516);
     const shoe=group(leg,0,-.555,.043);shoe.rotation.y=s*.12;
-    ball(shoe,'#713f2b',0,0,.042,.151,.126,.22,.049);
+    ball(shoe,g?'#533024':'#493027',0,0,.042,.151,.126,.22,.049);
     ball(shoe,'#321f22',0,-.065,.045,.153,.059,.228);
-    line(shoe,'#ad6946',.016,[[-.103,.058,.158],[0,.076,.196],[.103,.058,.158]]);
-    limbs.push({arm,leg,hand,s});
+    line(shoe,g?'#91604a':'#765044',.016,[[-.103,.058,.158],[0,.076,.196],[.103,.058,.158]]);
+    limbs.push({arm,leg,hand,fingers,s});
   }
   let waving=0;
   const down=new T.Vector3(0,-1,0),reach=new T.Vector3(),target=new T.Quaternion();
@@ -90,13 +133,25 @@ export function figure(stage,kind){
   let prev,weight=1;
   function update(action,t,clock,dt,gx,gy,frame){
     const p=pose(kind,action,t,clock+(g?0:1.29));
+    // Keep the cuffs beside the coat in the resting pose, leaving the hands visible.
+    if(action==='idle'&&!frame?.desk&&!frame?.object){
+      p.armL+=g?.21:.16;
+      p.armR+=g?.16:.12;
+      // Her quizzical tilt and his lifted chin also read at portrait size.
+      p.tilt+=g?.045:-.029;
+      p.nod+=g?.012:-.034;
+      if(frame?.pose.listening){
+        p.turn+=g?.032:-.042;
+        p.liftL+=.22;
+      }
+    }
     const a=frame?.snap ? 1 : 1-Math.exp(-dt*13);
     if(action==='carry'){p.smile=-.5;p.blush=.65;p.armL=p.armR=1.14;p.liftL=p.liftR=.92;p.legL=Math.sin(t*10)*.4;p.legR=-p.legL;}
     if(action==='perform'&&!g)p.liftR=.28+.17*Math.sin(t*7.3);
     waving=T.MathUtils.lerp(waving,+(action==='wave'),a);
     if(action==='wave'){
-      p.liftR=1.01;
-      p.armR=2.09+.34*Math.sin(t*6.3);
+      p.liftR=.49;
+      p.armR=2.29+.27*Math.sin(t*6.3);
       p.smile=.84;
     }
     if(frame){
@@ -111,7 +166,7 @@ export function figure(stage,kind){
       if(seat){p.legL=1.23;p.legR=1.17;p.stepL=p.stepR=.026;}
       p.blink=action==='sleep'||action==='pat'?1:q.closed;
       if(q.hurt||q.grumpy||action==='carry')p.smile=-.6;
-      else if(q.happy)p.smile=Math.max(p.smile,.68);
+      else if(q.happy)p.smile=Math.max(p.smile,.87);
       if(q.shocked || q.curious)p.smile=.12;
       p.tilt-=q.angle*.72+tilt*.08;p.lean-=tilt*.135;
       p.nod+=q.nod*.014;p.bounce-=q.rise*.006;
@@ -148,10 +203,15 @@ export function figure(stage,kind){
       const sip=Math.max(0,Math.sin(Math.min(1,(t%3.2)/1.152)*Math.PI));
       prop.position.set(0,1.239+sip*.527,.748+.166*sip);prop.rotation.x=-.35*sip;
     }else prop.rotation.z=-1.13+Math.sin(t*7.3+.7)*.33;
-    for(const {arm,leg,s,hand} of limbs){
+    for(const {arm,leg,s,hand,fingers} of limbs){
       const side=s<0?'L':'R';
       const hold=g?weight:0;
-      arm.position.z=s>0?waving*.238:0;
+      if(s>0){
+        fingers.visible=waving>.05;
+        fingers.scale.y=waving;
+        hand.rotation.z=waving*.64;
+      }
+      arm.position.z=s>0?waving*.277:0;
       arm.position.x=s*(.353+(s>0?waving*.046:0));
       arm.rotation.set(-p['lift'+side],0,s*p['arm'+side],'ZXY');
       if(frame?.desk){

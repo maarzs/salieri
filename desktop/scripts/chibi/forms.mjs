@@ -1,9 +1,11 @@
 import * as T from 'three';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 export const vec=(x,y,z)=>new T.Vector3(x,y,z);
 export function group(p,x=0,y=0,z=0){
   const g=new T.Group();p.add(g);g.position.set(x,y,z);return g;
 }
 const materials=new Map();
+const rigid=new WeakSet();
 const shell=new T.MeshBasicMaterial({color:0x321e22,side:T.BackSide});
 function paint(color){
   if(typeof color!=='string')return color;
@@ -12,17 +14,19 @@ function paint(color){
 }
 export function mesh(p,geo,col,x=0,y=0,z=0,edge=0){
   const m=new T.Mesh(geo,paint(col));p.add(m);m.position.set(x,y,z);
+  if(typeof col==='string'||col.vertexColors)rigid.add(m);
   if(edge){
     const outline=new T.Mesh(geo,shell);outline.scale.setScalar(1+edge);m.add(outline);
   }
   return m;
 }
-const unit=new T.SphereGeometry(1,26,18);
+const unit=new T.SphereGeometry(1,32,22);
+const detail=new T.SphereGeometry(1,14,10);
 export function ball(p,col,x,y,z,w,h,d,edge=.025){
-  const m=mesh(p,unit,col,x,y,z,edge);m.scale.set(w,h,d);return m;
+  const m=mesh(p,Math.max(w,h,d)<.24?detail:unit,col,x,y,z,edge);m.scale.set(w,h,d);return m;
 }
 export function drum(p,col,x,y,z,r1,r2,height,depth=1,edge=.027){
-  const m=mesh(p,new T.CylinderGeometry(r1,r2,height,28),col,x,y,z,edge);m.scale.z=depth;return m;
+  const m=mesh(p,new T.CylinderGeometry(r1,r2,height,Math.max(r1,r2)<.23?16:28),col,x,y,z,edge);m.scale.z=depth;return m;
 }
 export function line(p,col,r,points){
   const c=new T.CatmullRomCurve3(points.map(a=>vec(...a)));
@@ -66,4 +70,51 @@ export function bloom(p,r,color,opacity){
   const map=new T.CanvasTexture(c);
   const m=mesh(p,new T.PlaneGeometry(r,r),new T.MeshBasicMaterial({map,color,opacity,transparent:true,depthWrite:false}));
   m.rotation.x=-Math.PI/2;return m;
+}
+// Bake only solid pieces that share a joint. Keep the facial texture, moving
+// effects, and groups like fingers/props out of the merge. The shared sphere
+// primitives must stay immutable for the next character and their accessories.
+const fabric=new T.MeshStandardMaterial({vertexColors:true,roughness:.7});
+export function batchFigure(joint){
+  const batches=new Map();
+  function add(material,geometry){
+    if(!batches.has(material))batches.set(material,[]);
+    batches.get(material).push(geometry);
+  }
+  for(const part of [...joint.children]){
+    if(part.isGroup){batchFigure(part);continue;}
+    if(!rigid.has(part)||!part.geometry.index||part.children.some(c=>c.material!==shell))continue;
+    part.updateMatrix();
+    const geo=part.geometry.clone().applyMatrix4(part.matrix);
+    geo.deleteAttribute('uv');
+    if(part.material.vertexColors){
+      add(part.material,geo);
+    }else{
+      const data=new Float32Array(geo.attributes.position.count*3);
+      for(let i=0;i<data.length;i+=3)part.material.color.toArray(data,i);
+      geo.setAttribute('color',new T.BufferAttribute(data,3));
+      add(fabric,geo);
+    }
+    for(const edge of part.children){
+      edge.updateMatrix();
+      const hull=edge.geometry.clone().applyMatrix4(part.matrix.clone().multiply(edge.matrix));
+      hull.deleteAttribute('uv');
+      add(shell,hull);
+    }
+    joint.remove(part);
+  }
+  for(const [material,geometries] of batches){
+    const combined=geometries.length===1?geometries[0]:mergeGeometries(geometries);
+    joint.add(new T.Mesh(combined,material));
+  }
+}
+
+// Match the live desktop and standalone turntable. A cool contour light
+// separates the dark curls from the room without a shadow map.
+export function lightStage(scene){
+  const key=new T.DirectionalLight(0xffebd4,2.12);
+  key.position.set(-4,6,5);
+  const rim=new T.DirectionalLight(0xd6e5ff,2.8);
+  rim.position.set(4,4,-5);
+  scene.add(key,rim,new T.HemisphereLight(0xfff7fb,0xffc5b3,1.72));
 }

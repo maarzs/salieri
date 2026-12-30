@@ -23,7 +23,7 @@ The first time you return to the desktop after setup, Salieri briefly points out
 
 ### Try the 3D characters
 
-The built-in scientist and conductor use **Tiny 3D**. Open **Settings → Character → Appearance** and choose an action. Drag the preview or use the Turn slider to see it from another angle. Try Coffee with the scientist or Conduct with the maestro. The preview leaves your inventory and bond unchanged.
+The built-in scientist and conductor use **Tiny 3D**. Look for the scientist’s gold star and the conductor’s pocket watch. Both have sculpted hair, animated eyes and a new open-handed wave. Open **Settings → Character → Appearance** and choose an action. Drag the preview or use the Turn slider to see it from another angle. Try Coffee with the scientist or Conduct with the maestro. The preview leaves your inventory and bond unchanged.
 
 Salieri uses the same local model in chat, calls, postcards and character packs. If WebGL 2 is unavailable, a still of the model keeps the companion visible. Motion resumes when a lost graphics context returns.
 

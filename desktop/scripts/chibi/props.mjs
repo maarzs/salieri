@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {ball,drum,line} from './forms.mjs';
+import {ball,drum,line,batchFigure} from './forms.mjs';
 
 const kinds=['cup','parcel','picture','paper','packed','oops','clock','book','cake','berry','ball'];
 const paperW='#f5e8cb',ink='#3a2a33',cream='#fff3d6',wood='#bd8a55',kraft='#c99b62',tape='#e9d7ac';
@@ -188,7 +188,10 @@ export function heldProps(body){
   return (kind,time,still)=>{
     if(!kinds.includes(kind)){root.visible=false;return;}
     if(!groups.has(kind)){
-      const g=make(kind);root.add(g);groups.set(kind,g);
+      const g=make(kind);
+      batchFigure(g);
+      root.add(g);
+      groups.set(kind,g);
     }
     if(current!==groups.get(kind)){
       if(current)current.visible=false;

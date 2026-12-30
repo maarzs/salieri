@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {figure} from './figure.mjs';
-import {bloom,group} from './forms.mjs';
+import {bloom,group,batchFigure,lightStage} from './forms.mjs';
 
 const $=s=>document.querySelector(s);
 function start(){
@@ -8,11 +8,10 @@ function start(){
   const renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power'});
   renderer.setPixelRatio(Math.min(devicePixelRatio,2));host.append(renderer.domElement);
   const camera=new T.OrthographicCamera(-4,4,2,-2,.01,45);
-  const key=new T.DirectionalLight(0xfff3e3,1.87);key.position.set(-4,7,4);
-  const rim=new T.DirectionalLight(0xfff4ff,2.12);rim.position.set(4,5,-4);
-  scene.add(key,rim,new T.HemisphereLight(0xfffaff,0xffd6bd,1.97));
+  lightStage(scene);
   const models=['scientist','maestro'].map(kind=>{
     const holder=group(scene),rig=figure(holder,kind),shadow=bloom(holder,2.6,0x672c19,.32);
+    batchFigure(rig.root);
     shadow.scale.y=.54;
     const contact=bloom(holder,1.47,0x512719,.48);contact.scale.y=.61;
     return {holder,kind,...rig,shadow,contact,raised:0,px:0,py:0,pat:0};
