@@ -1,6 +1,5 @@
 <p align="center">
-  <img src="desktop/src/assets/mascots/female/tiny.png" width="144" alt="Salieri’s female character">
-  <img src="desktop/src/assets/mascots/male/tiny.png" width="144" alt="Salieri’s male character">
+  <img src="docs/screenshots/coffee-baton.gif" width="320" alt="Salieri’s scientist sips coffee while the conductor waves his baton">
 </p>
 
 <h1 align="center">Salieri AI</h1>
