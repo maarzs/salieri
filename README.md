@@ -6,13 +6,13 @@
 <h1 align="center">Salieri AI</h1>
 
 <p align="center">
-  A Windows desktop companion that remembers your conversations.<br>
+  A little 3D companion for your Windows desktop.<br>
   Talk hands-free, type a quick reply, or set a reminder without leaving your work.
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/maarzs/salieri/releases/download/v0.7.1/Salieri-AI-0.7.1-windows-x64.zip">Download for Windows x64</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/maarzs/salieri/releases/tag/v0.7.1">Release notes &amp; checksum</a>
+  <strong><a href="https://github.com/maarzs/salieri/releases/download/v0.8.0/Salieri-AI-0.8.0-windows-x64.zip">Download for Windows x64</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/maarzs/salieri/releases/tag/v0.8.0">Release notes &amp; checksum</a>
   &nbsp; · &nbsp; <a href="desktop/README.md">Setup guide</a>
 </p>
 
@@ -21,18 +21,21 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-347d64" alt="MIT license"></a>
 </p>
 
-## What’s new in 0.7.1
+## What’s new in 0.8.0
 
-Type **“open my garden”** to plant a sunflower, tulip or daisy. Water it once a day or finish focus sessions to help it bloom. Pick the flower and use it as a stamp on a postcard featuring your companion in their current outfit. Save the card as a PNG or copy it to your clipboard.
+The scientist and the conductor are now animated in **3D**. Shift-click a hand to wave or the top of their head for a pat. Click to chat at a desk that changes with the time of day. Scroll up through a long conversation and the room folds into a portrait.
 
 <p align="center">
-  <img src="docs/screenshots/garden-bloom-071.png" width="310" alt="A tulip ready to pick in the window garden">
-  <img src="docs/screenshots/postcard-lake-071.png" width="310" alt="Salieri waving on a lakeside postcard with a tulip stamp">
+  <img src="docs/screenshots/lamplight.png" width="31%" alt="The scientist at her desk at dusk">
+  <img src="docs/screenshots/field-notes.png" width="31%" alt="Tasks, reminders and routines in the paper planner">
+  <img src="docs/screenshots/night-radio.png" width="31%" alt="A voice call with the microphone listening">
 </p>
 
-Try **“remind me every Friday to check seedlings”**. Pick a time, then say **“make it every weekday”** to change the same reminder. For a quick timer, press **Ctrl+K**, type `1:30 tea` and press Enter. These actions work offline.
+- **Pocket** lets you drop files onto Salieri to make a ZIP or resize an image locally. Your originals stay untouched and the files stay out of chat.
+- **Check-ins** let you say “Ask me tomorrow at 6 pm about my interview.” Salieri waits for a quiet moment on your desktop to ask how it went. Use a reminder when the exact time matters.
+- **Right-click** for shortcuts. Press **Ctrl+K** and type `1:30 tea` to start a quick timer. All three tools work without an API key.
 
-[See everything new in 0.7.1](desktop/README.md#new-in-071)
+[See everything new in 0.8.0](desktop/README.md#new-in-080)
 
 ## Explore the desktop companion
 
@@ -48,7 +51,7 @@ Create a personality in **Settings → Character** or bring a Character Card V2 
 
 ## Companion and routines
 
-Right-click Salieri to open **Companion**. Drag a treat over, try on cat ears or play ball. Completed tasks, routines and focus sessions earn stars for the shop. Your inventory and bond stay on this device, and play works without an API key.
+Right-click Salieri and choose **Care**. Drag a treat over, try on cat ears or play ball. Completed tasks, routines and focus sessions earn stars for the shop. Your inventory and bond stay on this device, and play works without an API key.
 
 <p align="center">
   <img src="docs/screenshots/companion.png" width="31%" alt="Feed Salieri in the moonlit garden">
@@ -74,7 +77,7 @@ The two characters have different voices and personalities. One is sharp-tongued
 
 ## Get started
 
-The [portable ZIP](https://github.com/maarzs/salieri/releases/download/v0.7.1/Salieri-AI-0.7.1-windows-x64.zip) includes the app, Python runtime and voice dependencies. You need Windows 10 or 11 x64 with WebView2. Local commands work without a chat model. The Windows build is unsigned.
+The [portable ZIP](https://github.com/maarzs/salieri/releases/download/v0.8.0/Salieri-AI-0.8.0-windows-x64.zip) includes the app, Python runtime and voice dependencies. You need Windows 10 or 11 x64 with WebView2. Local commands work without a chat model. The Windows build is unsigned.
 
 1. **Extract the entire ZIP** and run `Salieri AI.exe`. Keep the `backend` folder beside it. If you’re upgrading, quit the previous version from the tray first.
 2. **Choose a provider** in Settings. Bring your own API key or run an installed model on your PC.
