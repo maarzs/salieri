@@ -56,6 +56,63 @@ async def start(voice, call=True):
     return ws
 
 
+@pytest.mark.parametrize("handled", [True, False])
+async def test_desktop_first_voice_commands(voice, handled):
+    ws = FakeWebSocket()
+    voice.stt.text = "drink coffee" if handled else "timer 30 seconds"
+    await voice.handle_message(ws, {"type":"voice_call_start"})
+    await voice.handle_message(ws, {"type":"stt_start", "hands_free":True,
+                                    "desktop_first":True, "voice_turn":"v1"})
+    async def ready():
+        while not ws.frames("stt_result"):
+            await asyncio.sleep(.005)
+    await asyncio.wait_for(ready(), 3)
+    assert ws.frames("stt_result")[0]["desktop_first"] is True
+    packet = {"type":"desktop_result", "handled":handled, "content":"Coffee!"}
+    await voice.route(ws, dict(packet, voice_turn="older"))
+    assert not ws.frames("chat_response")
+    await voice.route(ws, dict(packet, voice_turn="v1"))
+    await asyncio.wait_for(voice._voice_task, 3)
+    assert voice._desktop_reply is None and not voice.llm.messages_seen
+    response, = ws.frames("chat_response")
+    assert response["source"] == "local"
+    if handled:
+        assert response["content"] == "Coffee!" and not ws.frames("reminder_set")
+    else:
+        assert len(ws.frames("reminder_set")) == 1
+    assert len(ws.frames("tts_done")) == 1
+
+
+async def test_no_provider_on_missing_desktop_ack(voice, monkeypatch):
+    ws = FakeWebSocket()
+    async def timeout(future, timeout):
+        future.cancel()
+        raise asyncio.TimeoutError
+    await voice.handle_message(ws, {"type":"voice_call_start"})
+    with monkeypatch.context() as patch:
+        patch.setattr(asyncio, "wait_for", timeout)
+        await voice.handle_message(ws, {"type":"stt_start", "hands_free":True,
+                                        "desktop_first":True, "voice_turn":"v2"})
+        await voice._voice_task
+    assert ws.frames("voice_paused") and not ws.frames("chat_response")
+    assert not voice.llm.messages_seen and voice._desktop_reply is None
+
+
+async def test_puff_voice_turn_keeps_turn_id_and_ends_once(voice):
+    from tts import TTSEngine
+    voice.tts = TTSEngine()
+    voice.tts.engine = "puff"
+    voice.tts.set_enabled(True)
+    voice.tts.set_voice("M4")
+    ws = await start(voice)
+    await asyncio.wait_for(voice._voice_task, 3)
+    assert ws.frames("tts_audio") == [{
+        "type": "tts_audio", "voice_turn":"a", "segment":True,
+        "puff":{"male":True, "text":"Hello there!"},
+    }]
+    assert ws.frames("tts_done") == [{"type":"tts_done", "voice_turn":"a"}]
+
+
 async def test_spoken_turn(voice):
     ws = await start(voice)
     await asyncio.wait_for(voice._voice_task, 3)

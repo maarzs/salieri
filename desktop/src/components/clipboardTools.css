@@ -37,3 +37,32 @@
 .clipboard-tools__body{grid-template-columns:minmax(0,1fr)}
 .clipboard-tools__result .clipboard-tools__row{justify-content:flex-start}
 .clipboard-tools__result strong{margin-right:auto}
+
+/* A compact paper instrument: visible actions, measured type, contained scroll. */
+.clipboard-tools,.pack-studio {
+  min-height:0; overflow:auto; color-scheme:var(--scheme);
+  box-shadow:0 12px 32px #0003, inset 0 1px #ffffff24;
+}
+.clipboard-tools__panel { min-width:0; padding:clamp(11px,3.5vw,16px); }
+.clipboard-tools__header { gap:10px; padding-bottom:9px; border-bottom:1px solid color-mix(in srgb,var(--brass) 42%,var(--line)); }
+.clipboard-tools h2,.pack-studio h2 { font-family:var(--display,Georgia,serif); letter-spacing:.01em; }
+.clipboard-tools__body { gap:10px; }
+.clipboard-tools__field { line-height:1.4; }
+.clipboard-tools :is(textarea,select),.pack-studio :is(select,input[type=text]) { line-height:1.45; }
+.clipboard-tools__actions { gap:8px; }
+.clipboard-tools__actions button { min-width:0; min-height:36px; }
+.clipboard-tools__button--primary { box-shadow:inset 0 1px #ffffff30,0 2px 3px #0002; }
+.clipboard-tools__confirm,.clipboard-tools__output { border:1px solid color-mix(in srgb,var(--line) 70%,transparent); }
+.clipboard-tools :is(button,select,textarea):focus-visible,.pack-studio :is(button,select,input):focus-visible {
+  outline:2px solid var(--mint); outline-offset:2px;
+}
+@media (max-height:560px) {
+  .clipboard-tools__panel { padding:10px 12px; }
+  .clipboard-tools__body { gap:7px; margin-top:8px; }
+  .clipboard-tools textarea { max-height:26vh; }
+  .clipboard-tools__output { max-height:28vh; }
+}
+@media (max-width:360px) {
+  .clipboard-tools__header { flex-wrap:wrap; }
+  .clipboard-tools__actions button { flex:1 1 42%; }
+}

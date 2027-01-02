@@ -9,6 +9,8 @@ interface Notice {
   action: string;
   content: string;
   error?: string;
+  ready?: boolean;
+  busy?: boolean;
   models: Record<string, number>;
   model: string;
   done: number;
@@ -48,6 +50,7 @@ export function InputTools({ send, values, change }: {
   const [storageError, setStorageError] = useState('');
   const [testing, setTesting] = useState(false);
   const testingNow = useRef(false);
+  const refreshPending = useRef(false);
   const [signal, setSignal] = useState(0);
   const [message, setMessage] = useState('');
   const model = values.stt_model ?? 'small';
@@ -63,6 +66,29 @@ export function InputTools({ send, values, change }: {
       if (testingNow.current) send({type:'voice_tools', action:'stop_test'});
     };
   }, [send]);
+  useEffect(() => {
+    // Re-enumerate through the same Windows backend as the picker. Never
+    // request capture permissions or change the selected endpoint here.
+    const devices = navigator.mediaDevices;
+    if (!devices?.addEventListener) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = () => {
+      if (testingNow.current) return;
+      refreshPending.current = false;
+      send({ type: 'list_microphones' });
+    };
+    const changed = () => {
+      refreshPending.current = true;
+      clearTimeout(timer);
+      timer = setTimeout(refresh, 450);
+    };
+    if (!testing && refreshPending.current) changed();
+    devices.addEventListener('devicechange', changed);
+    return () => {
+      clearTimeout(timer);
+      devices.removeEventListener('devicechange', changed);
+    };
+  }, [send, testing]);
   useEffect(() => {
     stopTest();
     setMessage('');
@@ -181,15 +207,62 @@ export function SpeakerPicker({engine,selected,choose,send}:{
   </div>;
 }
 
+export function EnhancedVoiceSettings({send, values, change, localOnly, keySet, elevenKey, setElevenKey, clearKey, setClearKey}: {
+  send:Send; values:SettingsPatch; change:(value:SettingsPatch)=>void; localOnly:boolean; keySet:boolean;
+  elevenKey:string; setElevenKey:(value:string)=>void; clearKey:boolean; setClearKey:(value:boolean)=>void;
+}) {
+  const [status,setStatus] = useState('');
+  const [ready,setReady] = useState(false);
+  const [confirming,confirm] = useState(false);
+  useEffect(()=>{
+    confirm(false);
+    if(values.tts_engine==='qwen') send({type:'voice_tools',action:'enhanced_status'});
+  },[values.tts_engine,send]);
+  const [busy,setBusy] = useState(false);
+  useVoiceNotice(msg=>{
+    if (msg.action !== 'enhanced_status' && msg.action !== 'enhanced_install') return;
+    setReady(!!msg.ready); setBusy(!!msg.busy); setStatus(msg.error || msg.content);
+  });
+  if (values.tts_engine === 'qwen') return <div className="settings-field">
+    <p className="connection-note">Qwen3 TTS runs on this PC. English uses Ono Anna and Aiden. Indonesian uses the bundled voices. The first line can take longer.</p>
+    <button type="button" className="settings-btn" disabled={busy} onClick={()=>send({type:'voice_tools',action:'enhanced_status'})}>Check Qwen status</button>
+    {!ready && !busy && !localOnly && (confirming ? <>
+      <span className="settings-field__hint">Download several GB from PyPI and Hugging Face? Requires Python 3.10–3.12 and the Windows py launcher.</span>
+      <button type="button" className="settings-btn" onClick={()=>{
+        confirm(false); setBusy(true); setStatus('Starting installation…');
+        send({type:'voice_tools',action:'enhanced_install',confirmed:true});
+      }}>Confirm download</button>
+      <button type="button" className="settings-link" onClick={()=>confirm(false)}>Cancel</button>
+    </> : <button type="button" className="settings-btn" onClick={()=>confirm(true)}>Install enhanced voice</button>)}
+    {localOnly && !ready && <span className="settings-field__hint">Turn off Local Only to download the voice.</span>}
+    {status && <span role="status" className="settings-field__hint">{status}</span>}
+  </div>;
+  if (values.tts_engine !== 'elevenlabs') return null;
+  return <div className="settings-field">
+    <p className="connection-note">ElevenLabs receives chat replies, voice previews and text you choose to read aloud. Charges may apply. Local commands and reminders stay offline.</p>
+    <label>Salieri voice ID<input className="settings-field__input" value={values.eleven_female ?? ''} onChange={e=>change({...values,eleven_female:e.target.value})}/></label>
+    <label>Maestro voice ID<input className="settings-field__input" value={values.eleven_male ?? ''} onChange={e=>change({...values,eleven_male:e.target.value})}/></label>
+    <label>ElevenLabs model<select className="settings-field__input" value={values.eleven_model ?? 'eleven_flash_v2_5'} onChange={e=>change({...values,eleven_model:e.target.value as 'eleven_flash_v2_5'|'eleven_v3'})}>
+      <option value="eleven_flash_v2_5">Flash v2.5</option><option value="eleven_v3">Eleven v3</option>
+    </select></label>
+    <label>ElevenLabs API key<input type="password" autoComplete="new-password" className="settings-field__input" value={elevenKey} placeholder={keySet?'Key saved · enter to replace':'Enter key'} onChange={e=>{setElevenKey(e.target.value); if(e.target.value) setClearKey(false);}}/></label>
+    <label><input type="checkbox" checked={clearKey} onChange={e=>{setClearKey(e.target.checked); if(e.target.checked) setElevenKey('');}}/> Remove saved ElevenLabs key on save</label>
+    <span className="settings-field__hint">Previews use the key entered here. Save to protect it with your Windows account.</span>
+  </div>;
+}
+
 export function VoicePreview({ send, values, character }: {
   send:Send; values:SettingsPatch; character:'female'|'male';
 }) {
   const [status,setStatus] = useState('');
   const pending = useRef(false);
   useEffect(() => () => {
-    if (pending.current) stopCurrentAudio();
+    if (pending.current) {
+      stopCurrentAudio();
+      send({type:'voice_tools',action:'stop_preview'});
+    }
     pending.current = false;
-  }, []);
+  }, [send]);
   useVoiceNotice(msg => {
     if (msg.action !== 'preview' || !pending.current) return;
     const finish = (reason='') => { pending.current = false; setStatus(reason); };
@@ -201,33 +274,40 @@ export function VoicePreview({ send, values, character }: {
     else finish(msg.error || 'No audio returned.');
   });
   const preview = (voice: 'F4'|'M4') => {
-    if (pending.current) return;
+    if (pending.current || (values.local_only && values.tts_engine === 'elevenlabs')) return;
     prepareAudio();
     pending.current = true;
-    setStatus('Preparing voice…');
+    setStatus(values.tts_engine==='qwen' ? 'Warming up the local voice…' : 'Preparing voice…');
     send({type:'voice_tools', action:'preview', tts_voice:voice,
-      tts_rate:values.tts_rate, tts_language:values.tts_language, tts_engine:values.tts_engine, tts_speaker:values.tts_speaker});
+      tts_rate:values.tts_rate, tts_language:values.tts_language, tts_engine:values.tts_engine, tts_speaker:values.tts_speaker,
+      ...(values.tts_engine==='elevenlabs' ? {eleven_key:values.eleven_key, eleven_female:values.eleven_female,
+        eleven_male:values.eleven_male, eleven_model:values.eleven_model} : {})});
   };
-  if(values.tts_engine && values.tts_engine!=='bundled') return <div className="settings-field">
+  if(values.tts_engine==='voicevox'||values.tts_engine==='aivis') return <div className="settings-field">
     <button type="button" className="settings-btn" disabled={pending.current} onClick={()=>preview('F4')}>Preview local engine</button>
     {status && <span role="status">{status}</span>}
   </div>;
+  const cloud=values.tts_engine==='elevenlabs';
+  const puff=values.tts_engine==='puff';
+  const hasKey=!!values.eleven_key || (values.eleven_key!==null && !!values.eleven_key_set);
   return <div className="settings-field">
-    <span className="settings-field__hint">Both voices work offline.</span>
+    <span className="settings-field__hint">{cloud ? values.local_only ? 'Local Only is on. Bundled voices will play instead.' :
+      'Enter a key and voice ID to preview each character.' : puff ? 'Short, wordless replies generated on this device.' : 'Both voices work offline.'}</span>
     <div className="character-voices">
       {(['female','male'] as const).map(gender=>{
         const female = gender === 'female';
         const id = female ? 'F4' : 'M4';
-        return <button key={id} type="button" disabled={pending.current}
+        const blocked=cloud && (values.local_only || !hasKey || !(female?values.eleven_female:values.eleven_male)?.trim());
+        return <button key={id} type="button" disabled={pending.current || blocked}
           aria-label={'Preview '+gender+' voice'} aria-current={gender===character}
           onClick={()=>preview(id)}>
-          <strong>{female ? 'Female' : 'Male'} · Chibi</strong>
-          <span>{female ? 'Bright and playful' : 'Soft and earnest'}</span>
+          <strong>{female ? 'Salieri' : 'Maestro'}</strong>
+          <span>{cloud ? 'Custom voice' : puff ? (female?'Grumpy · 2074':'Neutral · 250') : female ? 'Bright and teasing' : 'Playful and dramatic'}</span>
           <span className="voice-sample">▶ Preview{gender===character?' · Active':''}</span>
         </button>;
       })}
     </div>
-    <span className="settings-field__hint">Supertonic 3 · Open RAIL-M license and use restrictions apply. See VOICE.md.</span>
+    {values.tts_engine==='bundled' && <span className="settings-field__hint">Bundled voices · Supertonic 3 · Open RAIL-M. See VOICE.md.</span>}
     {status && <span role="status" className="settings-field__hint">{status}</span>}
   </div>;
 }

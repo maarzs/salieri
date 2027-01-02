@@ -49,6 +49,29 @@
   position:relative; top:0; left:0; transform:none; width:100%; height:100%;
 }
 .study[data-folded=false] .mascot__image {filter:drop-shadow(0 3px 3px #140e0a69)}
+.study[data-folded=false]:has([data-show]) .study-view::after {
+  background: radial-gradient(ellipse at 50% 65%, transparent 12%, #24102855 55%, #130e1bc9 100%),
+    linear-gradient(#1f0f12c4,transparent 35%);
+}
+.chat-nav .encore { color:var(--brass); font:italic 600 16px var(--display); gap:8px; }
+.chat-nav .performance-position {
+  flex:1; min-width:30px; width:0; height:24px; cursor:pointer;
+  accent-color:var(--brass); border:none; padding:0; background:transparent;
+}
+.chat-nav:has(.performance-position) button { flex:none; white-space:nowrap }
+.study[data-folded=false]:not([data-still=true]) .mascot:is([data-show=sing],[data-show=hum],[data-show=music],[data-show=dance])::after {
+  content:'♫'; position:absolute; right:3%; top:21%; pointer-events:none;
+  font:italic 21px/1 var(--display); color:#ffe19b; text-shadow:0 1px 4px #381710;
+  animation: desk-note 1.65s ease-out infinite;
+}
+@keyframes desk-note {
+  0% { opacity:0; transform:translate(-6px,21px) rotate(-13deg); }
+  30%,65% { opacity:1; }
+  100% { opacity:0; transform:translate(12px,-9px) rotate(12deg); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .study[data-folded=false] .mascot[data-show]::after { animation:none; }
+}
 .study[data-folded=false] .companion-portrait::before {
   content:""; position:absolute; inset:87% 20% 1%;
   background:radial-gradient(ellipse,#15090699,transparent 70%);

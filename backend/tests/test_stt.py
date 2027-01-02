@@ -14,6 +14,16 @@ QUIET = bytes(stt.BLOCK * 2)
 VOICE = struct.pack("<hh", 2300, -2300) * (stt.BLOCK // 2)
 
 
+def test_vocabulary_is_sanitized_and_bounded(session):
+    engine, _ = session
+    engine.configure({"stt_vocabulary": "  Salieri\nMaestro\x00  names  "})
+    assert engine.vocabulary == "Salieri Maestro names"
+    engine.configure({"stt_vocabulary": "x" * 400})
+    assert len(engine.vocabulary) == 320
+    engine.configure({})
+    assert engine.vocabulary == ""
+
+
 class FakeAudio:
     def __init__(self):
         self.closed = self.terminated = False
@@ -67,6 +77,7 @@ async def test_silence_ends_turn_and_transcribes_in_worker(session):
     main = threading.get_ident()
 
     def transcribe(recording, **kwargs):
+        assert kwargs["initial_prompt"] == "Salieri, Maestro"
         with wave.open(recording) as wav:
             assert wav.getframerate() == stt.RATE
             assert wav.getnframes() > 0
@@ -147,6 +158,70 @@ def test_mic_choice_survives_reindex_and_never_falls_back(session):
     devices.append("USB")
     engine.start_listening()
     assert opened == [2]
+
+
+def test_selected_usb_mic_retries_open_after_reindex(session, monkeypatch):
+    engine, first = session
+    second = FakeAudio()
+    engine.mic_input = "USB"
+    devices = ["USB", "Array"]
+    opened = []
+    attempts = []
+
+    def make_audio():
+        audio = (first, second)[len(attempts)]
+        if attempts:
+            assert first.terminated
+        attempts.append(audio)
+        audio.get_device_count = lambda: len(devices)
+        audio.get_device_info_by_index = lambda i: dict(
+            name=devices[i], hostApi=0, maxInputChannels=1
+        )
+        audio.get_host_api_info_by_index = lambda i: dict(name="Windows DirectSound")
+        return audio
+
+    def disconnected(**options):
+        opened.append(options.get("input_device_index"))
+        devices.reverse()
+        raise OSError("device changed")
+
+    def reopened(**options):
+        opened.append(options.get("input_device_index"))
+        return second
+
+    first.open = disconnected
+    second.open = reopened
+    monkeypatch.setattr(stt.pyaudio, "PyAudio", make_audio)
+    try:
+        engine.start_listening()
+        assert engine.recording
+        assert attempts == [first, second]
+        assert opened == [0, 1]
+    finally:
+        second.ready.set()
+        engine.cleanup()
+
+
+def test_ambiguous_selected_usb_mic_refuses_capture(session, monkeypatch):
+    engine, audio = session
+    engine.mic_input = "USB"
+    devices = ["Array", "USB", "USB"]
+    audio.get_device_count = lambda: len(devices)
+    audio.get_device_info_by_index = lambda i: dict(
+        name=devices[i], hostApi=0, maxInputChannels=1
+    )
+    audio.get_host_api_info_by_index = lambda i: dict(name="Windows DirectSound")
+    attempts = []
+    opened = []
+    monkeypatch.setattr(stt.pyaudio, "PyAudio", lambda: attempts.append(audio) or audio)
+    audio.open = lambda **options: opened.append(options) or audio
+
+    with pytest.raises(RuntimeError, match="selected microphone"):
+        engine.start_listening()
+
+    assert attempts == [audio]
+    assert not opened
+    assert not engine.recording and audio.terminated
 
 
 @pytest.mark.parametrize("prefix", ["USB", "Microphone Array (Realtek(R) Audio)"])

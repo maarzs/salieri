@@ -3,7 +3,8 @@ import { beginFocus, clock, remaining, toggleFocus, type Focus } from '../utils/
 import { Icon } from './Icon';
 import './voice.css';
 
-export function FocusControl({ value, change, compact = false }: {
+export function FocusControl({ value, change, compact = false, task }: {
+  task?:string;
   value: Focus | null; change: (next: Focus | null) => void; compact?: boolean;
 }) {
   const [choose, setChoose] = useState(false);
@@ -28,7 +29,8 @@ export function FocusControl({ value, change, compact = false }: {
   </div>;
   const left = remaining(value,now);
   return <div className={`focus-choice active-timer focus-radio${compact ? ' focus-radio--compact' : ''}`}>
-    {!compact && <span className="tuning">{value.waiting?'Ready':value.paused?'Paused':value.phase==='break'?'Break':'Focus'}</span>}
+    {!compact && <span className="tuning">{value.waiting?'Ready':value.paused?'Paused':value.phase==='break'?'Break':'Focus'}
+      {task && <small className="focus-name">{task}</small>}</span>}
     <time>{value.plan && value.plan.rounds>1 && <small className="focus-round">
       {value.waiting?'Ready':value.phase==='break'?'Break':'Round'} {value.round}/{value.plan.rounds}
     </small>}{value.phase==='break' && (value.plan?.rounds??1)===1?'Break ':''}{clock(left)}</time>

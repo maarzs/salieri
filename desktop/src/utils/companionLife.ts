@@ -19,7 +19,10 @@ export type Act =
   | 'stretch'
   | 'peek'
   | 'proud'
-  | 'pout';
+  | 'pout'
+  | 'coffee'
+  | 'groom'
+  | 'yawn';
 
 export type LifeInput = {
   now: number;
@@ -29,11 +32,15 @@ export type LifeInput = {
   busy: boolean;
   focus: boolean;
   near: boolean;
+  hour?: number;
   event?: 'pat' | 'poke' | 'drop' | 'land' | 'done';
 };
 
 const IDLE_COOLDOWN = 40_000;
 const MAX_STEP = 60_000;
+const NIGHT: Act[] = ['yawn', 'nap', 'read', 'stretch', 'peek', 'groom'];
+const SCIENTIST: Act[] = ['wave', 'read', 'coffee', 'stretch', 'peek', 'groom'];
+const CONDUCTOR: Act[] = ['wave', 'music', 'nap', 'proud', 'ball', 'stretch', 'peek', 'groom', 'pout'];
 
 const clamp = (n: number): number =>
   Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
@@ -57,8 +64,8 @@ export function createLife(now: number, male: boolean): Life {
 
 function pick(life: Life, input: LifeInput, acts: Act[]): Act {
   const scored = acts
-    .filter((a) => a !== life.lastAct)
     .map((a, i) => ({ a, s: score(life, input, a) + 18 * Math.sin(life.now / 13000 + i * 3.75) }))
+    .filter(({ a }) => a !== life.lastAct)
     .sort((x, y) => y.s - x.s);
   return scored[0]?.a ?? acts[0];
 }
@@ -70,24 +77,51 @@ function score(life: Life, input: LifeInput, act: Act): number {
   const focus = input.focus ? 1 : 0;
   switch (act) {
     case 'nap':
-      return (100 - energy) * 1.1 + focus * 12;
+      return (100 - energy) * 1.1 + focus * 12 + (isNight(input.hour) ? 33 : 0);
     case 'read':
-      return curiosity * 0.7 + concentration * 0.5 + focus * 18;
+      return curiosity * 0.7 + concentration * 0.5 + focus * 18
+        + (input.male || isNight(input.hour) ? 0 : 8);
     case 'peek':
       return curiosity * 0.6 + near * 14 + (input.male ? 4 : 6);
     case 'ball':
-      return energy * 0.5 + mischief * 0.5 + boredom * 0.3 + (1 - focus) * 6;
+      return energy * 0.3 + mischief * 0.25 + boredom * 0.2 + (1 - focus) * 6;
     case 'music':
-      return affection * 0.5 + curiosity * 0.3 + bond * 0.2;
+      return 30 + affection * 0.35 + curiosity * 0.3 + bond * 0.15;
     case 'wave':
       return affection * 0.4 + near * 20 + energy * 0.2;
     case 'stretch':
       return boredom * 0.5 + energy * 0.3;
     case 'proud':
-      return focus * 22 + concentration * 0.4 + affection * 0.2;
+      return 49 + concentration * 0.25 + affection * 0.16 + bond * 0.1;
     case 'pout':
       return boredom * 0.6 + mischief * 0.3 + (100 - bond) * 0.2;
+    case 'coffee':
+      return 35 + curiosity * 0.3 + (100 - energy) * 0.2;
+    case 'groom':
+      return 46 + affection * 0.2 + boredom * 0.17;
+    case 'yawn':
+      return (isNight(input.hour) ? 68 : 38) + (100 - energy) * 0.4;
   }
+}
+
+function isNight(hour?: number) {
+  return hour !== undefined && Number.isInteger(hour) && hour >= 0 && hour <= 23
+    && (hour >= 22 || hour < 6);
+}
+
+// Focus has its own clock. Its coffee cue becomes a quiet stretch overnight,
+// or a lapel adjustment for the conductor.
+export function workBreak(male: boolean, hour: number) {
+  return isNight(hour) ? 'stretch' : male ? 'groom' : 'coffee';
+}
+
+// The work timer remains authoritative. Skip missed gestures after sleep or a pause.
+export function focusGesture(previous: number, elapsed: number, remaining: number) {
+  if (previous < 0 || elapsed <= previous || elapsed - previous > 30000 || remaining < 60000) return;
+  const interval = 8 * 60000;
+  const slot = Math.floor(elapsed / interval);
+  if (slot <= Math.floor(previous / interval)) return;
+  return slot % 2 ? 'stretch' : 'coffee';
 }
 
 export function advanceLife(life: Life, input: LifeInput): { life: Life; act?: Act } {
@@ -177,7 +211,9 @@ export function advanceLife(life: Life, input: LifeInput): { life: Life; act?: A
   }
 
   if (!act && !input.busy && !focus && now - lastActAt >= IDLE_COOLDOWN) {
-    const idle: Act[] = ['wave', 'read', 'nap', 'music', 'ball', 'stretch', 'peek', 'proud', 'pout'];
+    // Missing or invalid hours retain a deterministic daytime default; callers
+    // supply local time explicitly rather than consulting the system clock here.
+    const idle = isNight(input.hour) ? NIGHT : input.male ? CONDUCTOR : SCIENTIST;
     act = pick(
       { ...life, energy, curiosity, affection, boredom, mischief, concentration, lastAct },
       input,

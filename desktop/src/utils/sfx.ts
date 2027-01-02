@@ -1,7 +1,13 @@
 /**
  * Local Web Audio cues. Audio data is synthesized in memory.
  */
-export type Cue = 'pat'|'poke'|'ball'|'sip'|'bite'|'music'|'wave'|'nap'|'read'|'equip'|'buy'|'reward'|'timer'|'lift'|'land'|'pack'|'open';
+export type Cue = 'pat'|'poke'|'ball'|'sip'|'bite'|'music'|'wave'|'nap'|'read'|'equip'|'buy'|'reward'|'timer'|'lift'|'land'|'pack'|'open'|'step';
+export type SfxCharacter = 'female' | 'male';
+let character: SfxCharacter = 'female';
+
+export function setSfxCharacter(next: SfxCharacter) {
+  character = next;
+}
 
 let context: AudioContext | undefined;
 let master: GainNode | undefined;
@@ -81,10 +87,13 @@ function makeVoice(ctx: AudioContext, opts: NoteOpts) {
   const bell = opts.voice === 'bell';
   const end = start + opts.dur * (bell ? 1.65 : 1);
 
-  osc.type = opts.voice === 'pop' || opts.voice === 'foley' ? 'triangle' : 'sine';
-
-  osc.frequency.setValueAtTime(Math.max(30, opts.freq), start);
-  if (opts.slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(30, opts.slideTo), end);
+  // Female leans glassy and lifted; male is rounder and slightly lower, without changing cue identity.
+  osc.type = character === 'female'
+    ? (opts.voice === 'pop' || opts.voice === 'foley' ? 'triangle' : 'sine')
+    : (opts.voice === 'pop' || opts.voice === 'foley' ? 'sine' : 'triangle');
+  const tone = character === 'female' ? 1.025 : .975;
+  osc.frequency.setValueAtTime(Math.max(30, opts.freq * tone), start);
+  if (opts.slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(30, opts.slideTo * tone), end);
 
   env.gain.setValueAtTime(0.0001, start);
   if (opts.voice === 'pop' || opts.voice === 'foley') {
@@ -163,17 +172,22 @@ function baseNote(cue: Cue): number {
     pat: 523.25, poke: 392.0, ball: 440.0, sip: 493.88, bite: 415.3,
     music: 523.25, wave: 466.16, nap: 329.63, read: 392.0, equip: 587.33,
     buy: 493.88, reward: 659.25, timer: 783.99,
-    lift: 349.23, land: 196.0, pack: 440.0, open: 587.33,
+    lift: 349.23, land: 196.0, pack: 440.0, open: 587.33, step: 164.81,
   };
   const jitter = 1 + (Math.random() - 0.5) * 0.04;
   return roots[cue] * jitter;
 }
 
+const variations = new Map<Cue, number>();
+
 function render(ctx: AudioContext, cue: Cue) {
-  const root = baseNote(cue);
+  // Advance only when a cue actually renders, not when a request is gated.
+  const variant = variations.get(cue) ?? 0;
+  variations.set(cue, (variant + 1) % 3);
+  const root = baseNote(cue) * [1, 1.045, .955][variant];
   const pan = (Math.random() - 0.5) * 0.3;
   const note = (freq: number, at: number, dur: number, gain: number, voice: Voice, extra: Partial<NoteOpts> = {}) =>
-    makeVoice(ctx, { freq, at, dur, gain, voice, pan, ...extra });
+    makeVoice(ctx, { freq, at, dur: dur * [1, .86, 1.12][variant], gain, voice, pan, ...extra });
 
   switch (cue) {
     case 'pat':
@@ -256,6 +270,11 @@ function render(ctx: AudioContext, cue: Cue) {
       note(root, 0, 0.36, 0.14, 'bell');
       note(root * .75, .17, .55, .14, 'bell');
       break;
+    case 'step':
+      // A deliberately tiny, rounded footfall for walk-triggered use.
+      noiseBurst(ctx, 0, .035, .008, pan, [520, 190]);
+      note(root * .48, 0, .055, .012, 'foley');
+      break;
   }
 }
 
@@ -275,7 +294,7 @@ export function playCue(cue: Cue) {
   } catch { /* No audio device, or WebView autoplay policy. */ }
 }
 
-// Clips are embedded in the build. A mute or new request invalidates pending decodes.
+// Clips are served from the app itself. A mute or new request invalidates pending decodes.
 let clipId = 0;
 let lastClip = -Infinity;
 const clips = new Map<string,AudioBuffer>();
@@ -289,7 +308,7 @@ export function stopReaction() {
     playing = undefined;
   }
 }
-export async function playReaction(data:string) {
+export async function playReaction(clip:string|(()=>string)) {
   try {
     const ctx = output();
     if (!ctx || performance.now()-lastClip<900) return;
@@ -297,15 +316,18 @@ export async function playReaction(data:string) {
     stopReaction();
     const id=clipId, generation=revision;
     if (ctx.state==='suspended') await ctx.resume();
+    const data=typeof clip==='function'?clip():clip;
     let buffer=clips.get(data);
     if (!buffer) {
-      // Vite serves asset URLs from the dev server and embeds data URLs for releases.
+      // Bundled assets and user-provided pack data are the only allowed sources.
       const url=new URL(data,location.href);
       if (url.protocol!=='data:' && url.origin!==location.origin) return;
       const bytes=url.protocol==='data:' ?
         Uint8Array.from(atob(data.split(',')[1]),ch=>ch.charCodeAt(0)).buffer :
         await (await fetch(url)).arrayBuffer();
       buffer=await ctx.decodeAudioData(bytes);
+      if (revision!==generation || id!==clipId) return;
+      if (clips.size>=4) clips.delete(clips.keys().next().value!);
       clips.set(data,buffer);
     }
     if (revision!==generation || id!==clipId || performance.now()-lastClip>500) return;

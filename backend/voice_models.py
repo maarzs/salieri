@@ -1,18 +1,33 @@
 """Local faster-whisper inventory and observed Hub download progress."""
 from pathlib import Path
+import re
 import threading
 
 MODELS = ("base", "small", "medium", "large-v3-turbo", "large-v3")
+_REPOS = {size: ("mobiuslabsgmbh" if size == "large-v3-turbo" else "Systran")
+          + "/faster-whisper-" + size for size in MODELS}
 _lock = threading.Lock()
 _progress = {}
 
 
 def installed(size):
-    from faster_whisper.utils import download_model
+    # Opening Settings must not import CTranslate2, NumPy or the audio codecs.
+    if size not in _REPOS:
+        return 0
+    from huggingface_hub.constants import HF_HUB_CACHE
+    return _cached_bytes(Path(HF_HUB_CACHE), size)
+
+
+def _cached_bytes(cache, size):
+    repo = cache / ("models--" + _REPOS[size].replace("/", "--"))
     try:
-        path = Path(download_model(size, local_files_only=True))
+        revision = (repo / "refs" / "main").read_text(encoding="ascii").strip()
+        if not re.fullmatch(r"[0-9a-f]{40}", revision):
+            return 0
+        path = repo / "snapshots" / revision
         files = [path / name for name in ("model.bin", "config.json", "tokenizer.json")]
-        if all(f.is_file() and f.stat().st_size for f in files) and any(path.glob("vocabulary.*")):
+        if all(f.is_file() and f.stat().st_size for f in files) and any(
+                f.is_file() and f.stat().st_size for f in path.glob("vocabulary.*")):
             return sum(f.stat().st_size for f in path.iterdir() if f.is_file())
     except (OSError, ValueError):
         pass
@@ -29,7 +44,6 @@ def progress(size):
 
 def ensure_model(size):
     """Use the very same cache and files that faster-whisper looks up."""
-    from faster_whisper.utils import _MODELS
     from huggingface_hub import snapshot_download
     from tqdm import tqdm
 
@@ -45,7 +59,7 @@ def ensure_model(size):
         if installed(size):
             return
         try:
-            snapshot_download(repo_id=_MODELS[size], allow_patterns=[
+            snapshot_download(repo_id=_REPOS[size], allow_patterns=[
                 "config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"
             ], tqdm_class=Progress)
             if not installed(size):

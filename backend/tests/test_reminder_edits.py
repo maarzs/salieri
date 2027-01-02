@@ -1,6 +1,7 @@
 """Regression tests for local reminder follow-up resolution."""
 
 from datetime import datetime, timedelta
+import time
 
 import pytest
 
@@ -107,7 +108,8 @@ async def test_indonesian_time_and_case(local_backend, prompt, hour, minute, day
 
 
 async def test_indonesian_relative(local_backend):
-    now = datetime.now().timestamp()
+    # Read the same clock as the scheduler without rounding to microseconds.
+    now = time.time()
     await _chat(local_backend, FakeWebSocket(), "ingatkan aku dalam 30 menit untuk minum air")
     saved = _only_reminder(local_backend)
     assert saved["message"] == "minum air"

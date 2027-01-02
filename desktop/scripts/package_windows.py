@@ -72,10 +72,13 @@ def main():
         archive.write(ROOT / "LICENSE", "LICENSE")
         archive.write(DESKTOP / "node_modules/three/LICENSE", "THREE-LICENSE.txt")
         archive.write(ROOT / "docs/VOICE.md", "VOICE.md")
+        for clip in ("clockwork", "chamber", "duet", *(f"{v}{i}" for v in "fm" for i in range(5))):
+            path = BACKEND / "stage" / (clip + ".wav")
+            archive.write(path, path.relative_to(ROOT))
         for name in FILES:
             archive.write(MODEL / name, Path("backend/speech_model") / name)
         # Package live source, never the stale backend copy in dist or local user files.
-        for pattern in ("*.py", "tools/*.py"):
+        for pattern in ("*.py", "tools/*.py", "tools/topics.tsv"):
             for path in sorted(BACKEND.glob(pattern)):
                 archive.write(path, path.relative_to(ROOT))
         add_runtime(archive, RUNTIME, Path("backend/python"))

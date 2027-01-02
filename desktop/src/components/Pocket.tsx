@@ -26,7 +26,8 @@ async function zipFiles(files:File[],signal:AbortSignal){
   }
 }
 
-export function Pocket({files,change,close,character,motion,outfit,error,setError}:{
+export function Pocket({files,change,close,character,motion,outfit,error,setError,night}:{
+  night:boolean;
   files:File[];change:(files:File[])=>void;close:()=>void;
   character:'male'|'female';motion?:'full'|'calm'|'still';outfit:Outfit;
   error:string;setError:(s:string)=>void;
@@ -85,7 +86,7 @@ export function Pocket({files,change,close,character,motion,outfit,error,setErro
     <header data-tauri-drag-region><strong>Pocket</strong>
       <span>{files.length} / 12 · {size(total)}</span>
       <button onClick={()=>{abort.current?.abort();close();}} aria-label="Close pocket"><Icon name="close"/></button></header>
-    <section className="pocket-scene">
+    <section className="pocket-scene" data-night={night}>
       <Mascot character={character} motionMode={motion} size="call" outfit={outfit}
         isSpeaking={false} emotion={result?'happy':error?'concerned':over?'surprised':'neutral'} job={job}/>
       <div role="status">{over?'I’ll catch it!':busy?busy+'…':result?(result.name.endsWith('.zip')?'All packed!':'Picture ready!'):error?'That one won’t fit.':visible?'I’ve got it.':'Drop files here.'}</div>

@@ -1,7 +1,7 @@
 .settings-panel .preferences-tabs {
   flex: none;
-  grid-template-columns: 1fr 1.2fr .9fr 1fr 1fr;
-  gap: 3px;
+  grid-template-columns: 1fr 1.22fr .88fr 1fr 1fr;
+  gap: 2px;
   padding: 7px 10px 0;
   border-bottom: 1px solid var(--brass, var(--line));
   background: repeating-linear-gradient(90deg, transparent 0 3px, color-mix(in srgb, var(--ink) 3%, transparent) 3px 4px), var(--binding, var(--lift));
@@ -14,23 +14,34 @@
   line-height: 1.3;
   font-size: 12px;
   font-weight: 550;
-  color: var(--ink);
-  background: var(--lift);
-  border: 1px solid var(--line);
+  color: #fff5dc;
+  background: transparent;
+  border: 1px solid transparent;
   border-bottom: 0;
-  border-radius: 5px 5px 0 0;
+  border-radius: 8px 8px 0 0;
   outline-offset: -3px;
 }
+.settings-panel .preferences-tabs button[aria-pressed=false]:hover { background: #0002; }
+.settings-panel .preferences-tabs [aria-pressed=false]:focus-visible { outline-color:#fff5dc; }
+.settings-panel .preferences-tabs [aria-pressed=true] svg { color:var(--brass); }
 .settings-panel .preferences-tabs [aria-pressed=true] {
+  border-color: var(--brass);
+  margin-bottom: -1px;
   background: var(--surface);
   color: var(--ink);
-  box-shadow: inset 0 2px var(--brass, var(--mint));
+  box-shadow: inset 0 2px var(--brass), 1px -1px 4px #0002;
   font-weight: 650;
 }
 .settings-panel .preferences-tabs button:focus-visible {
   outline: 2px solid var(--mint);
 }
-.settings-panel .settings-form { min-width: 0; scroll-padding: 14px; }
+.settings-panel .settings-form { min-width: 0; scroll-padding: 14px; overscroll-behavior: contain; }
+.settings-panel .settings-section :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+.settings-panel .settings-section :is(input, select, textarea) { max-width: 100%; }
+.settings-panel .settings-section :is(h2, label, small) { overflow-wrap: anywhere; }
 .settings-panel .settings-section { gap: 12px; padding-block: 14px 18px; }
 .settings-panel .preferences-heading, .settings-panel .model-heading {
   display: flex;
@@ -153,17 +164,19 @@
 
 /* Study drawer: keep the index fixed while the existing form scrolls. */
 .settings-panel .settings-form {
-  background: var(--surface);
-  box-shadow: inset 4px 0 color-mix(in srgb, var(--binding, var(--line)) 65%, var(--surface));
+  background: repeating-linear-gradient(to bottom,transparent 0 5px,#fff5dc85 5px 8px) 3px 0 / 1px 100% no-repeat,
+    linear-gradient(to right,var(--binding) 7px,var(--surface) 7px);
 }
-.settings-panel .settings-section {
-  border-bottom: 1px solid var(--line);
+.settings-panel .settings-section + .settings-section {
+  border-top: 1px solid color-mix(in srgb, var(--brass) 35%, var(--line));
 }
 .settings-panel .settings-section > h2,
 .settings-panel .preferences-heading h2,
 .settings-panel .model-heading h2 {
   font-family: var(--display, Georgia, serif);
   font-weight: 600;
+  font-size: 20px;
+  line-height: 1.25;
 }
 .settings-panel .profiles,
 .settings-panel .usage {

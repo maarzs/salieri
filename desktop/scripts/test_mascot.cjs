@@ -20,7 +20,7 @@ function load(name) {
 
 const { motion } = load('rigMotion');
 const { perform, gaitAt } = load('puppet');
-const { hitsRig } = load('mascotRig');
+const { hitsRig, edgePeek, footContacts } = load('mascotRig');
 const idle = { x: 0, y: 0, near: false, drag: 0, pokes: 0, pokeAt: -100,
   status: 'idle', mood: 'neutral', still: false };
 
@@ -42,6 +42,80 @@ test('sleep, surprise, irritation and a return to rest', () => {
   for (let t = .16; t < .86; t += .04) step(t, idle);
   assert.ok(step(.86, idle).closed < .01);
   assert.equal(step(2.5, idle).grumpy, false);
+});
+
+test('a parked cursor releases attention without losing the next movement', () => {
+  const step = motion(false, () => .4);
+  const near = {...idle, x: .64, y: -.29, near: true};
+  assert.ok(step(0,near).x > .5);
+  for (let n=1;n<80;n++) step(n/20,near);
+  const calm = step(4,near);
+  assert.ok(!calm.near && !calm.fast && Math.abs(calm.x)<.1 && Math.abs(calm.y)<.05);
+  const moved = step(4.1,{...near,x:-.68});
+  assert.ok(moved.near && moved.fast && moved.x<-.4);
+  assert.equal(step(4.2,{...near,still:true}).fast,false);
+  const thinking=step(4.3,{...near,status:'thinking'});
+  assert.ok(thinking.curious && thinking.y<-.5);
+});
+
+test('a poke earns a side glance without forcing a happy expression',()=>{
+  const scientist=motion(false,()=>.4);
+  const tap={...idle,near:true,pokeAt:0,pokes:1};
+  assert.equal(scientist(.11,tap).shocked,false);
+  assert.ok(scientist(.95,tap).x<-.2);
+  assert.equal(motion(true,()=>.4)(.11,tap).shocked,true);
+  const reaction=male=>motion(male,()=>.4)(.91,{...idle,pokeAt:0,pokes:1});
+  assert.ok(reaction(false).x<0 && reaction(true).x>0);
+  assert.equal(reaction(false).happy,false);
+  assert.equal(reaction(true).happy,false);
+});
+
+test('repeated pokes narrow the eyes before a full pout', () => {
+  const stages=[1,2,3].map(pokes=>motion(false,()=>.4)(.32,{...idle,pokeAt:0,pokes}));
+  assert.deepEqual(stages.map(p=>p.grumpy),[false,false,true]);
+  assert.ok(stages[0].closed<stages[1].closed && stages[1].closed<stages[2].closed);
+  assert.ok(stages[0].smile>stages[1].smile && stages[1].smile>stages[2].smile);
+});
+
+test('a perch peek looks below the ledge, alternates sides and defers to interaction', () => {
+  const base=motion(false,()=>.4)(0,idle);
+  const left={...base},right={...base};
+  assert.equal(edgePeek({...base},.3),false);
+  assert.equal(edgePeek(left,2.15),true);
+  assert.equal(edgePeek(right,20.15),true);
+  assert.ok(left.x<-.7 && right.x>.7 && left.y>.8 && left.nod>base.nod);
+  assert.equal(edgePeek({...base,near:true},2.15),false);
+  assert.equal(edgePeek({...base,asleep:true},2.15),false);
+});
+
+test('footfall cues follow displacement, not frames, and reset between walks', () => {
+  const contact=footContacts();
+  const {walkSample}=load('../utils/stride');
+  for (const direction of [-1,1]) {
+    let count=0;
+    for(let i=0;i<101;i++) {
+      const frame=walkSample(direction*184*.32,0,i/100,1);
+      count+=Number(contact(frame.passing));
+      assert.equal(contact(frame.passing),false);
+    }
+    assert.equal(count,2);
+    assert.equal(contact(),false);
+  }
+  contact(-.6);
+  contact();
+  assert.equal(contact(.8),false);
+});
+
+test('a short drag carries momentum and promptly settles after release', () => {
+  const {carrySpring}=load('../utils/gestures');
+  for(const sign of [-1,1]){
+    const move=carrySpring();
+    let angle=0;
+    for(let t=0;t<=100;t+=10) angle=move(t,1600*sign,true);
+    assert.ok(angle*sign>.05 && Math.abs(angle)<=.2);
+    for(let t=110;t<=850;t+=10) angle=move(t,0,false);
+    assert.ok(Math.abs(angle)<.001);
+  }
 });
 
 test('speech shape and silence control jaw, reduced motion holds one pose', () => {
@@ -71,6 +145,21 @@ test('hit region reads the current alpha using canvas to CSS scale', () => {
   opaque = false;
   assert.equal(hitsRig(root, 110, 70), false);
   assert.equal(hitsRig(root, 220, 70), false);
+});
+
+test('food and drink props use the same sip phase as the eyes and mouth',()=>{
+  const base=motion(false,()=>.3)(0,idle);
+  for(const activity of ['coffee','tea','cake','berry']){
+    const pose=(time,still=false)=>perform(base,{activity,time,still});
+    assert.equal(pose(.8).sip,0);
+    const atMouth=pose(2.25);
+    assert.equal(atMouth.sip,1);
+    assert.equal(atMouth.closed,1);
+    assert.ok(atMouth.jaw>.1);
+    assert.equal(pose(3.5).sip,0);
+    assert.equal(pose(2.25,true).sip,0);
+  }
+  assert.equal(perform(base,{activity:'read',time:1,still:false}).sip,0);
 });
 
 test('media sway yields to reduced motion', () => {

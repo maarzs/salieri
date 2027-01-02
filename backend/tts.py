@@ -1,6 +1,7 @@
 """Local character speech. Model assets are installed at build time only."""
 import asyncio
 import base64
+from datetime import datetime
 from functools import lru_cache
 import io
 import logging
@@ -11,9 +12,19 @@ import textwrap
 import threading
 import wave
 
+from idle_cache import IdleCache
+
 logger = logging.getLogger("salieri.tts")
 MODEL_DIR = Path(__file__).resolve().parent / "speech_model"
 _inference = threading.Lock()
+
+
+def _release_voice():
+    _style.cache_clear()
+    _load_synth.cache_clear()
+
+
+_voice_cache = IdleCache(_inference, _release_voice)
 
 
 def spoken_text(text: str) -> str:
@@ -63,11 +74,22 @@ def _raise_pitch(data, ratio):
     return np.interp(np.arange(0, samples.size, ratio), np.arange(samples.size), filtered)
 
 
+def _expression(text, voice, hour):
+    """Small variations in pacing, register and volume. No text is sent out."""
+    if hour >= 22 or hour < 6:
+        return .91, .975, .76
+    if text.endswith("?"):
+        return .96, 1.045 if voice == "F4" else 1.025, 1.
+    if text.endswith("!"):
+        return (1.035, 1.025, 1.) if voice == "F4" else (.95, 1.04, 1.)
+    return 1., 1., 1.
+
+
 def _render(text, voice, speed, language):
     import numpy as np
 
     # One session shared by chat, reminders, previews and calls.
-    with _inference:
+    with _voice_cache.use():
         synth = _load_synth()
         _, unsupported = synth.model.text_processor.validate_text(text)
         if unsupported:
@@ -75,19 +97,49 @@ def _render(text, voice, speed, language):
         if not text:
             return b"", synth.sample_rate
         model_speed, pitch = _chibi_delivery(voice, speed)
-        data, _ = synth.synthesize(text, _style(voice), lang=language, total_steps=6, speed=model_speed)
-        data = _raise_pitch(data, pitch)
+        pace, lift, volume = _expression(text, voice, datetime.now().hour)
+        data, _ = synth.synthesize(text, _style(voice), lang=language, total_steps=6,
+                                   speed=max(.7, min(2., model_speed * pace / lift)))
+        data = _raise_pitch(data, pitch * lift) * volume
         return (np.clip(data, -1, 1) * 32767).astype("<i2").tobytes(), synth.sample_rate
 
 
 class TTSEngine:
     def __init__(self):
         self.engine = "bundled"
+        self.local_only = True
+        self.eleven_key = self.eleven_female = self.eleven_male = ""
+        self.eleven_model = "eleven_flash_v2_5"
         self.speaker = 1
         self.voice = "F4"
         self.rate = "-5%"
         self.language = "en"
         self.enabled = os.getenv("SALIERI_TTS_ENABLED", "true").lower() not in ("false", "0", "no")
+
+    def configure_output(self, settings):
+        self.local_only = bool(settings.get("local_only", True))
+        self.eleven_key = settings.get("eleven_key", "")
+        self.eleven_female = settings.get("eleven_female", "")
+        self.eleven_male = settings.get("eleven_male", "")
+        self.eleven_model = settings.get("eleven_model", "eleven_flash_v2_5")
+
+    @property
+    def cloud(self):
+        voice_id = self.eleven_male if self.voice == "M4" else self.eleven_female
+        return self.engine == "elevenlabs" and not self.local_only and bool(self.eleven_key and voice_id)
+
+    @property
+    def speed(self):
+        return max(.7, min(1.75, 1 + int(self.rate[:-1]) / 100))
+
+    async def stream(self, text):
+        if not self.cloud or not self.enabled:
+            return
+        from eleven_voice import stream_speech
+        voice = self.eleven_male if self.voice == "M4" else self.eleven_female
+        async for packet in stream_speech(spoken_text(text), voice, self.eleven_key,
+                                          self.eleven_model, self.speed):
+            yield packet
 
     def set_enabled(self, enabled: bool) -> bool:
         self.enabled = bool(enabled)
@@ -102,10 +154,27 @@ class TTSEngine:
     async def generate(self, text: str) -> str | None:
         if not self.enabled or not text.strip():
             return None
-        speed = max(.7, min(1.75, 1 + int(self.rate[:-1]) / 100))
+        speed = self.speed
         voice, language = self.voice, self.language
         try:
-            if self.engine != "bundled":
+            if self.cloud:
+                # Single-file previews. Normal conversation uses stream() directly.
+                with io.BytesIO() as buf:
+                    with wave.open(buf, "wb") as wav:
+                        wav.setnchannels(1)
+                        wav.setsampwidth(2)
+                        wav.setframerate(24000)
+                        async for packet in self.stream(text):
+                            with wave.open(io.BytesIO(base64.b64decode(packet["audio"]))) as part:
+                                wav.writeframesraw(part.readframes(part.getnframes()))
+                        if not wav.getnframes():
+                            return None
+                    return base64.b64encode(buf.getvalue()).decode("ascii")
+            if self.engine == "qwen" and language == "en":
+                from enhanced_voice import installed, synthesize
+                if installed():
+                    return await synthesize(spoken_text(text), voice, speed)
+            if self.engine not in ("bundled", "elevenlabs", "qwen"):
                 from local_voice import synthesize
                 return await synthesize(self.engine, self.speaker, spoken_text(text), speed)
             # Bound each inference so cancelled turns stop queuing work quickly.
@@ -151,6 +220,13 @@ def reading_parts(text: str, limit: int = 440) -> list[str]:
 async def tts_packet(engine, text: str):
     if not engine.enabled:
         return None
+    if getattr(engine, "engine", None) == "puff":
+        # The desktop uses Voice Studio's exact waveform renderer. Send just
+        # the phrase and the voice choice, including any character pack override.
+        phrase = spoken_text(text)[:240]
+        if not phrase:
+            return None
+        return {"type": "tts_audio", "puff": {"text": phrase, "male": engine.voice == "M4"}}
     audio = await engine.generate(text)
     return {"type": "tts_audio", "audio": audio} if audio else None
 
@@ -166,11 +242,13 @@ class SpeechQueue:
         self.worker = None
         self.offset = 0
         self.sentences = 0
+        self.puff_sent = False
 
     def feed(self, reply):
         # Keep code blocks together for spoken_text. Limit requests for long,
         # punctuation-heavy answers, speaking the remainder as one segment.
-        if not self.turn or not self.engine.enabled or self.sentences >= 7:
+        if (not self.engine.enabled or self.sentences >= 7
+                or getattr(self.engine, "engine", None) == "puff"):
             return
         rest = reply[self.offset:]
         start = 0
@@ -194,24 +272,42 @@ class SpeechQueue:
             part = await self.parts.get()
             if part is None:
                 return True
-            packet = await asyncio.wait_for(tts_packet(self.engine, part), timeout=30)
-            if not packet:
-                return False
-            if self.turn:
-                # The worker is a child task. Tag explicitly, even if the
-                # WebSocket concurrently starts a different microphone turn.
-                packet.update(voice_turn=self.turn, segment=True)
-            await self.send(packet)
+            if getattr(self.engine, "cloud", False):
+                async for packet in self.engine.stream(part):
+                    await self._send(packet)
+            else:
+                for segment in reading_parts(part, 180):
+                    packet = await asyncio.wait_for(tts_packet(self.engine, segment), self._timeout())
+                    if not packet:
+                        return False
+                    await self._send(packet)
+
+    def _timeout(self):
+        return 120 if getattr(self.engine, "engine", None) == "qwen" else 45
+
+    async def _send(self, packet):
+        if self.turn:
+            packet.update(voice_turn=self.turn, segment=True)
+        await self.send(packet)
 
     async def finish(self, reply):
         if not self.engine.enabled:
             return False
+        if getattr(self.engine, "engine", None) == "puff":
+            # One short utterance for the whole message, regardless of token boundaries.
+            if self.puff_sent:
+                return True
+            packet = await tts_packet(self.engine, reply)
+            if packet:
+                self.puff_sent = True
+                await self._send(packet)
+            return bool(packet)
         rest = reply[self.offset:].strip()
         if rest:
             self.parts.put_nowait(rest)
         self.parts.put_nowait(None)
         try:
-            return await asyncio.wait_for(self.worker or self._run(), timeout=30)
+            return await asyncio.wait_for(self.worker or self._run(), timeout=self._timeout())
         except Exception as exc:
             logger.warning("Speech unavailable (%s)", type(exc).__name__)
             return False

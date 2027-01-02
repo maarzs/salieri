@@ -13,10 +13,20 @@ function load(name){
   new Function('exports','require',outputText)(result,require);
   return result;
 }
-const {advanceLife,createLife}=load('companionLife');
+const {advanceLife,createLife,focusGesture,workBreak}=load('companionLife');
 const {parseCheckIn,readCheckIns,milestone,isCheckInRequest}=load('checkIns');
 const {validatePocket,packPocket}=load('pocketFiles');
 const start=new Date(2026,11,31,20,30).getTime();
+
+test('focus gestures follow elapsed work once, without catching up or interrupting the finish',()=>{
+  const slot=8*60000;
+  assert.equal(focusGesture(slot-3000,slot+7000,slot),'stretch');
+  assert.equal(focusGesture(slot*2-500,slot*2,slot),'coffee');
+  assert.equal(focusGesture(slot,slot+5000,slot),undefined);
+  assert.equal(focusGesture(0,slot*2,slot),undefined);
+  assert.equal(focusGesture(slot-3000,slot,20000),undefined);
+  assert.equal(focusGesture(slot+3000,slot,slot),undefined);
+});
 
 test('English and Indonesian check-ins roll over the year and keep names',()=>{
   for(const [s,h] of [
@@ -97,6 +107,71 @@ test('idle actions adapt to attention without interrupting work or repeating',()
       state=life;
     }
     assert.ok(seen.size>=4,[...seen].join(','));
+  }
+});
+
+function sampleIdles(male,hour){
+  const origin=Date.UTC(2026,0,15,hour);
+  let state=createLife(origin,male);
+  const acts=[];
+  for(let step=1;step<=56;step++){
+    const now=origin+step*53000;
+    const input={now,male,hour,energy:[82,55,68,36,74][step%5],bond:50,
+      near:step%3===0,busy:false,focus:false};
+    for(const guard of ['busy','focus']){
+      assert.equal(advanceLife(state,{...input,[guard]:true}).act,undefined,
+        `${guard} at hour ${hour}`);
+    }
+    const {life,act}=advanceLife(state,input);
+    if(act){
+      assert.notEqual(act,acts[acts.length-1],`repeated idle at hour ${hour}`);
+      assert.ok(now-state.lastActAt>=40000,`early idle at hour ${hour}`);
+      assert.equal(advanceLife(life,{...input,now:now+39999}).act,undefined,
+        `cooldown at hour ${hour}`);
+      acts.push(act);
+    }
+    state=life;
+  }
+  assert.ok(acts.length>=8,`too few idles for ${male ? 'conductor' : 'scientist'} at hour ${hour}`);
+  return acts;
+}
+
+test('daytime idles mix character signatures with grooming and existing acts',()=>{
+  for(const male of [false,true]){
+    const signature=male?'music':'coffee';
+    const seen=new Set();
+    for(const hour of [6,12,21]){
+      const acts=sampleIdles(male,hour);
+      assert.ok(acts.includes(signature),`${signature} missing at hour ${hour}: ${acts.join(',')}`);
+      const signaturePair=male ? ['music','proud'] : ['coffee','read'];
+      assert.ok(acts.includes(signaturePair[1]),signaturePair[1]);
+      assert.ok(acts.filter(a=>signaturePair.includes(a)).length>acts.length/3,'signature acts should be common');
+      for(const act of acts)seen.add(act);
+    }
+    assert.ok(seen.has('groom'),`${signature} character never grooms`);
+    assert.ok(seen.size>=4,[...seen].join(','));
+    if(male)assert.ok(!seen.has('coffee'),'coffee is the scientist’s signature');
+    else assert.ok(!seen.has('music'),'music is the conductor’s signature');
+  }
+});
+
+test('night idles favor sleepy moments without coffee, ball or music',()=>{
+  for(const male of [false,true]){
+    for(const hour of [22,23,0,5]){
+      const acts=sampleIdles(male,hour);
+      const label=`${male ? 'conductor' : 'scientist'} at hour ${hour}: ${acts.join(',')}`;
+      assert.ok(!acts.some(a=>['ball','music','coffee'].includes(a)),label);
+      assert.equal(workBreak(male,hour),'stretch');
+      assert.ok(acts.includes('yawn')&&acts.includes('nap'),label);
+      assert.ok(acts.filter(act=>act==='yawn'||act==='nap').length>acts.length/2,label);
+    }
+  }
+});
+
+test('daytime focus breaks have a signature and do not alter the focus timer',()=>{
+  for(const hour of [6,12,21]){
+    assert.equal(workBreak(false,hour),'coffee');
+    assert.equal(workBreak(true,hour),'groom');
   }
 });
 

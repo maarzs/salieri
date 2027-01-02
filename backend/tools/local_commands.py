@@ -8,7 +8,7 @@ import time
 from tools.reminders import parse_reminder_intent, parse_time
 from tools.arithmetic import calculate
 from tools.phrasing import mentions_repeat, normalize_request, recurring_request, repeat_clock, repeat_schedule
-from tools.proposals import Draft
+from tools.proposals import Draft, Review
 from tools.recall import recall_query
 from tools.routines import routines
 from tools.routine_commands import routine_command
@@ -36,9 +36,14 @@ def _id_number(match):
     return str(10 * digit + _WORDS.get(match[3], 0))
 
 
+# A bare ordinal ("the second one") isn't evidence for a timer.
+DURATION_UNIT = re.compile(r"\b(?!second\b)(?=\w{2,}\b)(?:" +
+                           "|".join(_UNITS[k] for k in (3600, 60, 1)) + r")\b", re.I)
 _PART = re.compile(r"(\d{1,9}(?:\.\d{1,3})?)\s*-?\s*(" + "|".join(_UNITS.values()) + r")(?=\d|\s|,|$)", re.I)
 _TIMER = r"(?:timer|countdown|count down)"
+TIMER_SUBJECT = re.compile(rf"\b{_TIMER}s?\b", re.I)
 _START = r"(?:set|start|run|create|begin|make|put on|pasang|atur|mulai|jalankan|buat)"
+START_REQUEST = re.compile(rf"\b{_START}\b", re.I)
 _HINT = "How long should the timer run? Try “start a 30 second timer” or “timer 1m 30s”."
 
 
@@ -122,30 +127,37 @@ def _remember_timer(store, ident):
     store.pending = time.monotonic() + 120, f"timer-ref:{ident}"
 
 
+_CORRECTION_CUE = r"(?:(?:(?:no|sorry)[, ]+)?i meant|(?:bukan[, ]+)?maksudku|actually|wait|on second thought)[, ]+|no, "
+
+
 def _timer_followup(cmd, store, memory, ident):
     reply = _correction(cmd).removesuffix(" instead")
     # A duration replaces time left only with an explicit correction cue.
     reset = re.fullmatch(r"(?:make (?:it|that)|(?:change|reset|set) (?:it|that) to) (.+)", reply)
     remaining = duration(reset[1]) if reset else None
-    if not reset and (cmd.endswith(" instead") or re.match(r"^(?:actually|i meant|no,|on second thought)[, ]", cmd)):
+    if not reset and (cmd.endswith(" instead") or (not re.match(r"wait[, ]", cmd) and re.match(_CORRECTION_CUE, cmd))):
         remaining = duration(reply)
     extra = re.fullmatch(r"(?:give (?:it|that) (?:another |an extra )?|extend (?:it|that) by |add (?:another |an extra )?)(.+?)(?: to it)?", reply)
     seconds = duration(extra[1]) if extra else None
+    shorter = re.fullmatch(r"take (.+) off (?:it|that|the timer)|(?:shorten (?:it|that) by |"
+                           r"kurangi(?: waktunya)? )(.+)|subtract (.+) from (?:it|that)", reply)
+    reduction = duration(next(part for part in shorter.groups() if part)) if shorter else None
     change = re.fullmatch(r"(pause|resume|continue|cancel|stop) (?:it|that|that one)", reply)
-    if not remaining and not seconds and not change and cmd not in ("how much longer", "how long left", "how much longer on it",
+    if not remaining and not seconds and not reduction and not change and cmd not in ("how much longer", "how long left", "how much longer on it",
                                   "how much time does it have left", "berapa lama lagi"):
         return None
     rows = [r for r in store.list_reminders() if r["kind"] == "timer" and r["id"] == ident]
     if not rows:
         return Result("That timer is no longer running.")
-    if remaining:
-        event = organize(dict(action="reset_timer", id=ident, seconds=remaining), store, memory)
-        if event.get("error"):
-            return Result(event["error"], event)
+    if remaining or reduction:
+        action = "shorten" if reduction else "reset_timer"
+        event = organize(dict(action=action, id=ident, seconds=reduction or remaining), store, memory)
         _remember_timer(store, ident)
         label = rows[0]["label"] or f"Timer #{ident}"
         state = " (still paused)" if rows[0]["paused"] is not None else ""
-        return Result(f"{label} reset to {describe(remaining)}{state}.", event)
+        message = (f"Took {describe(reduction)} off {label}" if reduction
+                   else f"{label} reset to {describe(remaining)}")
+        return Result(event.get("error", f"{message}{state}."), event)
     if seconds:
         return dispatch(f"extend timer #{ident} by {seconds} seconds", store, memory)
     if change:
@@ -160,6 +172,7 @@ class Reference:
     ids: tuple[int, ...]
     action: str = ""
     lookup: bool = False
+    after_clock: bool = False
 
 
 def _focus(store, kind, ids, action="", lookup=False):
@@ -170,11 +183,30 @@ def _focus(store, kind, ids, action="", lookup=False):
 def _resolve(text, store, memory, ref):
     """Resolve short replies against the exact ordered ids seen in this chat."""
     initial = text
-    text = re.sub(r"^(?:actually|no|wait|on second thought|i meant)[, ]+", "", text, flags=re.I)
+    text = re.sub(rf"^(?:{_CORRECTION_CUE}|no[, ]+)", "", text, flags=re.I)
     cmd = text.lower().removesuffix(" instead")
-    if ref.kind == "reminder" and len(ref.ids) == 1 and not (ref.action or ref.lookup):
+    immediate = len(ref.ids) == 1 and not (ref.action or ref.lookup)
+    corrected = text != initial or text.lower().endswith(" instead")
+    if immediate and ref.kind in ("task", "reminder"):
+        # Indonesian clock edits retain the original date when it is omitted.
+        indo = re.fullmatch(r"(?:(ubah|ganti|pindah(?:kan)?) (?:ke |jadi )?)?"
+                            r"(?:(hari ini|besok|lusa)(?: |$))?((?:jam|pukul) .+)?", cmd)
+        if indo and (corrected or indo[1] or indo[3]):
+            day = {"hari ini": "today", "besok": "tomorrow", "lusa": "day after tomorrow"}.get(indo[2], "")
+            clock = repeat_clock(indo[3]) if indo[3] else ""
+            if clock is not None and (clock or day):
+                cmd = "make it " + (day + " " + clock).strip()
+        if ref.kind == "task" and corrected and cmd in ("today", "tomorrow"):
+            cmd = "make it " + cmd
+    if ref.kind == "reminder" and immediate:
+        if cmd in ("what did i just ask you to remind me about", "when will you remind me",
+                   "when is that", "when is it", "what time was that", "kapan kamu ingatkan aku"):
+            rows = [r for r in store.list_reminders() if r["kind"] == "reminder" and r["id"] == ref.ids[0]]
+            if not rows:
+                return Result("That reminder is no longer scheduled.")
+            _focus(store, "reminder", [ref.ids[0]])
+            return Result(_list(rows))
         # Distinguish an immediate correction from a number selecting a list item.
-        corrected = text != initial or text.lower().endswith(" instead")
         if (corrected and repeat_schedule(cmd)) or cmd.startswith("repeat it "):
             cmd = "make it " + cmd.removeprefix("repeat it ")
         if (corrected or cmd.startswith("at ")) and re.fullmatch(
@@ -216,7 +248,7 @@ def _resolve(text, store, memory, ref):
         cmd = text.lower()
     rename = re.fullmatch(rf"(?:rename (?:it|that|this|(?:the|this|that) {ref.kind})|"
                           r"(?:change|update) (?:its|the) (?:title|name)) to (.+)", text, re.I)
-    subject = r"(?:it|that|this|that one|that task|that reminder|that note)"
+    subject = rf"(?:it|that|this|that one|that {ref.kind})"
     complete = re.fullmatch(rf"(?:mark {subject} (?:as )?(?:done|complete|finished)|"
                             rf"(?:complete|finish|check off) {subject}|check {subject} off|"
                             rf"(?:i'm done with|i finished) {subject}|(?:undo|reopen)(?: {subject})?|sudah selesai)", cmd)
@@ -225,6 +257,8 @@ def _resolve(text, store, memory, ref):
     reminder = re.fullmatch(rf"(?:remind me (?:about|of)|nudge me about) {subject}((?: (?:in|at|tomorrow)\b.*)?)", cmd)
     convert = re.fullmatch(rf"(?:turn {subject} into a task|add {subject} to my (?:tasks|to-do list))(?: (?:for )?(today|tomorrow))?", cmd)
     cancel = re.fullmatch(rf"cancel {subject}", cmd)
+    if ref.after_clock and not move:
+        return None
     if not (rename or complete or move or reminder or convert or cancel or cmd == "it" and select):
         return None
     if complete and ref.kind != "task" or cancel and ref.kind != "reminder":
@@ -262,8 +296,8 @@ def _resolve(text, store, memory, ref):
         return dispatch(f"cancel reminder #{ident}", store, memory)
     if move:
         when = move[1]
-        if ref.kind == "task" and when in ("today", "tomorrow", "besok"):
-            day = date.today() + timedelta(days=int(when != "today"))
+        if ref.kind == "task" and when in ("today", "tomorrow", "besok", "day after tomorrow"):
+            day = date.today() + timedelta(days={"today": 0, "day after tomorrow": 2}.get(when, 1))
             event = organize(dict(action="edit_task", id=ident, title=title, day=day.isoformat()), store, memory)
             _focus(store, ref.kind, [ident])
             return Result(event.get("error", f"Moved “{title}” to {day}."), event)
@@ -354,7 +388,7 @@ def _schedule_topic(topic, when, store):
 def _correction(text):
     if re.fullmatch(r"no, thank(?:s| you)", text, re.I):
         return "no"
-    reply = re.sub(r"^(?:(?:actually|wait|on second thought|i meant)[, ]+|no, )", "", text, flags=re.I)
+    reply = re.sub(rf"^(?:{_CORRECTION_CUE})", "", text, flags=re.I)
     return re.sub(r",? instead$", "", reply, flags=re.I) if reply != text else text
 
 
@@ -405,6 +439,11 @@ def _confirm(draft, cmd, store, memory):
     if cmd not in ("yes", "yes please", "yeah", "yeah go ahead", "yes go ahead", "yep", "sure", "okay", "ok", "please do", "do it", "go ahead",
                    "sounds good", "confirm", "add it", "ya", "iya", "boleh", "lanjut"):
         return None
+    if isinstance(draft, Review):
+        if cmd == "add it" and not draft.data["action"].startswith("add_"):
+            return Result("That was a different change. Nothing changed.")
+        from tools.assisted import commit
+        return commit(draft, store, memory)
     if draft.kind == "timer":
         seconds = int(draft.when)
         return _create(store, f"Time’s up! {draft.title or describe(seconds)}", time.time()+seconds,
@@ -451,10 +490,15 @@ def _planner(text, store, memory):
         return Result(event.get("error", response), event)
 
     question = cmd.replace("’", "'")
-    if re.fullmatch(r"what (?:do i (?:have|need) to do|do i have (?:on|planned|scheduled)|do i have) today"
-                    r"|what(?:'s| is) on my (?:plate|schedule|list)(?: for)? today"
-                    r"|(?:apa )?(?:jadwal|tugas)(?: saya| aku)? hari ini", question):
-        cmd = "show my agenda today"
+    agenda = re.fullmatch(
+        r"(?:(?:show me |tell me )?what (?:do i (?:have|need) to do|do i have(?: on| planned| scheduled| going on)?)"
+        r"|(?:show me |tell me )?what(?:'s| is) on my (?:plate|schedule|list|calendar|agenda)"
+        r"|do i have anything(?: planned| scheduled| going on)?|anything(?: planned| scheduled| on my plate)?)"
+        r"(?: for)? (today|tomorrow)|(?:apa )?(?:jadwal|tugas)(?: saya| aku)? (hari ini|besok)", question)
+    if agenda:
+        cmd = "show my agenda " + ("tomorrow" if (agenda[1] or agenda[2]) in ("besok", "tomorrow") else "today")
+    if question in ("what did i miss", "catch me up", "give me a rundown of my day", "morning briefing"):
+        cmd = "brief me"
     routine = routine_command(text, store, memory)
     if routine:
         return Result(*routine)
@@ -558,14 +602,17 @@ def _planner(text, store, memory):
         if item["done"] != cmd.startswith("reopen"):
             return Result("That task is already in that state.")
         return run(("Reopened " if item["done"] else "Completed ")+item["title"]+".", "toggle_task", id=item["id"])
-    if re.fullmatch(r"(?:(?:show(?: me)?|list|what are|what's|what is)(?: on)? )?(?:(?:my|the|today's|daily|open) )*(?:tasks|agenda|to-do list|todo list)(?: for today| today)?", cmd):
+    if re.fullmatch(r"(?:(?:show(?: me)?|list|what are|what's|what is)(?: on)? )?(?:(?:my|the|today's|tomorrow's|daily|open) )*(?:tasks|agenda|to-do list|todo list)(?: (?:for )?(?:today|tomorrow))?", cmd):
+        tomorrow = "tomorrow" in cmd
+        selected = (date.today()+timedelta(days=1)).isoformat() if tomorrow else today
         daily = "today" in cmd or "agenda" in cmd
-        visible = [t for t in tasks(store) if not t["done"] and (not daily or t["day"] <= today)]
+        visible = [t for t in tasks(store) if not t["done"] and
+                   (t["day"] == selected if tomorrow else not daily or t["day"] <= today)]
         _focus(store, "task", [t["id"] for t in visible], lookup=True)
         lines = [f"Task #{t['id']} · {t['title']}" + ("" if t["day"] == today else f" · {t['day']}")
                  for t in visible]
         if "agenda" in cmd:
-            items = [r for r in store.list_reminders() if r["kind"]=="reminder" and datetime.fromtimestamp(r["fire_at"]).date().isoformat() == today]
+            items = [r for r in store.list_reminders() if r["kind"]=="reminder" and datetime.fromtimestamp(r["fire_at"]).date().isoformat() == selected]
             if items:
                 if visible:
                     store.pending = None  # mixed agenda: "it" is ambiguous
@@ -629,6 +676,7 @@ def _planner(text, store, memory):
 def _clock(cmd):
     """Only answer whole local-clock questions. Never substitute for another city or event."""
     query = cmd.replace("’", "'").removeprefix("tell me ").removeprefix("do you know ")
+    query = re.sub(r"^(?:(?:could|can|may) i (?:get|have)|give me) (?:a )?", "", query)
     offset = re.fullmatch(r"(?:and )?what time (?:will it be|is it) (?:in (.+?)(?: from now)?|(.+) from now)", query)
     if offset:
         seconds = duration(offset[1] or offset[2])
@@ -662,7 +710,7 @@ def dispatch(text, store, memory):
     if re.match(r"^/(?:note|notes|timer|task|remind me)(?: |$)", text, re.I):
         text = text[1:]
         store.pending = None
-    text = re.sub(r"^(?:(?:hey |hi )?salieri[, ]+|(?:can|could|would|will) you |please[, ]+|tolong )+", "", text, flags=re.I)
+    text = re.sub(r"^(?:(?:hey |hi )?(?:salieri|maestro)[, ]+|(?:can|could|would|will) you |please[, ]+|tolong )+", "", text, flags=re.I)
     text = re.sub(r",? please$", "", text, flags=re.I)
     text = normalize_request(text)
     cmd = text.lower()
@@ -671,7 +719,7 @@ def dispatch(text, store, memory):
         pending = None
     if pending:
         request = pending[1]
-        prompting = isinstance(request, (Draft, RepeatTime)) or (isinstance(request, Reference) and request.action) or (
+        prompting = isinstance(request, (Draft, Review, RepeatTime)) or (isinstance(request, Reference) and request.action) or (
             isinstance(request, str) and not request.startswith("timer-ref:"))
         if prompting:
             corrected = _correction(text)
@@ -693,13 +741,22 @@ def dispatch(text, store, memory):
         if re.match(r"^(?:at |jam |pukul |\d)", text, re.I):
             return _ask(store, request, "Choose a valid clock time, like “8 am” or “17:30”.")
         pending = None
-    if pending and isinstance(pending[1], Draft):
-        result = _confirm(pending[1], cmd, store, memory) or _revise(pending[1], text, store)
+    if pending and isinstance(pending[1], (Draft, Review)):
+        result = _confirm(pending[1], cmd, store, memory)
+        if not result and isinstance(pending[1], Draft):
+            result = _revise(pending[1], text, store)
         if result:
             return result
         pending = None
     if pending and isinstance(pending[1], Reference):
-        result = _resolve(text, store, memory, pending[1])
+        ref = pending[1]
+        # A clock question can help choose a better time. Keep only an
+        # explicit reschedule of one recent item, never delete/complete.
+        if (ref.kind in ("task", "reminder") and len(ref.ids) == 1 and not ref.lookup
+                and not ref.action and (aside := _clock(cmd))):
+            store.pending = (pending[0], replace(ref, after_clock=True))
+            return aside
+        result = _resolve(text, store, memory, ref)
         if result:
             return result
         pending = None
@@ -734,11 +791,25 @@ def dispatch(text, store, memory):
 
 def _command(text, store, memory):
     cmd = text.lower()
+    if cmd in ("what can you play", "what can you sing", "what instruments can you play",
+               "show me the performances", "what songs do you know", "what can you perform"):
+        return Result("I can play a short violin piece or wind up my music box. I can also sing, hum, "
+                      "dance or do a duet. Pick one in Actions → Performances.")
+    if cmd in ("kamu bisa main apa", "bisa main apa", "lagu apa yang kamu bisa"):
+        return Result("Aku bisa main biola, memutar kotak musik, nyanyi, bersenandung, atau menari. "
+                      "Pilih di Actions → Performances.")
     local = _planner(text, store, memory)
     if local:
         return local
-    if cmd in ("help", "/help", "local commands", "what can you do offline"):
+    if cmd in ("bantuan", "kamu bisa apa", "apa yang bisa kamu lakukan"):
+        return Result("Coba “jadwal hari ini”, “pasang timer 30 detik untuk teh”, "
+                      "“ingatkan aku dalam 10 menit untuk minum”, atau “mainkan biola”. "
+                      "Tekan Ctrl+K untuk melihat pilihan lain.")
+    if cmd in ("help", "/help", "local commands", "what can you do offline", "what can you do",
+               "what can you do for me", "show your commands", "show me your commands",
+               "list commands", "what are your commands"):
         return Result("Today · “brief me” for your next task, reminder and timers. Ctrl+K opens Actions.\n"
+                      "Performances · “sing for me”, “play a violin”, “music box”, “dance”, “again”, “stop”\n"
                       "Routines · “add routine Stretch weekdays”, “list routines”, “check routine Stretch”, “undo routine #1”\n"
                       "Timers · “timer 30s named Tea”, “pause timer”, “add five minutes”, “resume timer”, “cancel timer”\n"
                       "Planner · “add task buy milk”, “show my agenda”, “complete task #1”, “remind me in 10 minutes to stretch”, “snooze for 5 minutes”\n"
@@ -761,7 +832,9 @@ def _command(text, store, memory):
     if query:
         cmd = "list " + query[1]
     listing = re.fullmatch(r"(?:(?:show|list|check|show me|what are|do i have|lihat)(?: all)? (?:my |the |any )?)?(?:active |pending |running )?(timers?|reminders|pengingat)(?: status)?", cmd)
-    if listing or cmd in ("how much time is left", "how much time left", "how long is left", "time left", "timer status", "how much time is left on my timer"):
+    if listing or cmd in ("how much time is left", "how much time left", "how long is left", "time left", "timer status", "how much time is left on my timer",
+                           "how much longer on my timer", "berapa sisa waktu timer", "ada timer aktif",
+                           "do i have any timers on right now", "do i have any timers running", "any timers running"):
         if cmd != "timer":
             rows = store.list_reminders()
             if not listing or listing[1].startswith("timer"):
@@ -814,7 +887,17 @@ def _command(text, store, memory):
         return Result(answer)
     named = re.fullmatch(r"(.*?\btimer\b.*) (?:named|called|labeled) (.+)", text, re.I)
     name = named[2] if named else ""
-    body = re.sub(rf"^(?:{_START} )?(?:me )?(?:a |an |the |my )?", "", named[1].lower() if named else cmd)
+    body = re.sub(rf"^(?:{_START} )?(?:me )?(?:a |an |the |my )?", "", named[1] if named else text, flags=re.I)
+    # Split a trailing label only when the remaining phrase is a complete
+    # timer and duration. "timer for 5 minutes" has no label.
+    split = re.fullmatch(r"(.+) (?:for|untuk|buat) (.+)", body, re.I)
+    if split and not named and split[2].lower() != "me":
+        timed = re.fullmatch(rf"(.+) {_TIMER}|{_TIMER} (?:for |of |selama )?(.+)", split[1], re.I)
+        if timed and duration(timed[1] or timed[2]):
+            if duration(split[2]) or re.search(r"\b(?:and then|another timer|lalu|instead|jangan)\b", split[2], re.I):
+                return _ask(store, "timer", _HINT)
+            body, name = split[1], split[2]
+    body = body.lower()
     prefix = re.fullmatch(r"(.+) timer for (.+)", body)
     if prefix and duration(prefix[2]) and re.match(rf"^{_START} ", cmd):
         name = prefix[1]

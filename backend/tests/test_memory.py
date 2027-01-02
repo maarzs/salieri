@@ -19,6 +19,35 @@ def test_extract_name_fact(memory_store):
     assert memory_store.get_user_profile()["name"] == "Alice"
 
 
+def test_phone_requests_and_negations_never_change_name(memory_store):
+    memory_store.extract_facts("My name is Sam")
+    for message in ("call me tomorrow", "please call me back", "call me at 3",
+                    "Call me when you're ready", "Can you call me later?",
+                    "Don't call me Bob", "please don’t call me Pat",
+                    "My name is not Lee", "Why do you call me Boss?",
+                    "Translate 'call me Bob' to French", 'He said “my name is Tom”'):
+        assert memory_store.extract_facts(message) == [], message
+        assert memory_store.get_user_profile()["name"] == "Sam"
+    assert memory_store.extract_facts("Please call me Jo-Anne instead.")
+    assert memory_store.get_user_profile()["name"] == "Jo-Anne"
+    assert memory_store.extract_facts("My name is Sam") == []
+    assert memory_store.get_user_profile()["name"] == "Sam"
+
+
+def test_current_nickname_wins_over_old_memories(memory_store):
+    from context_budget import select_memories
+
+    memory_store.extract_facts("My name is Sam")
+    memory_store.extract_facts("Call me Alex")
+    names = [{"category": "name", "content": "My name is Sam"},
+             {"category": "name", "content": "Call me Alex"}]
+    note = {"category": "note", "content": "Sam has a blue notebook"}
+    facts, profile, _ = select_memories(names + [note], memory_store.profile_summary(), [])
+    assert facts == [note]
+    assert "Name: Alex" in profile
+    assert select_memories(names, "", [])[0] == names
+
+
 def test_extract_multiple_categories(memory_store):
     text = (
         "I'm 34 years old. I live in Vienna. I work at the opera house. "

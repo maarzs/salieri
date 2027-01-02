@@ -1005,7 +1005,8 @@ async function modelAudit(){
     const png=url=>Buffer.from(url.split(',')[1],'base64');
     fs.writeFileSync(read('turns-'+kind),png(strip));
     fs.writeFileSync(read('neutral-'+kind),png(models[0]));
-    assert.ok(calls>0 && calls<60 && triangles>0 && triangles<100000,'idle render budget');
+    // Includes one directional-light shadow pass and the final depth composite.
+    assert.ok(calls>0 && calls<72 && triangles>0 && triangles<120000,'idle render budget');
     if(process.argv.includes('--refresh-stills')){
       fs.writeFileSync(path.join(root,'src/assets/mascots',kind,'tiny.png'),png(models[0]));
     }else{

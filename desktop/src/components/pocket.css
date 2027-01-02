@@ -3,7 +3,12 @@
 .pocket header span {margin-left:auto;font-size:13px;color:var(--muted)}
 .pocket button {padding:8px 10px;font-size:14px}
 .pocket button:hover:not(:disabled) {background:var(--lift);color:var(--mint)}
-.pocket-scene {position:relative;height:clamp(122px,min(34vh,53vw),225px);flex:none;background:linear-gradient(165deg,#1e615f,#18443e 64%,#0f2523);overflow:hidden}
+.pocket-scene {
+  position:relative; height:clamp(122px,min(34vh,53vw),225px); flex:none; overflow:hidden;
+  background:var(--pack-room,url('../assets/illustrations/daylight.webp')) center / 100% 100% no-repeat;
+}
+.pocket-scene[data-night=true] { background-image:var(--pack-room,url('../assets/illustrations/lamplight.webp')); }
+.pocket-scene [role=status] { box-shadow:0 2px 9px #1f100c45; }
 .pocket-scene:after {content:'';position:absolute;bottom:3px;left:32%;transform:translateX(-50%);width:27%;height:7px;background:#031b1cc4;border-radius:50%;filter:blur(3px)}
 .pocket-scene .mascot {position:absolute;top:0;left:32%;transform:translateX(-50%);width:auto;height:100%;z-index:1}
 .pocket-scene [role=status] {position:absolute;left:59%;top:50%;transform:translateY(-50%);border-radius:17px 17px 17px 3px;padding:10px 13px;background:#fff7df;color:#243634;max-width:38%;overflow-wrap:anywhere;font-size:14px;font-weight:600}
@@ -44,4 +49,21 @@
 .pocket .pocket-actions > * {
   border-radius: 4px;
   box-shadow: inset 0 1px #ffffff24, 0 2px 3px #0003;
+}
+
+/* Keep the notebook legible and usable when the desk window is short. */
+.pocket { min-height:0; color-scheme:var(--scheme); }
+.pocket header { min-height:42px; height:auto; font-family:var(--display, Georgia, serif); }
+.pocket-tray { min-height:0; gap:8px; padding:9px 14px 12px; }
+.pocket-list:empty { min-height:0; }
+.pocket-list > div { min-width:0; }
+.pocket-list button { min-width:0; min-height:36px; }
+.pocket-list button small { margin-left:6px; }
+.pocket-actions { flex-wrap:wrap; }
+.pocket-actions > * { min-width:0; overflow-wrap:anywhere; }
+.pocket :is(button,a):focus-visible { outline:2px solid var(--mint); outline-offset:2px; }
+@media (max-height:560px) {
+  .pocket-scene { height:clamp(82px,20vh,132px); }
+  .pocket-tray { gap:6px; padding-top:7px; padding-bottom:8px; }
+  .pocket-list button { min-height:32px; }
 }

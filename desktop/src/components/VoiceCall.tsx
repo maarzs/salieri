@@ -1,4 +1,5 @@
 import type { Outfit } from '../utils/pet';
+import type { Reaction } from '../hooks/usePet';
 import React, { useState, useEffect, useRef } from 'react';
 import { usePartialTranscript } from './VoiceSettings';
 import { Icon } from './Icon';
@@ -8,8 +9,10 @@ import type { VoiceSession, VoiceState, VoicePhase } from '../utils/voiceSession
 import './voice.css';
 
 interface VoiceCallProps {
+  show?:import('../types').PerformanceKind;
   name?:string;
   outfit?: Outfit;
+  reaction?: Reaction;
   character: 'male' | 'female';
   emotion: string;
   voice: VoiceState;
@@ -26,7 +29,7 @@ const labels: Record<VoicePhase, string> = {
   speaking: 'Speaking', waiting: 'Listening next', paused: 'Paused',
 };
 
-export function VoiceCall({ name='Salieri', outfit, character, emotion, voice, session, motionMode, ttsEnabled, onPause, onEnd }: VoiceCallProps) {
+export function VoiceCall({ name='Salieri', outfit, reaction, show, character, emotion, voice, session, motionMode, ttsEnabled, onPause, onEnd }: VoiceCallProps) {
   const [seconds, setSeconds] = useState(0);
   const [automatic, setAutomatic] = useState(false);
   useEffect(() => {
@@ -63,7 +66,7 @@ export function VoiceCall({ name='Salieri', outfit, character, emotion, voice, s
         <time>{String(Math.floor(seconds / 60)).padStart(2, '0')}:{String(seconds % 60).padStart(2, '0')}</time>
       </header>
       <div className="call-stage" data-active={listening || speaking}>
-        <Mascot outfit={outfit} character={character} emotion={emotion} size="call" motionMode={motionMode} status={mode}
+        <Mascot show={show} outfit={outfit} reaction={reaction} character={character} emotion={emotion} size="call" motionMode={motionMode} status={mode}
           isSpeaking={speaking} speechLevel={voice.speechLevel} speechShape={voice.speechShape} />
       </div>
       <div className="call-status" role="status">{labels[phase]}</div>

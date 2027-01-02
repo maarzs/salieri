@@ -19,6 +19,18 @@ def _words(value):
     return set(re.findall(r"[^\W_]+", value.casefold()))
 
 
+_SUBJECTS = {
+    "note": re.compile(r"\b(?:notes?|catatan|write down|wrote|written|jot down)\b"),
+    "reminder": re.compile(r"\b(?:reminders?|pengingat)\b"),
+    "task": re.compile(r"\b(?:tasks?|todos?|tugas|anything to do|left to do|due|to-do list)\b"),
+}
+
+
+def recall_subjects(text):
+    q = text.casefold()
+    return [kind for kind, pattern in _SUBJECTS.items() if pattern.search(q)]
+
+
 def recall_query(text, store, memory):
     q = text.casefold()
     if len(q) > 600 or not re.match(
@@ -28,14 +40,11 @@ def recall_query(text, store, memory):
         return None
     if re.search(r"\b(?:how to|should|could i|example|would|if|jangan|don't|not|never)\b", q):
         return None
-    if re.search(r"\b(?:notes?|catatan|write down|wrote|written|jot down)\b", q):
-        kind, key = "note", "content"
-    elif re.search(r"\b(?:reminders?|pengingat)\b", q):
-        kind, key = "reminder", "message"
-    elif re.search(r"\b(?:tasks?|todos?|tugas|anything to do|left to do|due|to-do list)\b", q):
-        kind, key = "task", "title"
-    else:
+    subjects = recall_subjects(q)
+    if not subjects:
         return None
+    kind = subjects[0]
+    key = {"note": "content", "reminder": "message", "task": "title"}[kind]
     if re.match(r"what (?:is|are) (?:a |an |the )?(?:tasks?|notes?|reminders?)$", q):
         return None
     day = next((d for d in _DAYS if re.search(r"\b" + d + r"\b", q)), None)

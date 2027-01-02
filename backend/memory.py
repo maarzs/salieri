@@ -14,14 +14,6 @@ from typing import Optional
 
 logger = logging.getLogger("salieri.memory")
 
-try:
-    from sentence_transformers import SentenceTransformer
-    HAS_TRANSFORMERS = True
-except ImportError as exc:
-    HAS_TRANSFORMERS = False
-    logger.warning("sentence-transformers unavailable, semantic search disabled: %s", exc)
-
-
 # A shared filler word alone should never bring a saved note into chat.
 _FILLERS = frozenset((
     "the and for with that this about what what's how are was were can could would "
@@ -59,6 +51,29 @@ _INTEREST_STOP_PREFIXES = (
     "it when", "being ",
 )
 
+# "Call me" can be a phone request, a quote, or a nickname. Apply these
+# guards only when learning automatically, so any old fact remains editable.
+_CALL_CONTEXT = frozenset((
+    "a an the back again now later today tomorrow tonight soon sometime anytime "
+    "before after at by in on if when whenever once as for from to with about "
+    "out please maybe something anything what whatever this that names instead "
+    "monday tuesday wednesday thursday friday saturday sunday"
+).split())
+
+
+def _name_statement(match: re.Match, value: str) -> bool:
+    if value.casefold() in {"not", "never", "no", "what", "unknown", "actually"}:
+        return False
+    prefix = match.string[max(0, match.start()-100):match.start()].casefold()
+    if prefix.rstrip().endswith(('"', '“', '‘', "'", '`')):
+        return False
+    clause = re.split(r"[.!?;\n]", prefix)[-1]
+    if re.search(r"\b(?:don['’]t|do not|never|stop|wouldn['’]t|why|if|pretend|translate|example)\b", clause):
+        return False
+    if match.group(0).casefold().startswith("call "):
+        return value.casefold() not in _CALL_CONTEXT
+    return True
+
 
 class MemoryStore:
     """Persistent memory with conversation storage and semantic retrieval."""
@@ -77,12 +92,14 @@ class MemoryStore:
             return
         self._embedder_loaded = True
 
-        if HAS_TRANSFORMERS:
-            try:
-                self.embedder = SentenceTransformer("all-MiniLM-L6-v2")
-                logger.info("Memory: Embedding model loaded")
-            except Exception as e:
-                logger.warning(f"Failed to load embedding model: {e}")
+        try:
+            from sentence_transformers import SentenceTransformer
+            self.embedder = SentenceTransformer("all-MiniLM-L6-v2")
+            logger.info("Memory: Embedding model loaded")
+        except ImportError:
+            logger.debug("Optional semantic search unavailable")
+        except Exception as exc:
+            logger.warning("Failed to load embedding model: %s", exc)
 
     def _init_db(self):
         """Create database tables if they don't exist."""
@@ -135,6 +152,7 @@ class MemoryStore:
             "ALTER TABLE conversations ADD COLUMN summary TEXT",
             "ALTER TABLE conversations ADD COLUMN thread_id INTEGER NOT NULL DEFAULT 1",
             "ALTER TABLE conversations ADD COLUMN source TEXT",
+            "ALTER TABLE chat_threads ADD COLUMN title TEXT",
         ]:
             try:
                 self.conn.execute(stmt)
@@ -275,10 +293,15 @@ class MemoryStore:
         for pattern, category, profile_key in FACT_PATTERNS:
             for match in pattern.finditer(text):
                 value = match.group(match.lastindex).strip()
+                if category == "name" and not _name_statement(match, value):
+                    continue
                 if category == "interest" and value.lower().startswith(_INTEREST_STOP_PREFIXES):
                     continue  # verb clause, not a hobby/object of interest
                 fact = re.sub(r"\s+", " ", match.group(0)).strip().rstrip(".,!?;")
                 if self.has_memory(fact, category):
+                    # A prior nickname can become current again without adding a copy.
+                    if category == "name" and self.get_user_profile().get("name") != value:
+                        self.set_user_profile("name", value)
                     continue
                 self.store_memory(fact, category=category)
                 if profile_key:

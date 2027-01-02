@@ -12,6 +12,7 @@ Environment variables:
   OLLAMA_HOST           - Ollama host (default: http://localhost:11434)
 """
 
+import json
 import os
 import logging
 from typing import AsyncIterator
@@ -100,11 +101,19 @@ class LLMEngine:
         # When the client cannot be built, this holds a human-readable reason
         # that is surfaced to the UI instead of crashing the connection.
         self.init_error: str | None = None
-        self._init_client()
+        self._initialized = False
+        self.stream_tools = True
+
+    def _ensure_client(self):
+        # A local command or a Local Only session needs no provider SDK.
+        if not self._initialized:
+            self._init_client()
+            self._initialized = True
 
     @property
     def is_ready(self) -> bool:
         """True when the engine has a usable client and can serve requests."""
+        self._ensure_client()
         return self._client is not None and self.init_error is None
 
     def _init_client(self):
@@ -189,6 +198,7 @@ class LLMEngine:
         through to the Ollama HTTP fallback and surface a misleading
         "connection refused to localhost:11434" instead of the real cause.
         """
+        self._ensure_client()
         if self.init_error:
             raise LLMUnavailableError(self.init_error)
 
@@ -218,44 +228,88 @@ class LLMEngine:
         else:
             return await self._http_generate(messages)
 
+    async def _stream_packets(self, create, options):
+        # Some clients report HTTP errors only when iteration starts.
+        started = False
+        while True:
+            try:
+                stream = await create(**options)
+                async for packet in stream:
+                    started = True
+                    yield packet
+                return
+            except Exception as exc:
+                if started or (getattr(exc, "status_code", None) not in (400, 422)
+                               and not isinstance(exc, TypeError)):
+                    raise
+                detail = str(exc).lower()
+                if "stream_options" in options and ("stream_options" in detail or "include_usage" in detail):
+                    options.pop("stream_options")
+                elif "tools" in options and "tool" in detail and any(
+                        reason in detail for reason in ("unsupported", "not support", "unexpected keyword",
+                                                       "doesn't support", "not available",
+                                                       "not allowed", "not permitted", "unknown parameter")):
+                    options.pop("tools")
+                    self.stream_tools = False
+                else:
+                    raise
+
     @measured_stream
-    async def chat_stream(self, messages: list[dict]) -> AsyncIterator[str]:
-        """Generate a response with streaming chunks from a message array."""
+    async def chat_stream(self, messages: list[dict], *, tools=None, tool_calls=None) -> AsyncIterator[str]:
+        """Stream prose as usual. Publish structured calls only after a complete stream."""
         self._guard_ready()
+        options = dict(model=self.model, messages=messages, stream=True)
+        if tools and self.stream_tools and tool_calls is not None:
+            options["tools"] = tools
 
         if self.provider == "ollama" and self._client:
-            stream = await self._client.chat(
-                model=self.model,
-                messages=messages,
-                stream=True,
-            )
+            stream = self._stream_packets(self._client.chat, options)
+            pending = []
+            complete = False
             async for chunk in stream:
                 record_usage(chunk)
-                content = chunk.get("message", {}).get("content", "")
+                message = chunk.get("message", {})
+                content = message.get("content", "")
+                if "tools" in options:
+                    for call in message.get("tool_calls") or []:
+                        fn = call.get("function") or {}
+                        pending.append({"name": fn.get("name"), "arguments": fn.get("arguments")})
+                    complete = chunk.get("done") and chunk.get("done_reason") not in ("length", "error")
                 if content:
                     yield content
+            if complete and pending:
+                tool_calls.extend(pending)
 
         elif self.provider == "openai" and self._client:
             create = self._client.chat.completions.create
-            options = dict(model=self.model, messages=messages, temperature=0.8, max_tokens=1024, stream=True)
-            try:
-                stream = await create(**options, stream_options={"include_usage": True})
-            except Exception as exc:
-                # Retry only an explicit rejection of this optional parameter.
-                if ("stream_options" not in str(exc) and "include_usage" not in str(exc)) or (
-                    getattr(exc, "status_code", None) not in (400, 422) and not isinstance(exc, TypeError)
-                ):
-                    raise
-                stream = await create(**options)
+            options.update(temperature=0.8, max_tokens=1024, stream_options={"include_usage": True})
+            stream = self._stream_packets(create, options)
+            fragments = {}
+            finish = None
             async for chunk in stream:
                 record_usage(chunk)
                 if not chunk.choices:
                     # Some OpenAI-compatible providers emit a final usage-only
                     # chunk with an empty choices array — skip it.
                     continue
-                delta = chunk.choices[0].delta
+                choice = chunk.choices[0]
+                delta = choice.delta
+                if "tools" in options:
+                    finish = getattr(choice, "finish_reason", None) or finish
+                    for part in getattr(delta, "tool_calls", None) or []:
+                        call = fragments.setdefault(part.index, {"name": "", "arguments": ""})
+                        if part.function:
+                            call["name"] += part.function.name or ""
+                            call["arguments"] += part.function.arguments or ""
                 if delta.content:
                     yield delta.content
+            if finish in ("tool_calls", "stop") and fragments:
+                for call in fragments.values():
+                    try:
+                        call["arguments"] = json.loads(call["arguments"])
+                    except (ValueError, RecursionError):
+                        call["arguments"] = None
+                    tool_calls.append(call)
 
         else:
             result = await self._http_generate(messages)
@@ -345,6 +399,7 @@ class LLMEngine:
         Returns an empty list if the endpoint can't be reached, so the UI can
         fall back to free-text model entry instead of blocking the user.
         """
+        self._ensure_client()
         try:
             if self.provider == "openai":
                 if not self._client:
@@ -368,6 +423,7 @@ class LLMEngine:
 
     async def check_health(self) -> bool:
         """Check if the LLM is available."""
+        self._ensure_client()
         if self.init_error:
             return False
 

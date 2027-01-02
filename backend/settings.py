@@ -65,7 +65,9 @@ _EXTRA = {
     "mascot_size": 184, "motion": "full",
     "theme": "forest",
     "desktop_awareness": False, "context_turns": 10, "memory_model": "", "utility_model": "",
-    "tts_engine": "bundled", "tts_speaker": 1, "pack_id": "", "pack_voice": "",
+    "stt_vocabulary": "", "eleven_key": "", "eleven_female": "", "eleven_male": "",
+    "eleven_model": "eleven_flash_v2_5",
+    "tts_engine": "puff", "tts_speaker": 1, "pack_id": "", "pack_voice": "",
     "profile_name": "Default", "monthly_budget": 0.0, "price_input": 0.0, "price_output": 0.0,
 }
 _FIELDS.update({key: "SALIERI_" + key.upper() for key in _EXTRA})
@@ -75,21 +77,25 @@ _CONNECTION = ("provider", "model", "base_url", "ollama_host", "api_key", "memor
 
 
 def _unlock(record):
-    protected = record.pop("api_key_dpapi", None)
-    if protected:
-        record["api_key"] = ""
-        if os.name == "nt":
-            try:
-                record["api_key"] = _windows_key(base64.b64decode(protected), decrypt=True).decode()
-            except (ValueError, OSError):
-                logger.warning("Saved key unavailable. Re-enter it in Settings.")
+    for field in ("api_key", "eleven_key"):
+        protected = record.pop(field + "_dpapi", None)
+        if protected:
+            record[field] = ""
+            if os.name == "nt":
+                try:
+                    record[field] = _windows_key(base64.b64decode(protected), decrypt=True).decode()
+                except (ValueError, OSError):
+                    logger.warning("Saved key unavailable. Re-enter it in Settings.")
 
 
 def _protect(record):
     data = dict(record)
-    if os.name == "nt" and data.get("api_key"):
-        encrypted = _windows_key(data.pop("api_key").encode())
-        data["api_key_dpapi"] = base64.b64encode(encrypted).decode("ascii")
+    if os.name != "nt" and data.get("eleven_key"):
+        raise ValueError("This build can store voice keys only on Windows.")
+    for field in ("api_key", "eleven_key"):
+        if os.name == "nt" and data.get(field):
+            encrypted = _windows_key(data.pop(field).encode())
+            data[field + "_dpapi"] = base64.b64encode(encrypted).decode("ascii")
     return data
 
 
@@ -97,7 +103,8 @@ def _protect(record):
 _ENUM_FIELDS = {
     "stt_language": ("auto", "en", "id", "ja", "zh", "ko", "es", "fr", "de", "pt"),
 
-    "tts_engine": ("bundled", "voicevox", "aivis"),
+    "tts_engine": ("puff", "bundled", "voicevox", "aivis", "qwen", "elevenlabs"),
+    "eleven_model": ("eleven_flash_v2_5", "eleven_v3"),
     "motion": ("full", "calm", "still"),
     "theme": ("forest", "paper", "twilight", "character"),
     "tts_language": ("en", "id"),
@@ -170,6 +177,10 @@ class SettingsStore:
                     self._data.setdefault("tts_language", "id")
                 if self._data.get("tts_engine") not in _ENUM_FIELDS["tts_engine"]:
                     self._data.pop("tts_engine", None)
+                # Older settings forms saved "bundled" even when the default
+                # was never changed. Preserve subsequent explicit selections.
+                if self._data.get("tts_engine") == "bundled" and not self._data.get("_puff_available"):
+                    self._data["tts_engine"] = "puff"
                 self._data.pop("tts_pitch", None)
                 if "tts_rate" in self._data:
                     rate = str(self._data["tts_rate"])
@@ -190,6 +201,7 @@ class SettingsStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".json.tmp")
         data = _protect(self._data)
+        data["_puff_available"] = True
         if "_profiles" in data:
             data["_profiles"] = {name: _protect(record) for name, record in data["_profiles"].items()}
         tmp.write_text(
@@ -207,7 +219,7 @@ class SettingsStore:
         if key in self._data and self._data[key] not in (None, ""):
             return self._data[key]
 
-        if key in ("base_url", "api_key") and key in self._data:
+        if key in ("base_url", "api_key", "eleven_key") and key in self._data:
             return ""
         env_val = os.getenv(_FIELDS.get(key, ""), "")
         if env_val != "":
@@ -237,6 +249,7 @@ class SettingsStore:
         receiving the secret itself.
         """
         eff = self.effective()
+        eff["eleven_key_set"] = bool(eff.pop("eleven_key", ""))
         key = eff.pop("api_key", "") or ""
         eff["first_run"] = not self.path.exists() and not key and not os.getenv("SALIERI_LLM_PROVIDER")
         eff["api_key_set"] = bool(key)
@@ -313,11 +326,23 @@ class SettingsStore:
             if key not in _FIELDS:
                 continue
 
-            if key == "api_key":
+            if key == "stt_vocabulary":
+                self._data[key] = " ".join(str(value or "").split())[:320]
+                continue
+            if key in ("eleven_female", "eleven_male"):
+                value = str(value or "").strip()
+                if value and not re.fullmatch(r"[a-zA-Z0-9_-]{5,80}", value):
+                    raise ValueError("Enter the ElevenLabs voice ID, without a URL.")
+                self._data[key] = value
+                continue
+            if key == "eleven_key" and value is not None:
+                if not isinstance(value, str) or not re.fullmatch(r"[!-~]{0,256}", value.strip()):
+                    raise ValueError("Check the ElevenLabs key.")
+            if key in ("api_key", "eleven_key"):
                 if value is None:
-                    self._data["api_key"] = ""
+                    self._data[key] = ""
                 elif str(value).strip() != "":
-                    self._data["api_key"] = str(value).strip()
+                    self._data[key] = str(value).strip()
                 continue
 
             if key == "stt_model" and value not in ("base", "small", "medium", "large-v3-turbo", "large-v3"):

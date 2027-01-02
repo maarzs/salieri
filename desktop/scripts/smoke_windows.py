@@ -48,7 +48,13 @@ async def verify(root, profile, base_url):
 import sys
 sys.path.insert(0, "py_modules")
 import stt
+import voice_models
 assert stt.HAS_PYAUDIO and stt.HAS_WHISPER
+assert set(voice_models.inventory()) == set(voice_models.MODELS)
+assert not {"pyaudio", "faster_whisper", "numpy", "onnxruntime", "supertonic"} & sys.modules.keys()
+assert stt._get_pyaudio() and stt._get_whisper()
+from faster_whisper.utils import _MODELS
+assert all(_MODELS[size] == repo for size, repo in voice_models._REPOS.items())
 import numpy as np
 from faster_whisper.vad import get_speech_timestamps
 assert not get_speech_timestamps(np.zeros(16000, dtype=np.float32))
@@ -87,7 +93,8 @@ print("PASS: packaged voice imports and silence detection")
         assert isinstance(inputs, list)
         voice = dict(mic_input=inputs[0] if inputs else "", stt_model="large-v3-turbo", stt_language="id")
         patch = dict(provider="openai", model="local-test", api_key="test-only-1234", base_url=base_url, tts_enabled=False, **voice)
-        assert (await exchange("list_models", "models", settings=patch))["models"] == ["local-test"]
+        listing = await exchange("list_models", "models", settings=patch)
+        assert listing["models"] == ["local-test"], listing.get("message") or "Unexpected mock model list"
         assert (await exchange("test_connection", "test_result", settings=patch))["ok"]
         assert not (await exchange("get_settings", "settings"))["settings"]["api_key_set"]
         saved = await exchange("update_settings", "settings", settings=patch)
@@ -153,6 +160,15 @@ print("PASS: packaged voice imports and silence detection")
         assert created["active"] != 1
         assert not (await exchange("load_history","history"))["history"]
         assert (await exchange("chat_library","chat_library",action="search",query="Hello"))["matches"]
+        current = created["active"]
+        scoped = await exchange("chat_library", "chat_library", action="search", thread=current, query="Hello")
+        assert scoped["matches"] == []
+        renamed = await exchange("chat_library", "chat_library", action="rename", thread=1, title="Tea ☕")
+        assert renamed["active"] == current
+        assert any(row["id"] == 1 and row["title"] == "Tea ☕" and row["named"] for row in renamed["threads"])
+        reset = await exchange("chat_library", "chat_library", action="rename", thread=1, title="")
+        assert any(row["id"] == 1 and row["title"] == "Hello" for row in reset["threads"])
+        print("PASS: scoped search and rename/reset without switching the active chat")
         assert before == (await exchange("get_usage","usage"))["usage"]["requests"]
         print("PASS: provider token counts, voice inventory, local narration, planner, timer follow-up and chat isolation")
         assert (await exchange("voice_call_start", "status"))["status"] == "connected"

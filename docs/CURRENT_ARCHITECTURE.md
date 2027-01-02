@@ -99,6 +99,9 @@ User types message
 - Two providers: `ollama` (via `ollama` package AsyncClient) and `openai` (via `openai` package AsyncOpenAI)
 - HTTP fallback for Ollama when package missing (aiohttp)
 - Streaming (`chat_stream`) and non-streaming (`chat`)
+- After local commands, eligible chat streams include one tool defined in `tools/action_schema.py`. OpenAI-compatible and Ollama adapters collect structured calls separately from prose. Only one complete, validated action can reach the stage, a local lookup, an allowlisted desktop control or a pending proposal. Local Only bypasses this path.
+- The tool advertises all action IDs as one space-separated list generated from `RULES`. The backend checks the exact ID, permitted arguments and bounds in `read_action`. Keep these checks in place even when a provider supports constrained decoding. Local token estimates omit provider-specific formatting, so compare reported prompt counts on identical inputs when changing the schema.
+- `tools/assisted.py` resolves targets against local data. A confirmation is tied to the active conversation and the original record. The renderer decodes a desktop action through `utils/desktopAction.ts` before invoking the same controls used by direct commands.
 - Tool definitions for reminders (TOOLS constant defined but not passed to LLM; reminder detection is regex-based in parse_reminder_intent)
 - `list_models()` queries the provider endpoint
 - Graceful degradation: `init_error` string instead of crash
@@ -113,7 +116,7 @@ User types message
 - History: ordered by ID desc, reversed for chronological
 
 ### personality.py
-- Two character variants: female (gloomy scientist, Maho Hiyajo-inspired) and male (FGO Salieri-inspired servant)
+- Salieri is an unflappable scientist with a dry sense of humor. Maestro is a proud conductor with a theatrical streak.
 - Emotion detection: keyword-based per-character emotion maps
 - System prompt builder: personality + voice style + response length + style notes
 - build_messages(): system prompt, user profile, memories, recent context, current user message

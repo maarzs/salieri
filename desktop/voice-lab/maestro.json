@@ -1,0 +1,15 @@
+{
+  "type": "Salieri Voice 1",
+  "who": 1,
+  "voice": {
+    "source": "puff",
+    "mood": "neutral",
+    "pitch": 2,
+    "speed": 6.5,
+    "tone": 100,
+    "soft": 12,
+    "variation": 40,
+    "swing": 150,
+    "seed": 250
+  }
+}

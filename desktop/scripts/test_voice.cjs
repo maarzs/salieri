@@ -38,11 +38,108 @@ function setup() {
   const session = new VoiceSession(frame => sent.push(frame));
   return {
     session, sent, state: session.snapshot,
-    playback: () => playing, interrupt: () => interrupt?.(),
+    playback: () => playing, interrupt: () => interrupt?.(), monitor: () => interrupt,
     tick() { const fn = timer; timer = undefined; fn?.(); },
     receive: (type, fields) => session.receive({ type, voice_turn: 'voice-1', ...fields }),
   };
 }
+
+test('packet timings follow queued audio in order and stop on interruption', () => {
+  const calls = [];
+  const audio = {
+    prepareAudio() {}, stopCurrentAudio() {}, monitorInterruption() { return () => {}; },
+    playBase64Audio(data, callbacks, timings) { calls.push({ data, callbacks, timings }); },
+  };
+  const { VoiceSession } = compile('voiceSession', {
+    require: () => audio, setTimeout() {}, clearTimeout() {},
+  });
+  const session = new VoiceSession(() => {});
+  session.open(); session.start(true);
+  const first = [[0, 100, 'wide']], second = [[0, 200, 'round']];
+  session.receive({ type: 'tts_audio', voice_turn: 'voice-1', audio: 'a', segment: true, timings: first });
+  session.receive({ type: 'tts_audio', voice_turn: 'voice-1', audio: 'b', segment: true, timings: second });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].timings, first);
+  calls[0].callbacks.onEnd();
+  assert.equal(calls[1].data, 'b');
+  assert.equal(calls[1].timings, second);
+  session.start(true);
+  calls[1].callbacks.onLevel(.9, 'round');
+  assert.equal(session.snapshot().speechShape, undefined);
+});
+
+test('stage transport pauses the watchdog, seeks, replays and rejects stale controls', () => {
+  let media, watchdog,failed=false;
+  const api=compile('audio',{
+    Audio:class {
+      constructor(){media=this;this.currentTime=0;this.duration=12;}
+      play(){this.paused=false;return Promise.resolve();}
+      pause(){this.paused=true;}
+      removeAttribute(){}
+    },
+    setInterval(fn,ms){if(ms===1000)watchdog=fn;return 1;},
+    clearInterval(){},
+  });
+  const play=()=>{
+    api.playBase64Audio('clip',{onStart(){},onEnd(){},onError(){failed=true;}});
+    media.onplaying();
+  };
+  play();
+  const controls=api.currentPlayback();
+  controls.toggle();
+  assert.ok(media.paused);
+  for(let i=0;i<25;i++)watchdog();
+  assert.equal(failed,false);
+  controls.seek(6.5);
+  assert.equal(api.playbackSeconds(),6.5);
+  controls.replay();
+  assert.equal(media.paused,false);
+  assert.equal(api.playbackSeconds(),0);
+  play();
+  controls.toggle();
+  controls.seek(4);
+  assert.equal(api.playbackSeconds(),0);
+  assert.equal(media.paused,false);
+  api.stopCurrentAudio();
+  assert.equal(api.currentPlayback(),undefined);
+});
+
+test('timed shapes use media time without an analyser and stop cleanly', () => {
+  let media;
+  const intervals = new Map();
+  let next = 0;
+  const levels = [];
+  const api = compile('audio', {
+    Audio: class {
+      constructor() { media = this; this.currentTime = 0; }
+      play() { return Promise.resolve(); }
+      pause() {}
+      removeAttribute() {}
+    },
+    AudioContext: class { constructor() { throw new Error('unavailable'); } },
+    setInterval(fn, ms) { const id = ++next; intervals.set(id, { fn, ms }); return id; },
+    clearInterval(id) { intervals.delete(id); },
+  });
+  api.playBase64Audio('wav', { onStart() {}, onLevel: (level, shape) => levels.push([level, shape]),
+    onEnd() {}, onError() {} }, [[0, 100, 'wide'], [200, 300, 'round'], ['bad', 4, 'open']]);
+  media.onplaying();
+  const sample = [...intervals.values()].find(x => x.ms === 33).fn;
+  assert.equal(levels.at(-1)[1], 'wide');
+  media.currentTime = .1; sample();
+  assert.equal(levels.at(-1)[1], 'closed');
+  media.currentTime = .25; sample();
+  assert.equal(api.playbackSeconds(), .25);
+  assert.equal(levels.at(-1)[1], 'round');
+  media.currentTime = .05; sample();
+  assert.equal(api.playbackSeconds(), .05);
+  assert.equal(levels.at(-1)[1], 'wide');
+  api.stopCurrentAudio();
+  assert.equal(api.playbackSeconds(), 0);
+  const count = levels.length;
+  sample();
+  assert.equal(levels.length, count);
+  assert.equal(intervals.size, 0);
+});
 
 test('hands-free waits for actual playback and a gap before reopening', () => {
   const { session, sent, state, receive, playback, tick } = setup();
@@ -71,6 +168,25 @@ test('hands-free waits for actual playback and a gap before reopening', () => {
   tick();
   assert.equal(sent[2].voice_turn, 'voice-2');
   assert.equal(state().phase, 'starting');
+});
+
+test('a local performance owns the speaking turn until it ends or is interrupted',()=>{
+  const {session,receive,playback,state,tick,sent}=setup();
+  session.open();
+  session.start(true);
+  receive('stt_result',{content:'sing for me'});
+  receive('chat_response',{content:'Ahem.',show:'sing'});
+  receive('tts_audio',{audio:'xyz',show:'sing',segment:true});
+  const song=playback();
+  song.onStart();
+  receive('tts_done');
+  tick();
+  assert.equal(state().performance,'sing');
+  assert.equal(sent.length,2);
+  session.start(false);
+  song.onEnd();
+  assert.equal(state().performance,undefined);
+  assert.equal(state().phase,'starting');
 });
 
 test('manual dictation ends after one turn even if automatic was requested', () => {
@@ -127,9 +243,10 @@ test('silence and failed synthesis both leave the microphone paused', () => {
   }
 });
 
-test('mouth opens with signal power, falls in silence and stops on cancellation', () => {
-  let media, sample, tick;
+test('mouth tracks vowel changes, closes in silence and stops on cancellation', () => {
+  let media, sample, tick, frequencyBin, interval;
   const levels = [];
+  const shapes = [];
   const api = compile('audio', {
     Audio: class {
       constructor() { media = this; }
@@ -139,23 +256,32 @@ test('mouth opens with signal power, falls in silence and stops on cancellation'
     },
     AudioContext: class {
       state = 'running';
+      sampleRate = 48000;
       createMediaElementSource() { return { connect() {}, disconnect() {} }; }
       createAnalyser() {
-        return { connect() {}, disconnect() {}, getFloatTimeDomainData(buf) { buf.fill(sample); } };
+        return { connect() {}, disconnect() {}, frequencyBinCount: 256,
+          getFloatTimeDomainData(buf) { buf.fill(sample); },
+          getFloatFrequencyData(buf) { buf.fill(-Infinity); buf[frequencyBin] = -12; } };
       }
     },
-    setInterval: fn => tick = fn,
+    setInterval: (fn, ms) => { tick = fn; interval = ms; return 1; },
     clearInterval: () => { tick = undefined; },
   });
-  api.playBase64Audio('xyz', { onStart() {}, onLevel: level => levels.push(level),
+  api.playBase64Audio('xyz', { onStart() {}, onLevel(level, shape) { levels.push(level); shapes.push(shape); },
     onEnd: assert.fail, onError: assert.fail });
   media.onplaying();
+  assert.equal(interval, 33);
   sample = .1;
-  tick();
+  for (frequencyBin of [5, 10, 20]) tick();
+  assert.deepEqual(shapes, ['round', 'open', 'wide']);
   sample = 0;
-  tick();
-  assert.ok(levels[0] > .7 && levels[0] <= 1 && levels[1] < levels[0]);
+  for (let i=0; i<6; i++) tick();
+  assert.ok(levels[0] > .7 && levels[0] <= 1 && levels[3] < levels[2]);
+  assert.equal(shapes.at(-1), 'closed');
+  const stale = tick;
   api.stopCurrentAudio();
+  stale();
+  assert.equal(levels.length, 9);
   assert.equal(tick, undefined);
   assert.equal(media.onended, null);
 });
@@ -274,6 +400,59 @@ test('interruption listening is opt-in and releases pending audio when hidden', 
   assert.equal(state().monitoring, false);
   assert.equal(state().bargeIn, false);
   assert.equal(sent.at(-1).type, 'stt_cancel');
+});
+
+test('a late interruption cannot reopen the microphone or replace a newer reply', () => {
+  const { session, sent, receive, playback, monitor, state } = setup();
+  session.open();
+  session.setBargeIn(true);
+  session.start(true);
+  receive('tts_audio', { audio: 'first' });
+  playback().onStart();
+  const stale = monitor();
+  assert.equal(typeof stale, 'function');
+  session.pause();
+  stale();
+  assert.equal(state().phase, 'paused');
+  session.setBargeIn(true);
+  session.start(true);
+  receive('tts_audio', { voice_turn: 'voice-2', audio: 'next' });
+  playback().onStart();
+  assert.equal(state().monitoring, true);
+  const count = sent.length;
+  stale();
+  assert.equal(state().phase, 'speaking');
+  assert.equal(sent.length, count);
+  monitor()();
+  assert.equal(sent.at(-1).voice_turn, 'voice-3');
+});
+
+test('a brief tap cannot interrupt but sustained speech stops monitoring after 120 ms', async () => {
+  let sample = .1, tick, period, interruptions = 0, stopped = 0;
+  const track = { getSettings: () => ({ echoCancellation: true }), stop() { stopped++; } };
+  const api = compile('audio', {
+    AudioContext: class {
+      state = 'running';
+      createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+      createAnalyser() {
+        return { disconnect() {}, getFloatTimeDomainData(buf) { buf.fill(sample); } };
+      }
+    },
+    navigator: { mediaDevices: { getUserMedia: async () => ({ getAudioTracks: () => [track] }) } },
+    setInterval: (fn, ms) => { tick = fn; period = ms; }, clearInterval() {},
+  });
+  api.prepareAudio();
+  api.monitorInterruption(() => {}, () => { interruptions++; }, assert.fail);
+  await new Promise(resolve => setImmediate(resolve));
+  tick(); tick();
+  sample = 0; tick();
+  sample = .1;
+  tick(); tick(); tick();
+  assert.equal(interruptions, 0);
+  tick();
+  assert.equal(4 * period, 120);
+  assert.equal(interruptions, 1);
+  assert.equal(stopped, 1);
 });
 
 test('bundled voice data uses a WAV source without a remote fallback', () => {

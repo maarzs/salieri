@@ -9,6 +9,8 @@ export default defineConfig({
   build: {
     outDir: path.resolve(__dirname, 'dist'),
     emptyOutDir: true,
+    // Short reactions would otherwise be bundled as 192 base64 strings.
+    assetsInlineLimit: file => file.endsWith('.ogg') ? false : undefined,
   },
   server: {
     port: 5174,

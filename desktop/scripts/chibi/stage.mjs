@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {figure} from './figure.mjs';
+import {enableStudioShadows,shadeFigure} from './studioLight.mjs';
 import {bloom,group,batchFigure,lightStage} from './forms.mjs';
 
 const $=s=>document.querySelector(s);
@@ -8,7 +9,7 @@ function start(){
   const renderer=new T.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power'});
   renderer.setPixelRatio(Math.min(devicePixelRatio,2));host.append(renderer.domElement);
   const camera=new T.OrthographicCamera(-4,4,2,-2,.01,45);
-  lightStage(scene);
+  enableStudioShadows(renderer);lightStage(scene);
   const models=['scientist','maestro'].map(kind=>{
     const holder=group(scene),rig=figure(holder,kind),shadow=bloom(holder,2.6,0x672c19,.32);
     batchFigure(rig.root);
@@ -115,6 +116,7 @@ function start(){
       m.shadow.material.opacity=.32/(1+y);m.contact.material.opacity=.48*Math.max(0,1-y*4);
       const local=clock<m.pat?clock-m.pat+1.65:elapsed;
       m.update(act,local,clock,dt,lookX,lookY);
+      shadeFigure(m.root);
     }
     renderer.render(scene,camera);
   }

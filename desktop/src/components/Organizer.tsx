@@ -43,7 +43,9 @@ function dayLabel(day: string, today: string) {
   });
 }
 
-export function Organizer({captureRef,board,send,focus,blocks,stats,onFocus,actions,closeActions,clipboard,localOnly,toggleLocal,openPanel,studio}: {
+export function Organizer({command,captureRef,openRef,board,send,focus,blocks,stats,onFocus,actions,closeActions,clipboard,localOnly,toggleLocal,openPanel,studio}: {
+  openRef?: React.Ref<() => void>;
+  command:(text:string)=>void;
   blocks: {end:number;minutes:number}[];
   board?: Board | null; send: Send; focus: Focus|null; stats:{minutes:number;count:number};
   captureRef:React.Ref<import('./PlanMessage').Capture>;
@@ -107,6 +109,7 @@ export function Organizer({captureRef,board,send,focus,blocks,stats,onFocus,acti
     setRemove(false);
   };
   const invalidRepeat=draft?.recurring==='weekdays' && !!draft.day && [0,6].includes(new Date(draft.day).getDay());
+  React.useImperativeHandle(openRef,()=>()=>{request(); dialog.current?.showModal();});
   React.useImperativeHandle(captureRef,()=> (kind,title)=>{
     resetSearch();
     setTab(kind);
@@ -135,7 +138,7 @@ export function Organizer({captureRef,board,send,focus,blocks,stats,onFocus,acti
     dialog.current?.close();
   };
   return <>
-    {actions && <Actions openPanel={openPanel} studio={studio} clipboard={clipboard} close={closeActions} localOnly={localOnly} toggleLocal={toggleLocal}
+    {actions && <Actions command={command} openPanel={openPanel} studio={studio} clipboard={clipboard} close={closeActions} localOnly={localOnly} toggleLocal={toggleLocal}
       board={board} openItem={item=>{
         resetSearch();
         setTab(item.kind);
@@ -144,11 +147,11 @@ export function Organizer({captureRef,board,send,focus,blocks,stats,onFocus,acti
       }}
       focus={focus} start={start} tasks={board?.tasks.filter(t=>!t.done)??[]}
       timer={(seconds,title)=>request('add_timer',undefined,{seconds,title})}
-      planner={(kind,title='')=>{
+      planner={(kind,title='',day)=>{
         const next = kind || 'Today';
         setTab(next);
         resetSearch();
-        if (kind) edit({kind,title,day:kind==='Tasks'?today:local(new Date(Date.now()+900000))});
+        if (kind) edit({kind,title,day:day??(kind==='Tasks'?today:local(new Date(Date.now()+900000)))});
         else setDraft(undefined);
         request();
         dialog.current?.showModal();

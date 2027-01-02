@@ -14,7 +14,7 @@ const blinkAt = (clock, rate = 1) => {
 };
 
 function base(kind, clock) {
-  const breathe = wave(clock, 3.4);
+  const breathe = wave(clock, kind === 'scientist' ? 4.7 : 3.7);
   const isScientist = kind === 'scientist';
   return {
     bounce: 0.012 + breathe * 0.007, sway: wave(clock, 6.1, 0.4) * 0.012,
@@ -25,7 +25,7 @@ function base(kind, clock) {
     liftR: 0.02, legL: 0,
     legR: 0, stepL: 0,
     stepR: 0, blink: blinkAt(clock),
-    smile: isScientist ? 0.42 : 0.5, blush: 0.16 + wave(clock, 9.0) * 0.025,
+    smile: isScientist ? 0.12 : 0.53, blush: 0.055 + wave(clock, 9.0) * 0.025,
     hair: wave(clock, 4.2, 0.7) * 0.05,
   };
 }
@@ -75,9 +75,9 @@ function carry(p, kind, t, clock) {
   p.hair = c * 0.07;
 }
 
-function perform(p, kind, t, clock) {
+function perform(p, kind, t, clock, sipAmount) {
   if (kind === 'scientist') {
-    const sip = pulse(t, 3.2, 0.36);
+    const sip = sipAmount ?? pulse(t, 3.2, 0.36);
     const hold = 0.16 + Math.sin(t * 1.8) * 0.02;
     p.armL = 0.28;
     p.armR = 0.28;
@@ -146,11 +146,39 @@ const ACTIONS = { walk, pat, carry, perform, sleep, wave: waveAction };
  * Pose for the standalone chibi preview. Units assume a 3.1-high character, +Y up.
  * Returns exactly the flat numeric pose fields consumed by the preview renderer.
  */
-export function pose(kind, action, t, clock) {
+export function pose(kind, action, t, clock, sipAmount) {
   const k = kind === 'maestro' ? 'maestro' : 'scientist';
   const a = Object.hasOwn(ACTIONS,action) && ACTIONS[action];
   const p = base(k, clock);
-  if (a) a(p, k, t, clock);
+  if (a) a(p, k, t, clock, sipAmount);
+  const quiet = k === 'scientist';
+  if (!a) {
+    // A sideways glance and a small chin lift, then back to the cup.
+    const beat = pulse(clock, quiet ? 8.6 : 7.4, .29);
+    p.nod += quiet ? .048 - .016*beat : -.105 - .036*beat;
+    p.tilt += quiet ? -.047 : .083;
+    p.turn += quiet ? -.059 + .12*beat : -.1 + .12*beat;
+    p.lean += quiet ? -.014 : .009;
+    p.blink = blinkAt(clock, quiet ? .86 : 1.08);
+  } else if (action === 'walk') {
+    p.nod += quiet ? -.018 : -.086;
+    p.smile = quiet ? .13 : .49;
+  } else if (action === 'pat') {
+    // She gradually leans into the pat. He starts with a little double take.
+    const settle = Math.min(1, t/.9);
+    p.bounce *= quiet ? .33 : .62;
+    p.tilt += quiet ? -.09*settle : .09*(1-settle);
+    p.nod += quiet ? .08*settle : -.12*(1-settle);
+    p.smile = quiet ? .19+.44*settle : .58+.13*settle;
+  } else if (action === 'wave') {
+    p.smile = quiet ? .57 : .68;
+    p.armR = quiet ? 1.95+.13*Math.sin(t*4.1) : 2.29+.27*Math.sin(t*6.3);
+    p.liftR = .49;
+    p.nod += quiet ? .06 : -.08;
+  } else if (action === 'perform') {
+    p.smile = quiet ? .56 : .71;
+    if (!quiet) p.nod -= .068;
+  }
   for (const key of ['blink','blush']) p[key]=clamp(p[key],0,1);
   return p;
 }

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'">
+<title>Salieri · Voice Studio</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 38 38" width="37" height="37" aria-hidden="true"><path d="M4 16v6m6-12v17m6-22v28m6-21v14m6-9v6" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/><path fill="currentColor" d="M30 0Q31 7 37 8Q31 9 30 16Q29 9 23 8Q29 7 30 0"/></svg>Salieri <span>Voice Studio</span></div>
+  <div class="actions"><span class="offline">Offline</span>
+  <button id="load" data-icon="folder">Load preset</button>
+  <button id="save" class="outlined" data-icon="save">Save preset</button></div>
+</header>
+<main>
+<section id="stage" aria-label="Character preview">
+  <div id="room">
+    <div class="sky"></div>
+    <canvas id="model" width="500" height="500" aria-label="Animated character"></canvas>
+    <div id="fallback" hidden>3D preview needs WebGL 2. Audio still works.</div>
+    <button id="prev" data-icon="prev" aria-label="Previous character"></button>
+    <button id="next" data-icon="next" aria-label="Next character"></button>
+    <h1 id="who"></h1>
+  </div>
+  <div class="transport">
+    <label class="kicker" for="line">Test phrase</label>
+    <div class="field"><input id="line" maxlength="140" value="Oh, you're back! Missed me?" autocomplete="off" spellcheck="false">
+      <button id="phrase" data-icon="shuffle" aria-label="Try another phrase"></button></div>
+    <div class="wave"><canvas id="wave" width="900" height="120" aria-label="Preview waveform"></canvas><output id="duration"></output></div>
+    <div class="controls">
+      <button id="play" data-icon="play">Play voice</button>
+      <button id="loop" aria-label="Loop playback" aria-pressed="false" data-icon="loop"></button>
+      <button id="wav" data-icon="down">WAV</button>
+    </div>
+  </div>
+</section>
+<section class="desk" aria-label="Voice settings">
+  <div class="deskhead"><h2>Voice settings</h2>
+    <div class="takes" aria-label="Compare takes"><button id="a" aria-label="Take A">A</button><button id="b" aria-label="Take B">B</button></div>
+    <button id="copy" class="ink" data-icon="copy">Copy to B</button>
+  </div>
+  <div class="section split">
+    <label class="kicker" for="source">Voice source</label>
+    <button class="ink" id="sample" data-icon="upload">Use my audio</button>
+  </div>
+  <select id="source"><option value="tape">Chatter · voiced syllables</option><option value="puff">Puff · rounded tones</option></select>
+  <div class="section kicker" id="moodlabel">Expression</div>
+  <div id="mood" role="group" aria-labelledby="moodlabel"></div>
+  <div id="sliders"></div>
+  <div class="split under">
+    <div class="seed"><button id="shuffle" data-icon="dice" class="ink">Shuffle</button><label for="seed">Seed</label><input id="seed" type="number" min="1" max="9999" step="1"></div>
+    <button id="reset" class="ink" data-icon="reset">Reset take</button>
+  </div>
+  <div class="split foot">
+    <label class="toggle"><input type="checkbox" id="auto" checked>Play after edits</label>
+    <label class="volume"><span data-icon="speaker"></span><input type="range" id="level" min="0" max="100" value="70" aria-label="Playback volume"></label>
+  </div>
+</section>
+</main>
+<footer><span id="status" role="status">Switch between A and B to compare takes.</span><span><kbd>Space</kbd> Play / stop</span></footer>
+<input hidden type="file" accept="audio/*" id="audiofile">
+<input hidden type="file" accept=".json,application/json" id="presetfile">
+<script>/*CODE*/</script>
+<!-- THREE_LICENSE -->
+</body></html>

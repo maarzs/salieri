@@ -1,7 +1,59 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {toss} from './props.mjs';
+import {Group} from 'three';
+import {heldProps,toss} from './props.mjs';
 import {pose} from './motion.mjs';
+import {gesture} from './gestures.mjs';
+import {followThrough} from './follow.mjs';
+import {armRig,lowerBody,coffeeCup,wand} from './limbs.mjs';
+import {batchFigure} from './forms.mjs';
+import {hair} from './hair.mjs';
+import {tailoring} from './tailoring.mjs';
+
+test('both sculpts stay compact and bend in place during repeated grips',()=>{
+  for(const scientist of [true,false]){
+    const body=new Group(),head=new Group();
+    body.add(head);
+    const {loose,tuft}=hair(head,scientist);
+    assert.ok(loose.isGroup && tuft.isGroup && loose!==tuft);
+    tailoring(body,scientist);
+    if(scientist)coffeeCup(body);else wand(body);
+    const arms=[-1,1].map(s=>{
+      lowerBody(body,scientist,s);
+      return armRig(body,scientist,s);
+    });
+    batchFigure(body);
+    const initial=new Map();
+    let triangles=0;
+    body.traverse(m=>{
+      if(!m.isMesh)return;
+      const geo=m.geometry;
+      initial.set(m,geo.attributes.position.array);
+      triangles+=(geo.index?.count??geo.attributes.position.count)/3;
+    });
+    // Fiber layers, inset cuffs and eight independently posed fingers.
+    assert.ok(triangles<56000 && initial.size<=32,
+      `idle model before face: ${triangles} triangles in ${initial.size} meshes`);
+    for(let step=0;step<90;step++){
+      for(const [i,arm] of arms.entries()){
+        const side=i?1:-1;
+        arm.goal.set(side*(.55+.35*Math.cos(step/13)),1+.45*Math.sin(step/7),.6);
+        arm.bendAt.set(side*.57,.89,.14);
+        arm.solve(1,step%2===0,.14);
+        assert.ok(arm.hand.position.distanceTo(arm.goal)<1e-6);
+      }
+      body.traverse(m=>{
+        if(!m.isMesh)return;
+        const {position,normal}=m.geometry.attributes;
+        assert.equal(initial.get(m),position.array);
+        if(step===0||position.version>0){
+          assert.ok(position.array.every(Number.isFinite));
+          if(normal)assert.ok(normal.array.every(Number.isFinite));
+        }
+      });
+    }
+  }
+});
 
 const KEYS = ['bounce','sway','lean','yaw','tilt','nod','turn','armL','armR','liftL','liftR','legL','legR','stepL','stepR','blink','smile','blush','hair'];
 const RANGES = {
@@ -13,6 +65,17 @@ const RANGES = {
 const KINDS = ['scientist','maestro'];
 const ACTIONS = ['idle','walk','pat','carry','perform','sleep','wave'];
 const at = (kind, action, t = 0, clock = t) => pose(kind, action, t, clock);
+
+test('rest and greetings retain the two distinct silhouettes',()=>{
+  for(let i=0;i<42;i++){
+    const age=i/5;
+    const scientist=at('scientist','idle',age),maestro=at('maestro','idle',age);
+    assert.ok(scientist.nod>0 && maestro.nod<0);
+    assert.ok(scientist.smile<maestro.smile && scientist.tilt<maestro.tilt);
+    assert.ok(at('scientist','wave',age).armR < at('maestro','wave',age).armR+.07);
+  }
+  assert.ok(at('scientist','pat',.1).smile<at('scientist','pat',1).smile);
+});
 
 function check(kind, action, t, clock) {
   const p = pose(kind, action, t, clock);
@@ -97,4 +160,83 @@ test('a toss settles in alternating hands and never crosses the eyes',()=>{
       last=f;
     }
   }
+});
+
+test('special gestures share the activity clock and settle on time',()=>{
+  for(const kind of KINDS){
+    for(const special of ['groom','yawn','welcome','admire','proud','puzzled','attend','pout']){
+      const duration=['puzzled','attend'].includes(special)?1.5:4;
+      const baseline=pose(kind,'idle',0,5);
+      for(const age of [0,duration/2,duration,duration+.5]){
+        const p={...baseline};
+        const touch=gesture(p,kind,'idle',age,5,{special,age});
+        if(age===duration/2){
+          assert.notDeepEqual(p,baseline,special);
+          if(special==='groom'){
+            assert.equal(touch.head,kind==='scientist','brush hair or straighten lapel');
+            assert.equal(touch.side,1);
+          }
+          if(special==='yawn')assert.ok(touch.head && touch.side===-1 && p.blink>=.8);
+        }else{
+          assert.deepEqual(p,baseline);
+          assert.equal(touch,undefined);
+        }
+      }
+    }
+  }
+});
+
+test('idle gestures leave existing prop, desktop and reduced motion poses alone',()=>{
+  for(const constraint of [{desk:{}},{seat:true},{held:true},{object:{}},{still:true},{gait:'perch'}]){
+    const p=pose('scientist','idle',2,5), before={...p};
+    assert.equal(gesture(p,'scientist','idle',2,5,{special:'groom',...constraint}),undefined);
+    assert.deepEqual(p,before);
+  }
+  const p=pose('scientist','idle',2,5),before=p.turn;
+  gesture(p,'scientist','idle',2,5,{pose:{grumpy:true,shocked:true}});
+  assert.ok(p.turn<before);
+});
+
+test('carrying swings hair and legs behind the drag, releasing compresses and settles',()=>{
+  for(const dt of [1/60,1/15,.12]){
+    const run=followThrough();
+    const drag={action:'carry',tilt:1,dt};
+    const initial=run(drag);
+    for(let i=0;i<Math.ceil(.4/dt);i++)run(drag);
+    const trailing=run(drag);
+    assert.ok(trailing.swing<initial.swing && trailing.hair<initial.hair);
+    const land=run({action:'idle',dt});
+    assert.ok(land.squash>0 && land.squash<=.05);
+    let hop=0,rest;
+    for(let i=0;i<Math.ceil(2/dt);i++){
+      rest=run({action:'idle',dt});
+      hop=Math.max(hop,rest.hop);
+      assert.ok(Object.values(rest).every(Number.isFinite));
+    }
+    assert.ok(hop>0 && hop<.025);
+    assert.ok(Object.values(rest).every(v=>v===0));
+  }
+});
+
+test('springs reset for reduced motion, pooled rigs and constrained poses',()=>{
+  for(const constraint of ['still','snap','desk','seat']){
+    const run=followThrough();
+    run({action:'carry',tilt:-1,dt:.1});
+    const resting=run({action:'idle',dt:.1,[constraint]:true});
+    assert.ok(Object.values(resting).every(v=>v===0));
+    assert.deepEqual(run({action:'idle',dt:.1}),resting);
+  }
+});
+
+test('the same sip drives the scientist, conductor and snack props',()=>{
+  const props=heldProps(new Group());
+  for(const item of ['cup','cake','berry']){
+    const resting=props(item,.5,false,0).y;
+    const lifted=props(item,2.2,false,1).y;
+    assert.ok(lifted>resting+.4);
+    assert.equal(props(item,3.65,false,0).y,resting);
+    assert.equal(props(item,.5,true,0).y,resting);
+  }
+  const sip=pose('scientist','perform',2.2,2.2,1);
+  assert.ok(sip.nod>pose('scientist','perform',.5,.5,0).nod+.1);
 });

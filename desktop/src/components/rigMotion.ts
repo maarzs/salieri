@@ -25,7 +25,15 @@ export function motion(male: boolean, random = Math.random, tuning?:{blink:numbe
   let blink = 1.8, nextIdle = 7, activity = -10, action = 0;
   let x = 0, y = 0, angle = 0, lag = 0, velocity = 0, drowsy = 0, jaw = 0, smile = 0;
   let held = false, drag = 0, dragAt = -10, dropAt = -10, landing = 0, pout = 0, follow = 0;
+  let gazeX = 0, gazeY = 0, gazeNear = false, gazeAt = -10;
   return (time: number, p: PoseInput) => {
+    if (p.x !== gazeX || p.y !== gazeY || p.near !== gazeNear) {
+      gazeX = p.x; gazeY = p.y; gazeNear = p.near;
+      gazeAt = time;
+    }
+    // A stationary pointer should neither hold the eyes nor pin the high frame rate.
+    const attention = Math.max(0, Math.min(1, 3 - (time - gazeAt)));
+    const near = !p.still && p.near && attention > 0;
     const dt = last < 0 ? 1 : Math.min(.12, time - last);
     last = time;
     const talking = p.status === 'speaking';
@@ -38,8 +46,8 @@ export function motion(male: boolean, random = Math.random, tuning?:{blink:numbe
       sleeping = asleep;
       lastMood = p.mood;
     }
-    if (time > blink + .22) blink = time + (random() < .14 ? .14 : tuning ? tuning.blink*(.85+.3*random()) : 2 + random() * 4);
-    const free=idle && !asleep && !p.near && !p.engaged && p.status==='idle';
+    if (time > blink + (male ? .19 : .26)) blink = time + (random() < .14 ? .14 : tuning ? tuning.blink*(.85+.3*random()) : 2 + random() * 4);
+    const free=idle && !asleep && !near && !p.engaged && p.status==='idle';
     if (time > nextIdle) {
       nextIdle = time + 11 + random() * 16;
       if (free) {
@@ -71,9 +79,9 @@ export function motion(male: boolean, random = Math.random, tuning?:{blink:numbe
     landing = still || settleAge > .62 ? 0 : landing;
     const springLanding = landing ? Math.sin(settleAge * 26) * Math.exp(-settleAge * 7.5) * .55 : 0;
     const grumpy = (pokeAge < 2 && p.pokes >= 3) || pout > .72;
-    const shocked = p.mood === 'surprised' || pokeAge < .5 || !!p.drag;
+    const shocked = p.mood === 'surprised' || (pokeAge < .5 && (male || p.pokes >= 3)) || !!p.drag;
     const hurt = p.mood === 'sad' || p.mood === 'concerned';
-    const happy = !grumpy && (p.mood === 'happy' || (pokeAge < 1.7 && !male));
+    const happy = !grumpy && p.mood === 'happy';
     const curious = thinking || p.mood === 'thinking';
     if (!free || pokeAge < 2) activity = -10;
     const actionTime = still ? 100 : time - activity;
@@ -81,9 +89,11 @@ export function motion(male: boolean, random = Math.random, tuning?:{blink:numbe
     const stretch = action === 1 ? pulse(actionTime, 2.6) : 0;
     const look = action >= 2 ? pulse(actionTime, 2.9) * (action === 2 ? 1 : -1) : 0;
     const glance = Math.sin(t * 4.3) * .07;
-    const reading = idle && !asleep && !p.near && (p.status === 'reading' || (action === 3 && actionTime < 5));
-    const targetX = reading && !still ? ((t % 2.4)/2.4 - .5)*1.1 : still || asleep ? 0 : curious ? .62 : look || clamp(p.x + glance);
-    const targetY = reading && !still ? .5 + .1*Math.sin(t) : still || asleep ? 0 : curious ? -.68 : look ? -.35 : p.y;
+    const reading = idle && !asleep && !near && (p.status === 'reading' || (action === 3 && actionTime < 5));
+    // A single tap gets a patient sidelong look, even if the pointer lingers.
+    const sideEye = idle && (!near || !male) && !grumpy ? pulse(pokeAge-.34, 1.23) : 0;
+    const targetX = sideEye ? sideEye * (male ? .56 : -.73) : reading && !still ? ((t % 2.4)/2.4 - .5)*1.1 : still || asleep ? 0 : curious ? .62 : look || clamp(p.x * attention + glance);
+    const targetY = reading && !still ? .5 + .1*Math.sin(t) : still || asleep ? 0 : curious ? -.68 : look ? -.35 : p.y * attention;
     x = ease(x, targetX, 19, dt);
     y = ease(y, clamp(targetY), 18, dt);
     drowsy = ease(drowsy, asleep ? 1 : 0, asleep ? 3 : 9, dt);
@@ -92,7 +102,7 @@ export function motion(male: boolean, random = Math.random, tuning?:{blink:numbe
     const opening = p.shape === 'closed' ? 0 : Math.min(1, Math.max(0, level * 1.24));
     jaw = ease(jaw, talking ? opening : 0, 32, dt);
 
-    const breath = Math.sin(t * (asleep ? .92 : male ? 1.4 : 1.64));
+    const breath = Math.sin(t * (asleep ? .92 : male ? 1.58 : 1.26));
     const impulse = still ? 0 : shocked ? pulse(age, .52) : happy ? pulse(age, .73) : 0;
     const sway = p.status === 'music' && !asleep ? Math.sin(t * 5.3) : 0;
     const tilt = (tuning?.sway ?? 1) * (.04 * sway + (listening ? -.095 : hurt ? -.06 : curious ? .055 : 0) + x * .055
@@ -108,12 +118,12 @@ export function motion(male: boolean, random = Math.random, tuning?:{blink:numbe
     }
     const followTarget = angle * .55 + carryTilt * .45 + springLanding * .06;
     follow = ease(follow, followTarget, 3.4, dt);
-    const closedByShock = pokeAge < .15 ? 1 : 0;
-    const poutSquint = pout > .55 ? pout * .24 : 0;
-    const closure = Math.min(1, Math.max(pulse(time - blink, .22) * 1.4, drowsy, yawn * 1.3, stretch * 1.12,
+    const closedByShock = pokeAge < .15 && shocked ? 1 : 0;
+    const poutSquint = pout * .38;
+    const closure = Math.min(1, Math.max(pulse(time - blink, male ? .19 : .26) * 1.4, drowsy, yawn * 1.3, stretch * 1.12,
       closedByShock, poutSquint));
     return {
-      talking, listening, grumpy, shocked, hurt, happy, curious, near: p.near,
+      talking, listening, grumpy, shocked, hurt, happy, curious, near, sip:0,
       blush:happy || grumpy || hurt ? 1 : 0,
       x: still ? 0 : x, y: still ? 0 : y, angle: still ? 0 : angle + springLanding * .018,
       lag: still ? 0 : lag + follow * .15,
@@ -126,7 +136,7 @@ export function motion(male: boolean, random = Math.random, tuning?:{blink:numbe
       smile: still ? Number(happy) - Number(hurt) : clamp(smile - pout * .7),
       jaw: still ? (talking ? .45 : 0) : Math.max(jaw, yawn * .85),
       shape: still ? 'open' : (yawn || shocked) && !talking ? 'round' : p.shape,
-      fast: !still && (settleAge < .65 || talking || !!p.drag || p.near || pokeAge < 2 || age < .9 ||
+      fast: !still && (settleAge < .65 || talking || !!p.drag || (near && time - gazeAt < .32) || pokeAge < 2 || age < .9 ||
         actionTime < 3 || Math.abs(time - blink) < .27 || Math.abs(x - targetX) > .06 ||
         Math.abs(y - targetY) > .06 || Math.abs(angle - tilt) > .01),
     };

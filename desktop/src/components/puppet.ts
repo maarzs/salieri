@@ -44,6 +44,8 @@ export function perform(base:Pose, g?:Gesture, stride=0, passing=0, seated=false
     p.smile=mix(p.smile,1,k);
   } else if (['coffee','tea','cake','berry'].includes(g.activity ?? '')) {
     const sip=g.still ? 0 : smooth((t-1.2)/.85)*smooth((3.33-t)/.75);
+    // Both the mouth and the 3D prop must reach the sip on the same frame.
+    p.sip=sip;
     p.y=mix(p.y,.58,k);
     p.nod+=k*2-sip*4;
     p.closed=Math.max(p.closed,sip);

@@ -41,8 +41,13 @@ def select_memories(memories, profile, summaries):
     clipped = budget_prefix(profile, budget)
     budget -= text_tokens(clipped)
     seen = {_norm(part.rsplit(':', 1)[-1].rstrip('.')) for part in clipped.split(';')}
+    # A nickname change keeps the historical memory editable. Only the current
+    # profile name should be presented as a fact on subsequent turns.
+    has_name = clipped.removeprefix("What you know about the user: ").startswith("Name: ")
     facts = []
     for mem in memories:
+        if has_name and mem.get('category') == 'name':
+            continue
         content = mem['content']
         key = _norm(content)
         if not key or key in seen:

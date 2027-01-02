@@ -185,7 +185,7 @@ export function heldProps(body){
   const root=new T.Group(),groups=new Map();
   body.add(root);
   let current;
-  return (kind,time,still)=>{
+  return (kind,time,still,sip)=>{
     if(!kinds.includes(kind)){root.visible=false;return;}
     if(!groups.has(kind)){
       const g=make(kind);
@@ -206,7 +206,8 @@ export function heldProps(body){
       root.scale.setScalar(1.24);
       return root.position;
     }
-    const lift=['cake','cup','berry'].includes(kind) ? .46*Math.max(0,Math.sin(t*3)):.017*Math.sin(t*2.1);
+    const lift=kind==='cake' ? .46*(sip??0)
+      : kind==='cup'||kind==='berry' ? .58*(sip??0) : .017*Math.sin(t*2.1);
     root.position.set(0,1.21+lift,.759+lift*.47);
     root.rotation.set(kind==='book'?-.22:-lift*.4,Math.sin(t*.9)*.03,Math.sin(t*1.3)*.035);
     root.scale.setScalar(kind==='book'?1.05:1.24);

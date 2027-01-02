@@ -3,7 +3,7 @@ import { PhysicalPosition } from '@tauri-apps/api/dpi';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { invoke } from '@tauri-apps/api/core';
 import { walkSample, type WalkSample } from '../utils/stride';
-import { destination, type Bounds, type Trip } from '../utils/roam';
+import { destination, type Bounds, type Trip, type Route } from '../utils/roam';
 
 export function useRoaming(blocked:boolean, hover:boolean, wander:boolean, perch:boolean, record:(kind:Trip)=>void) {
   const [gait,setGait]=useState<Trip>();
@@ -42,7 +42,7 @@ export function useRoaming(blocked:boolean, hover:boolean, wander:boolean, perch
   },[cancel]);
   useEffect(()=>{ if (blocked) cancel(); },[blocked,cancel]);
 
-  const travel=useCallback((trip:Trip,manual=true)=>{
+  const travel=useCallback((trip:Route,manual=true)=>{
     const id=++token.current;
     const ok=()=>id===token.current && !document.hidden && !pressed.current && !guard.current.blocked &&
         (manual || !guard.current.hover) && !matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -52,13 +52,14 @@ export function useRoaming(blocked:boolean, hover:boolean, wander:boolean, perch
       if (!el) return;
       const box=el.getBoundingClientRect(), scale=window.devicePixelRatio;
       const seat=Math.round((box.top+box.height*.72)*scale);
-      const bounds=()=>invoke<Bounds|null>('companion_bounds',{perch:trip==='perch'});
+      const bounds=()=>invoke<Bounds|null>('companion_bounds',{perch:trip==='perch',approach:trip==='closer'});
       const b=await bounds();
       if (!b || !ok()) return;
+      if(trip==='closer' && !b.cursor)return;
       const target=destination(b,trip,seat,scale);
       const dx=target.x-b.x,dy=target.y-b.y;
       const distance=Math.hypot(dx,dy)/scale;
-      if (distance<1 && trip==='walk') return;
+      if (distance<1 && (trip==='walk'||trip==='closer')) return;
       const duration=Math.min(4300,1000*distance/90);
       const start=performance.now(), win=getCurrentWindow();
       setShelf(false);
@@ -75,6 +76,16 @@ export function useRoaming(blocked:boolean, hover:boolean, wander:boolean, perch
         await new Promise(resolve=>setTimeout(resolve,34));
       }
       if (!ok()) return;
+      if(trip==='away'){
+        const sign=target.x===b.left?-1:1;
+        const exit=el.animate([{translate:'0px',opacity:1},{translate:sign*b.w/scale+'px',opacity:0}],
+          {duration:620,easing:'ease-in',fill:'forwards'});
+        try {
+          await exit.finished;
+          if(ok())await invoke('hide_window');
+        } finally {exit.cancel();}
+        return;
+      }
       if (trip==='perch') {
         step.current=undefined;
         setGait('perch');
@@ -114,7 +125,7 @@ export function useRoaming(blocked:boolean, hover:boolean, wander:boolean, perch
             if (fall) return;
           }
         } else await new Promise(resolve=>setTimeout(resolve,18000));
-      } else record(trip);
+      } else record('walk');
     }
     // Allow collapse to finish and give the user time to select a window.
     setTimeout(()=>void go().catch(()=>{}).finally(()=>{

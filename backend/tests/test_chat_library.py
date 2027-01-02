@@ -2,7 +2,7 @@
 import sqlite3
 from pathlib import Path
 
-from chat_library import _search, _threads, handle_library
+from chat_library import _rename, _search, _threads, handle_library
 from conftest import FakeWebSocket
 from memory import MemoryStore
 
@@ -27,6 +27,26 @@ def test_legacy_conversations_migrate_without_inventing_source(tmp_path):
     assert _threads(reopened) == [
         {"id": 2, "title": "new", "count": 1}, {"id": 1, "title": "old", "count": 1},
     ]
+    reopened.close()
+
+
+def test_pre_title_threads_upgrade_and_reopen(tmp_path):
+    path = str(tmp_path / "before-titles.db")
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE chat_threads(id INTEGER PRIMARY KEY AUTOINCREMENT, active INTEGER DEFAULT 0)")
+    db.executemany("INSERT INTO chat_threads VALUES (?,?)", [(1, 0), (9, 1)])
+    db.commit()
+    db.close()
+    memory = MemoryStore(path)
+    assert memory.active_thread == 9
+    memory.store_conversation("coffee", "tea", source="local")
+    _rename(memory, 9, "  Café ☕ ")
+    memory.close()
+    reopened = MemoryStore(path)
+    assert reopened.active_thread == 9
+    assert _threads(reopened)[0] == {"id": 9, "title": "Café ☕", "count": 1, "named": True}
+    _rename(reopened, 9, "")
+    assert _threads(reopened)[0] == {"id": 9, "title": "coffee", "count": 1}
     reopened.close()
 
 
@@ -93,3 +113,28 @@ async def test_dispatch_library_search_and_switch(backend):
     assert ws.sent[-1]["matches"][0]["thread"] == 1
     await backend.handle_message(ws, {"type": "chat_library", "action": "switch", "thread": 1})
     assert ws.frames("history")[-1]["history"][0]["source"] == "local"
+
+
+async def test_rename_and_filtered_search_preserve_active_thread(backend):
+    ws = FakeWebSocket()
+    m = backend.memory
+    m.store_conversation("tea", "first")
+    m.switch_thread()
+    m.store_conversation("tea", "second")
+    current = m.active_thread
+    for title in ("", "  Tea ☕  ", "My plan"):
+        await handle_library(backend, ws, {"action":"rename","thread":1,"title":title})
+        entry = next(r for r in ws.sent[-1]["threads"] if r["id"] == 1)
+        assert entry["title"] == (title.strip() or "tea")
+        assert bool(entry.get("named")) == bool(title.strip())
+    for thread, title in ((1,"bad\nname"),(1,"x"*81),(1,None),(999,"oops"),(True,"bool")):
+        await handle_library(backend, ws, {"action":"rename","thread":thread,"title":title})
+        assert ws.sent[-1]["error"]
+    assert _threads(m)[-1]["title"] == "My plan"
+    await handle_library(backend, ws, {"action":"search","query":"tea","thread":current})
+    assert [hit["thread"] for hit in ws.sent[-1]["matches"]] == [current]
+    await handle_library(backend, ws, {"action":"search","query":"tea","thread":0})
+    assert ws.sent[-1]["error"]
+    assert m.active_thread == current
+    assert len(_search(m,"tea",0)) == 2
+    assert not ws.frames("history")

@@ -92,6 +92,7 @@ def measured_stream(fn):
                 chunks.append(chunk)
                 yield chunk
         finally:
-            if meter and chunks:
-                meter.end(ticket, "".join(chunks))
+            calls = kwargs.get("tool_calls")
+            if meter and (chunks or calls):
+                meter.end(ticket, ["".join(chunks), calls] if calls else "".join(chunks))
     return stream

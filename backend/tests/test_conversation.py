@@ -280,3 +280,85 @@ def test_abandon_wrong_draft(ask, store, memory_store):
     ask("Actually, forget it")
     assert dispatch("yes", store, memory_store) is None
     assert not notes(memory_store)
+
+
+@pytest.mark.parametrize("paused", [False, True], ids=["running", "paused"])
+@pytest.mark.parametrize("phrase,seconds", [("take 15 seconds off it", 15),
+                                           ("kurangi 30 detik", 30)])
+def test_shorten_timer_followup(ask, store, phrase, seconds, paused):
+    ask("timer 2 minutes")
+    if paused:
+        ask("pause it")
+    before, = store.list_reminders()
+    ask(phrase)
+    after, = store.list_reminders()
+    assert after["id"] == before["id"]
+    assert after["kind"] == "timer"
+    if paused:
+        assert before["paused"] is not None
+        assert after["paused"] == before["paused"] - seconds
+    else:
+        assert after["paused"] is None
+        assert after["fire_at"] == pytest.approx(before["fire_at"] - seconds, abs=1)
+
+
+@pytest.mark.parametrize("paused", [False, True], ids=["running", "paused"])
+def test_over_subtraction_leaves_timer_unchanged(ask, store, paused):
+    ask("timer 2 minutes")
+    if paused:
+        ask("pause it")
+    before, = store.list_reminders()
+    assert (before["paused"] is not None) == paused
+    ask("take 3 minutes off it")
+    assert store.list_reminders() == [before]
+
+
+def test_correct_timer_duration_with_no_i_meant(ask, store):
+    ask("timer 1 minute")
+    before, = store.list_reminders()
+    ask("no, I meant 2 minutes")
+    after, = store.list_reminders()
+    assert after["id"] == before["id"]
+    assert after["kind"] == "timer" and after["paused"] is None
+    assert after["fire_at"] == pytest.approx(time.time() + 120, abs=2)
+
+
+def test_edit_recent_task_after_checking_clock(ask, store, memory_store):
+    ask("add task Pick up the key today")
+    ask("what time is it?")
+    ask("no, I meant tomorrow")
+    task, = tasks(store)
+    assert task["title"] == "Pick up the key"
+    assert task["day"] == (date.today()+timedelta(days=1)).isoformat()
+    ask("maksudku hari ini")
+    assert tasks(store)[0]["day"] == date.today().isoformat()
+    ask("what time is it?")
+    dispatch("mark it done", store, memory_store)
+    assert not tasks(store)[0]["done"]
+
+
+def test_local_reminder_time_edit_after_clock(ask, store, memory_store):
+    from datetime import datetime
+
+    ask("ingatkan aku besok jam 8 pagi untuk Hubungi Ibu")
+    before, = store.list_reminders()
+    ask("sekarang jam berapa?")
+    ask("bukan, maksudku jam 4 sore")
+    item, = store.list_reminders()
+    assert item["id"] == before["id"] and item["message"] == "Hubungi Ibu"
+    assert datetime.fromtimestamp(item["fire_at"]) == datetime.fromtimestamp(before["fire_at"]).replace(hour=16)
+    ask("ganti ke lusa jam 8.30 pagi")
+    later, = store.list_reminders()
+    assert datetime.fromtimestamp(later["fire_at"]) == datetime.fromtimestamp(before["fire_at"]).replace(minute=30) + timedelta(days=1)
+    ask("what time is it?")
+    dispatch("cancel it", store, memory_store)
+    assert store.list_reminders() == [later]
+
+
+@pytest.mark.parametrize("phrase", ["don't take 15 seconds off it", "take 10 seconds off it if possible",
+                                     "jangan kurangi 30 detik", "kurangi 10 detik lalu tambah satu menit"])
+def test_no_unrequested_timer_reduction(phrase, store, memory_store, ask):
+    ask("timer 2 minutes")
+    before = store.list_reminders()
+    dispatch(phrase, store, memory_store)
+    assert store.list_reminders() == before

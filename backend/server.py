@@ -84,8 +84,13 @@ from proactive import ProactiveEngine
 from tools.base import ToolRegistry
 from tools.reminders import ReminderStore, parse_time, reminder_scheduler
 from tools.local_commands import Result, dispatch
+from stage_show import Stage
 from tools.quick_replies import QuickReplies
-from tools.proposals import planning_kind, suggest
+from tools.offline_chat import offline_reply
+from tools.proposals import Draft, planning_kind, suggest
+from tools.command_router import LOOKUP, choose_command
+from tools.action_schema import CHAT_PROMPT, PERFORM, TOOL_PROMPT, command_tool, read_action, select_actions
+from tools.assisted import propose
 from tools.reminder_tools import SetReminderTool, ListRemindersTool, CancelReminderTool
 
 logging.basicConfig(level=logging.INFO)
@@ -144,6 +149,7 @@ class SalieriBackend:
         self.desktop_quiet = False
         self.focus_mode = False
         self.personality = PersonalityEngine()
+        self.stage = Stage()
         self.tts = TTSEngine()
         self.stt = STTEngine()
         self.voice_tools = VoiceTools(self)
@@ -162,6 +168,7 @@ class SalieriBackend:
         self._scheduler_task = None
         self._voice_task: Optional[asyncio.Task] = None
         self._voice_id = None
+        self._desktop_reply = None
         self._stop_recording = asyncio.Event()
         self.quick_replies = QuickReplies()
         self.protocol_version = 0
@@ -192,6 +199,8 @@ class SalieriBackend:
         self.tts.language = eff["tts_language"]
         self.tts.set_enabled(eff["tts_enabled"])
         self.tts.engine = eff["tts_engine"]
+        if hasattr(self.tts, "configure_output"):
+            self.tts.configure_output(eff)
         self.tts.speaker = int(eff["tts_speaker"])
         voice = eff["pack_voice"] if eff["pack_id"] and eff["pack_voice"] else self.personality.default_voice
         self.tts.set_voice(voice,
@@ -349,7 +358,7 @@ class SalieriBackend:
                             "suggest_memory":"memory_error"}[msg_type]
                 await self.send_json(websocket, {"type":response, "ok":False, "message":reason})
                 return
-            if msg_type == "voice_tools" and data.get("action") == "download":
+            if msg_type == "voice_tools" and data.get("action") in ("download", "enhanced_install"):
                 await self.send_json(websocket, {"type":"voice_tools", "action":data["action"], "error":reason})
                 return
 
@@ -390,6 +399,8 @@ class SalieriBackend:
             # Explicit playback should work even when automatic narration is disabled.
             reader = copy(self.tts)
             reader.set_enabled(True)
+            if getattr(reader, "engine", None) == "puff":
+                reader.engine = "bundled"
             read_id = data.get("read_id")
             failed = False
             try:
@@ -399,7 +410,12 @@ class SalieriBackend:
                 if not parts:
                     raise ValueError("No readable text")
                 for part in parts:
-                    packet = await asyncio.wait_for(tts_packet(reader, part), 45)
+                    if getattr(reader, "cloud", False):
+                        async for packet in reader.stream(part):
+                            await self.send_json(websocket, {**packet, "read_id":read_id})
+                        continue
+                    timeout = 120 if getattr(reader, "engine", "") == "qwen" else 45
+                    packet = await asyncio.wait_for(tts_packet(reader, part), timeout)
                     if not packet:
                         raise ValueError("Voice unavailable")
                     await self.send_json(websocket, {**packet, "read_id":read_id})
@@ -417,7 +433,16 @@ class SalieriBackend:
 
         elif msg_type == "stt_start":
             await self.handle_stt_start(websocket, data.get("voice_turn"),
-                                        data.get("hands_free") is True and self.active_voice_call)
+                                        data.get("hands_free") is True and self.active_voice_call,
+                                        desktop_first=data.get("desktop_first") is True)
+
+        elif msg_type == "desktop_result":
+            pending = self._desktop_reply
+            if pending and not pending.done() and self._voice_id == data.get("voice_turn"):
+                if data.get("handled") is False:
+                    pending.set_result(None)
+                elif data.get("handled") is True and isinstance(data.get("content"), str):
+                    pending.set_result(data["content"][:500].strip() or "Done.")
 
         elif msg_type == "stt_stop":
             if self._voice_task and self._voice_id == data.get("voice_turn"):
@@ -476,7 +501,7 @@ class SalieriBackend:
                 "type": "handshake_ack",
                 "protocol_version": self.protocol_version,
                 "heartbeat_interval": self.heartbeat_interval,
-                "server_version": "0.8.0",
+                "server_version": "0.8.1",
             }
             msg_id = data.get("id")
             if msg_id is not None:
@@ -497,6 +522,48 @@ class SalieriBackend:
                 "message": f"Unknown message type: {msg_type}"
             })
 
+    async def _send_local(self, websocket, content, local, show, assisted, narrator, speech, voice_turn):
+        """Use one playback and history path for typed, spoken and model-selected actions."""
+        desktop = local.event if local.event and local.event.get("type") == "desktop_action" else None
+        if local.event and not desktop:
+            kind = local.event["type"]
+            if kind in ("voice_toggle", "sleep_toggle"):
+                patch = ({"tts_enabled": local.event["enabled"]} if kind == "voice_toggle" else
+                         {"sleep_until": int(time.time()) + local.event["seconds"] if local.event["seconds"] else 0})
+                self.settings.update(patch)
+                self.tts.set_enabled(self.settings.get("tts_enabled"))
+                await self.send_json(websocket, {"type":"settings","settings":self.public_settings()})
+            else:
+                await self.send_json(websocket, local.event)
+        source = "assisted" if assisted else "local"
+        meter = getattr(self.llm, "meter", None) if assisted else None
+        await self.send_json(websocket, {
+            "type": "chat_response", "content": local.text, "local": True,
+            **({"desktop_action": desktop} if desktop else {}),
+            "emotion": "happy" if local.event and local.event.get("completed") else "neutral",
+            "source": source,
+            **({"usage": meter.public()} if assisted and meter else {}),
+            **({"show": show.action} if show else {}),
+            **self.quick_replies.offer(self.reminders, self.memory),
+        })
+        await self.state_manager.transition(AgentState.IDLE)
+        self.memory.store_conversation(content, local.text, source=source)
+        self.presence.remember(self.settings.get("mascot_character"), "neutral")
+        # Local commands and planner data never need cloud narration.
+        if getattr(narrator, "cloud", False):
+            speech.engine = copy(narrator)
+            speech.engine.local_only = True
+        done = {"type": "tts_done"}
+        if show and show.audio:
+            await self.send_json(websocket, {"type": "tts_audio", "audio": show.audio,
+                                             "show": show.animation or show.action, "segment": True})
+        elif (not desktop and (voice_turn or getattr(narrator, "engine", None) == "puff")
+              and narrator.enabled and not self.quiet()
+              and (not show or show.action in ("joke", "tired"))
+              and not await speech.finish(local.text)):
+            done["audio_unavailable"] = True
+        await self.send_json(websocket, done)
+
     async def handle_chat(self, websocket, content: str, image=None, choice=None):
         """Handle explicit commands locally before doing any model or retrieval work."""
         voice_turn = self._voice_id if asyncio.current_task() is self._voice_task else None
@@ -513,6 +580,13 @@ class SalieriBackend:
                 if not raw_image.startswith(b"\xff\xd8\xff") or not raw_image.endswith(b"\xff\xd9"):
                     raise ValueError("Cannot read this image.")
             await self.events.emit(Event(type="user.chat", data={"content": content}, source="user"))
+            show = None
+            assisted = False
+            if choice is not None or image:
+                self.stage.previous = None
+            # A local miss consumes the encore. Keep it only for a tool call
+            # completing this same turn, never for a later unrelated message.
+            previous_show = self.stage.previous
             if choice is not None and (image or not self.quick_replies.accept(
                     self.reminders, self.memory, choice, content)):
                 local = Result("That choice is out of date. Nothing changed.")
@@ -520,38 +594,42 @@ class SalieriBackend:
                 self.reminders.pending = None
                 local = None
             else:
-                local = dispatch(content, self.reminders, self.memory)
+                show = self.stage.request(content, self.settings.get("mascot_character") == "male",
+                                          self.quiet() or self.desktop_quiet)
+                if show:
+                    # The break remains a local proposal until the next turn confirms it.
+                    self.reminders.pending = ((time.monotonic()+120, Draft("timer","Break","300"))
+                                              if show.action == "tired" else None)
+                    local = Result(show.text)
+                else:
+                    local = dispatch(content, self.reminders, self.memory)
+                if (not local and choice is None and not self.settings.get("local_only")
+                        and not hasattr(self.llm, "stream_tools") and not planning_kind(content)):
+                    # Compatibility for clients without a streaming tool interface.
+                    thread = self.memory.active_thread
+                    action = await choose_command(self.llm, content)
+                    if action and thread == self.memory.active_thread and not self.settings.get("local_only"):
+                        if action in PERFORM:
+                            self.stage.previous = previous_show
+                            show = self.stage.request(content, self.settings.get("mascot_character") == "male",
+                                                      self.quiet() or self.desktop_quiet, command=PERFORM[action])
+                            if show:
+                                local = Result(show.text)
+                                self.reminders.pending = None
+                        elif action in LOOKUP:
+                            local = dispatch(LOOKUP[action], self.reminders, self.memory)
+                        assisted = bool(local)
+            if not local and self.settings.get("local_only") and not image and choice is None:
+                line = offline_reply(content, self.settings.get("mascot_character") == "male")
+                if line:
+                    local = Result(line)
             if local:
-                if local.event:
-                    kind = local.event["type"]
-                    if kind in ("voice_toggle", "sleep_toggle"):
-                        patch = ({"tts_enabled": local.event["enabled"]} if kind == "voice_toggle" else
-                                 {"sleep_until": int(time.time()) + local.event["seconds"] if local.event["seconds"] else 0})
-                        self.settings.update(patch)
-                        self.tts.set_enabled(self.settings.get("tts_enabled"))
-                        await self.send_json(websocket, {"type":"settings","settings":self.public_settings()})
-                    else:
-                        await self.send_json(websocket, local.event)
-                await self.send_json(websocket, {
-                    "type": "chat_response", "content": local.text, "local": True,
-                    "emotion": "happy" if local.event and local.event.get("completed") else "neutral",
-                    "source": "local",
-                    **self.quick_replies.offer(self.reminders, self.memory),
-                })
-                await self.state_manager.transition(AgentState.IDLE)
-                self.memory.store_conversation(content, local.text, source="local")
-                self.presence.remember(self.settings.get("mascot_character"), "neutral")
-                # Typed commands stay offline. Voice uses the user's selected
-                # speech engine, only after the local operation is committed.
-                done = {"type": "tts_done"}
-                if voice_turn and narrator.enabled and not self.quiet() and not await speech.finish(local.text):
-                    done["audio_unavailable"] = True
-                await self.send_json(websocket, done)
+                await self._send_local(websocket, content, local, show, assisted, narrator, speech, voice_turn)
                 return
             if self.settings.get("local_only"):
                 await self.send_json(websocket, {
-                    "type": "error", "failed": True,
-                    "message": "Local Only is on. Nothing was sent. Try /help for commands or turn off Local Only in Actions.",
+                    "type": "error", "failed": True, "local_miss": True,
+                    "message": "I couldn’t match that to a local command. Nothing was sent.",
                 })
                 await self.state_manager.transition(AgentState.IDLE)
                 return
@@ -605,7 +683,7 @@ class SalieriBackend:
                     ]
 
             response_text = ""
-            planning = None if image else planning_kind(content)
+            planning = None if image or hasattr(self.llm, "stream_tools") else planning_kind(content)
             if planning:
                 thread = self.memory.active_thread
                 try:
@@ -619,9 +697,17 @@ class SalieriBackend:
                 await self.send_json(websocket, {"type":"chat_stream", "content":response_text,
                                                  "streamId":"current"})
             else:
-                messages[0]["content"] += (
-                    "\nBuilt-in commands handle time, timers, reminders, tasks and notes (/help). "
-                    "This reply cannot perform actions. Never claim you ran, scheduled or cancelled one."
+                thread = self.memory.active_thread
+                engine = self.llm
+                eligible = not image and choice is None and getattr(engine, "stream_tools", False)
+                offered = select_actions(content, recent_context) if eligible else ()
+                tool = command_tool(content, offered)
+                calls = []
+                options = {"tools": [tool], "tool_calls": calls} if tool else {}
+                messages[0]["content"] += TOOL_PROMPT if tool else CHAT_PROMPT if eligible else (
+                    "\nBuilt-ins handle time, timers, reminders, tasks and notes. Never invent results. "
+                    "Performances include violin, music box, singing, humming, dancing, jokes, bows and spins. "
+                    "Plain text cannot perform actions. Mention Actions → Performances only if relevant."
                 )
                 meter = getattr(self.llm, "meter", None)
                 if meter:
@@ -630,8 +716,8 @@ class SalieriBackend:
                     profile_cost = text_tokens(messages[0]["content"][len(persona):memory_end])
                     parts = dict(character=text_tokens(persona), history=tokens(recent_context),
                                  memory=profile_cost + tokens(summarized_context), message=tokens(messages[-1]))
-                    parts["other"] = max(0, tokens(messages) - sum(parts.values()))
-                async for chunk in self.llm.chat_stream(messages):
+                    parts["other"] = max(0, tokens(messages) + (tokens(tool) if tool else 0) - sum(parts.values()))
+                async for chunk in engine.chat_stream(messages, **options):
                     response_text += chunk
                     speech.feed(response_text)
                     await self.send_json(websocket, {
@@ -639,6 +725,27 @@ class SalieriBackend:
                     })
                 if meter and meter.last and meter.last is not before_usage:
                     meter.last["parts"] = parts
+                if calls and not response_text.strip():
+                    await self.send_json(websocket, {"type": "stream_end"})
+                    args = read_action(calls, offered) if tool else None
+                    if (thread != self.memory.active_thread or engine is not self.llm
+                            or self.settings.get("local_only")):
+                        await self.state_manager.transition(AgentState.IDLE)
+                        return
+                    if not args:
+                        raise ValueError("The model returned an invalid action. Nothing changed.")
+                    action = args["action"]
+                    if action in PERFORM:
+                        self.stage.previous = previous_show
+                        show = self.stage.request(content, character == "male", self.quiet() or self.desktop_quiet,
+                                                  command=PERFORM[action])
+                        self.reminders.pending = ((time.monotonic()+120, Draft("timer","Break","300"))
+                                                  if show and show.action == "tired" else None)
+                        local = Result(show.text if show else "Which performance should I play?")
+                    else:
+                        local = propose(args, self.reminders, self.memory)
+                    await self._send_local(websocket, content, local, show, True, narrator, speech, voice_turn)
+                    return
             await self.send_json(websocket, {"type": "stream_end"})
 
             if not response_text.strip():
@@ -668,7 +775,7 @@ class SalieriBackend:
             # synthesis queue; the client waits for its own playback to end.
             spoken = await speech.finish(response_text)
             done = {"type": "tts_done"}
-            if self.active_voice_call and self.tts.enabled and not spoken:
+            if narrator.enabled and not spoken:
                 done["audio_unavailable"] = True
             await self.send_json(websocket, done)
 
@@ -720,6 +827,7 @@ class SalieriBackend:
         """Wipe stored exchanges and tell the UI to clear its transcript."""
         try:
             removed = await asyncio.to_thread(self.memory.clear_conversations)
+            self.stage.previous = None
             self.reminders.pending = None
             if not self.memory.conn.execute("SELECT 1 FROM conversations LIMIT 1").fetchone():
                 self.memory.conn.execute("DELETE FROM presence")
@@ -885,7 +993,7 @@ class SalieriBackend:
     def voice_busy(self):
         return self._voice_task is not None and not self._voice_task.done()
 
-    async def handle_stt_start(self, websocket, turn=None, hands_free=False):
+    async def handle_stt_start(self, websocket, turn=None, hands_free=False, *, desktop_first=False):
         if self.voice_busy:
             return
         self._stop_recording.clear()
@@ -904,7 +1012,7 @@ class SalieriBackend:
             "type": "status", "status": "listening", "voice_turn": turn,
         })
         # Keep the websocket reader available for hangup, cancel and heartbeat.
-        self._voice_task = asyncio.create_task(self._voice_turn(websocket, hands_free))
+        self._voice_task = asyncio.create_task(self._voice_turn(websocket, hands_free, desktop_first))
 
     async def _capture(self, websocket, hands_free):
         endpoint = asyncio.create_task(self.stt.wait_for_utterance(hands_free=hands_free))
@@ -927,7 +1035,7 @@ class SalieriBackend:
             stop.cancel()
             await asyncio.gather(endpoint, stop, return_exceptions=True)
 
-    async def _voice_turn(self, websocket, hands_free):
+    async def _voice_turn(self, websocket, hands_free, desktop_first=False):
         try:
             async with self.voice_tools.live(websocket):
                 reason = await self._capture(websocket, hands_free)
@@ -946,7 +1054,27 @@ class SalieriBackend:
             if not self.active_voice_call and self.settings.get("stt_review"):
                 await self.send_json(websocket, {"type": "stt_draft", "content": text})
                 return
-            await self.send_json(websocket, {"type": "stt_result", "content": text})
+            if desktop_first and self._voice_id:
+                # Run the same frontend focus, care and check-in parsers as typing.
+                # An unacknowledged transcript must not fall through to a provider.
+                self._desktop_reply = asyncio.get_running_loop().create_future()
+                try:
+                    await self.send_json(websocket, {"type":"stt_result", "content":text, "desktop_first":True})
+                    reply = await asyncio.wait_for(self._desktop_reply, timeout=4)
+                except asyncio.TimeoutError:
+                    await self.send_json(websocket, {"type":"voice_paused", "message":"Desktop did not respond. Please retry."})
+                    return
+                finally:
+                    self._desktop_reply = None
+                if reply is not None:
+                    self.stage.previous = self.reminders.pending = None
+                    self.memory.store_conversation(text, reply, source="local")
+                    await self.send_json(websocket, {"type":"chat_response", "content":reply, "source":"local",
+                                                     "local":True, "emotion":"neutral"})
+                    await self.send_json(websocket, {"type":"tts_done"})
+                    return
+            else:
+                await self.send_json(websocket, {"type": "stt_result", "content": text})
             await self.handle_chat(websocket, text)
         except Exception as exc:
             await asyncio.to_thread(self.stt.cleanup)
@@ -991,7 +1119,10 @@ async def _fire_reminder(backend: "SalieriBackend", reminder: dict):
         if backend.quiet() or reminder_obj["kind"] == "timer" or backend.voice_busy or backend.active_voice_call:
             return
         try:
-            packet = await asyncio.wait_for(tts_packet(backend.tts, reminder["message"]), timeout=30)
+            voice = copy(backend.tts)
+            voice.local_only = True
+            timeout = 120 if getattr(voice, "engine", "") == "qwen" else 30
+            packet = await asyncio.wait_for(tts_packet(voice, reminder["message"]), timeout=timeout)
             if packet and not backend.voice_busy and not backend.active_voice_call:
                 await backend.send_json(backend.websocket, packet)
         except asyncio.TimeoutError:

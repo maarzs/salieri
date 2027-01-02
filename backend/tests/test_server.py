@@ -193,7 +193,7 @@ async def test_character_selector_switches_persona_and_voice_immediately(chat_ba
         "type": "update_settings",
         "settings": {"mascot_character": "female"},
     })
-    assert "sharp and prickly" in chat_backend.personality.system_prompt
+    assert "unbothered scientist" in chat_backend.personality.system_prompt
     assert chat_backend.tts.voice == "F4"
     assert chat_backend.tts.rate == "-5%"
 
@@ -201,7 +201,7 @@ async def test_character_selector_switches_persona_and_voice_immediately(chat_ba
         "type": "update_settings",
         "settings": {"mascot_character": "male"},
     })
-    assert "Machine-like" in chat_backend.personality.system_prompt
+    assert "proud conductor" in chat_backend.personality.system_prompt
     assert "Master" in chat_backend.personality.system_prompt
     assert chat_backend.tts.voice == "M4"
     assert chat_backend.tts.rate == "-10%"

@@ -3,7 +3,7 @@ import { CharacterCards } from './CharacterCards';
 import type { Library } from '../utils/cards';
 import {DesktopSettings} from './DesktopSettings';
 import React, { useEffect, useState } from 'react';
-import { InputTools, SpeakerPicker, VoicePreview } from './VoiceSettings';
+import { EnhancedVoiceSettings, InputTools, SpeakerPicker, VoicePreview } from './VoiceSettings';
 import { Settings, SettingsPatch } from '../types';
 
 import { MemoryPanel, type MemoryData, type MemorySend } from './MemoryPanel';
@@ -77,6 +77,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [ttsEnabled, setTtsEnabled] = useState(true);
   const [ttsRate, setTtsRate] = useState('');
   const [clearKey, setClearKey] = useState(false);
+  const localSpeakers = React.useRef<Record<string,number>>({aivis:888753760, voicevox:1});
+  const [elevenKey, setElevenKey] = useState('');
+  const [clearElevenKey, setClearElevenKey] = useState(false);
   const [personalityStyle, setPersonalityStyle] = useState('');
   const [responseLength, setResponseLength] = useState('normal');
   const [library,setLibrary] = useState<Library>({active:-1,cards:[]});
@@ -88,6 +91,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     setNewProfile(false);
     setExtra({ quiet_start:settings.quiet_start, quiet_end:settings.quiet_end, profile_name: settings.profile_name, memory_model: settings.memory_model, utility_model:settings.utility_model,
       tts_engine:settings.tts_engine, tts_speaker:settings.tts_speaker,
+      eleven_female:settings.eleven_female, eleven_male:settings.eleven_male,
+      eleven_model:settings.eleven_model, stt_vocabulary:settings.stt_vocabulary,
+      local_only:settings.local_only,
       context_turns: settings.context_turns, monthly_budget: settings.monthly_budget,
       price_input: settings.price_input, price_output: settings.price_output,
       stt_review: settings.stt_review, stt_denoise: settings.stt_denoise,
@@ -102,6 +108,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     setTtsEnabled(settings.tts_enabled);
     setTtsRate(settings.tts_rate ?? '');
     setClearKey(false);
+    if (settings.tts_engine==='voicevox' || settings.tts_engine==='aivis')
+      localSpeakers.current[settings.tts_engine]=settings.tts_speaker??1;
+    setElevenKey('');
+    setClearElevenKey(false);
     setLibrary(settings.card_library || {active:-1,cards:[]});
     setPersonalityStyle(settings.personality_style ?? '');
     setResponseLength(settings.response_length || 'normal');
@@ -180,7 +190,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           </button>)}
       </nav>
       {tab === 'Memory' && <MemoryPanel data={memory} send={sendMemory} model={settings.memory_model || settings.model} />}
-      <form hidden={tab === 'Memory'} id="preferences" className="settings-form" onSubmit={(event) => { event.preventDefault(); onSave(formValues()); }}>
+      <form hidden={tab === 'Memory'} id="preferences" className="settings-form" onSubmit={event => {
+        event.preventDefault();
+        const patch = formValues();
+        if (clearElevenKey) patch.eleven_key = null;
+        else if (elevenKey.trim()) patch.eleven_key = elevenKey.trim();
+        onSave(patch);
+      }}>
         {tab === 'Desktop' && <DesktopSettings values={extra} change={setExtra} connection={connection}/>}
         {tab === 'Models' && <>
         <div className="settings-section">
@@ -364,13 +380,18 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             <span className="settings-field__label">Whisper model</span>
             <select className="settings-field__input" value={extra.stt_model ?? 'small'}
               onChange={e => setExtra({...extra, stt_model: e.target.value})}>
-              <option value="base">Base · lightweight</option>
-              <option value="small">Small · default</option>
+              <option value="base">Lightweight · base</option>
+              <option value="small">Balanced · small</option>
               <option value="medium">Medium</option>
-              <option value="large-v3-turbo">Large v3 Turbo</option>
+              <option value="large-v3-turbo">Accurate · large-v3-turbo</option>
               <option value="large-v3">Large v3 · slowest on CPU</option>
             </select>
             <span className="settings-field__hint">Each model downloads on first use. Larger models can improve accuracy but use more memory.</span>
+          </label>
+          <label className="settings-field">Custom vocabulary
+            <textarea className="settings-field__input settings-field__textarea" maxLength={320} rows={2}
+              value={extra.stt_vocabulary ?? ''} onChange={e=>setExtra({...extra,stt_vocabulary:e.target.value})}/>
+            <span className="settings-field__hint">Names and terms to help recognition · up to 320 characters.</span>
           </label>
           <InputTools values={extra} change={setExtra} send={send} />
           <h2 id="speaking-voice" tabIndex={-1}>Speaking voice</h2>
@@ -380,34 +401,46 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               checked={ttsEnabled}
               onChange={(e) => setTtsEnabled(e.target.checked)}
             />
-            <span className="settings-field__label">Voice output (TTS)</span>
+            <span className="settings-field__label">Voice output</span>
           </label>
 
           <label className="settings-field">Speech engine
-            <select className="settings-field__input" value={extra.tts_engine || 'bundled'}
-              onChange={e=>setExtra({...extra,tts_engine:e.target.value as Settings['tts_engine'],
-                tts_speaker:e.target.value==='aivis'?888753760:1})}>
-              <option value="bundled">Salieri · bundled chibi voices</option>
+            <select className="settings-field__input" value={extra.tts_engine || 'puff'}
+              onChange={e=>{
+                if(extra.tts_engine==='voicevox'||extra.tts_engine==='aivis')
+                  localSpeakers.current[extra.tts_engine]=extra.tts_speaker??1;
+                setExtra({...extra,tts_engine:e.target.value as Settings['tts_engine'],
+                  tts_speaker:localSpeakers.current[e.target.value]??extra.tts_speaker});
+              }}>
+              <option value="puff">Puff · character chatter</option>
+              <option value="bundled">Supertonic · spoken replies</option>
+              <option value="qwen">Qwen3 · enhanced offline</option>
+              <option value="elevenlabs">ElevenLabs · cloud, opt in</option>
               <option value="voicevox">VOICEVOX · local</option>
               <option value="aivis">AivisSpeech · local</option>
             </select>
           </label>
-          {extra.tts_engine && extra.tts_engine!=='bundled' && <SpeakerPicker
+          {(extra.tts_engine==='voicevox' || extra.tts_engine==='aivis') && <SpeakerPicker
             key={extra.tts_engine} engine={extra.tts_engine} selected={extra.tts_speaker??1}
             send={send} choose={tts_speaker=>setExtra(v=>({...v,tts_speaker}))}/>}
-          <VoicePreview send={send} character={settings.pack_id && settings.pack_voice && settings.mascot_character===character ? settings.pack_voice==='F4'?'female':'male' : character} values={{...extra,tts_rate:ttsRate}}/>
-          {(!extra.tts_engine || extra.tts_engine==='bundled') && <label className="settings-field">
-            <span className="settings-field__label">Spoken language</span>
+          <EnhancedVoiceSettings send={send} values={extra} change={setExtra}
+            localOnly={!!settings.local_only || !!extra.local_only} keySet={!!settings.eleven_key_set}
+            elevenKey={elevenKey} setElevenKey={setElevenKey} clearKey={clearElevenKey} setClearKey={setClearElevenKey}/>
+          <VoicePreview key={extra.tts_engine} send={send} character={settings.pack_id && settings.pack_voice && settings.mascot_character===character ? settings.pack_voice==='F4'?'female':'male' : character} values={{...extra,tts_rate:ttsRate,local_only:!!settings.local_only || !!extra.local_only,
+            eleven_key_set:settings.eleven_key_set,eleven_key:clearElevenKey?null:elevenKey.trim()||undefined}}/>
+          {extra.tts_engine==='puff' && <p className="connection-note">Use Read aloud on a message to hear the words.</p>}
+          {(extra.tts_engine!=='voicevox' && extra.tts_engine!=='aivis') && <label className="settings-field">
+            <span className="settings-field__label">{extra.tts_engine==='puff'?'Read aloud language':'Spoken language'}</span>
             <select className="settings-field__input" value={extra.tts_language ?? 'en'}
               onChange={e=>setExtra({...extra,tts_language:e.target.value as Settings['tts_language']})}>
               <option value="en">English</option>
               <option value="id">Bahasa Indonesia</option>
             </select>
           </label>}
-          <label className="settings-field">Speed · {ttsRate}
+          <label className="settings-field">{extra.tts_engine==='puff'?'Read aloud speed':'Speed'} · {ttsRate}
             <input type="range" value={parseInt(ttsRate) || 0} min="-30" max="75" step="5"
               onChange={e=>setTtsRate((Number(e.target.value)>=0?'+':'')+e.target.value+'%')}/></label>
-          <p className="connection-note">Speech is transcribed locally. Chat transcripts go to your provider.</p>
+          <p className="connection-note">Your mic stays local. {settings.local_only?'Local Only is on.':'Only requests that need a chat model go to your chat provider.'}</p>
         </div>}
 
         {tab === 'Character' && <>

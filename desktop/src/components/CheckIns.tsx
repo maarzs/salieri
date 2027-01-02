@@ -32,23 +32,25 @@ export function useCheckIns(now:number){
   useEffect(()=>{
     if(items.some(i=>i.due<=now-7*86400000))store(items.filter(i=>i.due>now-7*86400000));
   },[items,now,store]);
-  const schedule=useCallback((content:string)=>{
-    const topic=automatic && milestone(content);
-    const item=parseCheckIn(topic?'ask me tomorrow about '+topic:content,Date.now());
-    if(!item)return null;
+  const saveCheckIn=useCallback((item:CheckIn)=>{
     const remaining=items.filter(i=>i.topic.toLowerCase()!==item.topic.toLowerCase());
     if(remaining.length>=8)return {saved:false,message:'Check-ins are full. Remove one first.'};
     const saved=store([...remaining,item].sort((a,b)=>a.due-b.due));
     return {saved,message:saved
       ? 'I’ll ask about '+item.topic.replace(/^my /i,'your ')+' on '+date(item.due)+'. Saved on this device.'
       : 'I couldn’t save that check-in on this device.'};
-  },[automatic,items,store]);
+  },[items,store]);
+  const schedule=useCallback((content:string)=>{
+    const topic=automatic && milestone(content);
+    const item=parseCheckIn(topic?'ask me tomorrow about '+topic:content,Date.now());
+    return item ? saveCheckIn(item) : null;
+  },[automatic,saveCheckIn]);
   const change=(entry:CheckIn,later=false)=>{
     const next=items.filter(i=>i!==entry);
     if(later)next.push({...entry,due:Date.now()+3600000});
     return store(next.sort((a,b)=>a.due-b.due));
   };
-  return {items,error,schedule,change,automatic,toggle,due:items.find(i=>i.due<=now && now-i.due<7*86400000)};
+  return {items,error,schedule,saveCheckIn,change,automatic,toggle,due:items.find(i=>i.due<=now && now-i.due<7*86400000)};
 }
 
 type Checks=ReturnType<typeof useCheckIns>;

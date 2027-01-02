@@ -33,7 +33,7 @@ interface ChatAreaProps extends LibraryProps {
 
 export const ChatArea: React.FC<ChatAreaProps> = ({
   readingHistory, onReading, onClearHistory, drafts, recovery, card, character, board, onChoice, onStart, onKeep, connected, onSend, onPlan, send, onActions, localOnly, disabled, onStop, speaking,
-  messages,
+  messages, performing,
   messagesEndRef, scrollHeight, chatId,
   isThinking,
   hasMore = false,
@@ -108,7 +108,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   }, [target, messages, loadingMore, hasMore, onLoadMore, connected]);
   return (
     <div className="chat-area">
-      <ChatLibrary recovery={recovery} onClearHistory={onClearHistory} drafts={drafts} localOnly={localOnly} onActions={onActions} send={send} disabled={disabled || loadingMore} isThinking={isThinking} speaking={speaking}
+      <ChatLibrary performing={performing} recovery={recovery} onClearHistory={onClearHistory} drafts={drafts} localOnly={localOnly} onActions={onActions} send={send} disabled={disabled || loadingMore} isThinking={isThinking} speaking={speaking}
         onStop={onStop} onJump={setTarget}/>
       {missed && <AlertActions key={missed.id} alert={missed} missed send={send} disabled={!connected || disabled} />}
       <dialog className="keep-note" ref={dialog} aria-labelledby="keep-title">
@@ -170,12 +170,17 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           <div key={msg.id} id={msg.id} className={'message message--' + msg.role}>
             {msg.role === 'salieri' ? <ReplyText text={msg.content} local={msg.source === "local"} /> :
               msg.role === 'user' ? <div className="bubble-text">{msg.content}</div> : msg.content}
-            <MessageActions message={msg} onPlan={onPlan}
+            {msg.localMiss && localOnly ? index===messages.length-1 && (
+              <div className="chat-choices" role="group" aria-label="Local options">
+                <button type="button" disabled={disabled} onClick={onActions}>Browse actions</button>
+                <button type="button" disabled={disabled} onClick={()=>onSend('/help')}>Show examples</button>
+              </div>
+            ) : <MessageActions message={msg} onPlan={onPlan}
               prompt={msg.role === 'system' && msg.failed
                 ? messages.slice(0,index).reverse().find(item => item.role === 'user')
                 : messages[index-1]?.role === 'user' ? messages[index-1] : undefined}
               disabled={disabled || isThinking || speaking} onSend={onSend}
-              onRead={() => send({type:'read_aloud', content:msg.content})}/>
+              onRead={() => send({type:'read_aloud', content:msg.content})}/>}
             {msg === latest && msg.followup && connected && !isThinking &&
               <ChatChoices key={msg.followup.token} offer={msg.followup} onChoice={onChoice} disabled={disabled || speaking} />}
             {msg.alertId != null && alertById.has(msg.alertId) &&

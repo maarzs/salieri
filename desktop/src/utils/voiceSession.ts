@@ -1,10 +1,11 @@
 import { playBase64Audio, monitorInterruption, prepareAudio, stopCurrentAudio,
   type SpeechShape, type PlaybackCallbacks } from './audio';
-import type { WSMessage } from '../types';
+import type { WSMessage, PerformanceKind } from '../types';
 
 export type VoicePhase = 'ready' | 'starting' | 'listening' | 'transcribing' | 'thinking'
   | 'synthesizing' | 'speaking' | 'waiting' | 'paused';
 export interface VoiceState {
+  performance?: PerformanceKind;
   call: boolean;
   phase: VoicePhase;
   automatic: boolean;
@@ -39,6 +40,7 @@ export class VoiceSession {
   private generation = 0;
   private finishRequested = false;
   private stopMonitor?: () => void;
+  private monitorId = 0;
 
   constructor(private send: Send) {}
   snapshot = () => this.state;
@@ -48,14 +50,20 @@ export class VoiceSession {
   };
   private update(patch: Partial<VoiceState>) {
     this.state = { ...this.state, ...patch };
+    if (this.state.phase !== 'speaking') this.state.performance = undefined;
     this.listeners.forEach(listener => listener());
+  }
+
+  private closeMonitor() {
+    this.monitorId++;
+    this.stopMonitor?.();
+    this.stopMonitor = undefined;
   }
 
   private clear() {
     clearTimeout(this.next);
     this.generation++;
-    this.stopMonitor?.();
-    this.stopMonitor = undefined;
+    this.closeMonitor();
     this.more = false;
     this.failed = '';
     this.queue = [];
@@ -92,7 +100,7 @@ export class VoiceSession {
     this.turn = 'voice-' + (++this.sequence);
     this.update({ phase: 'starting', automatic: automatic && this.state.call,
       notice: '', bargeIn, level: 0, speechLevel: undefined, speechShape: undefined });
-    this.send({ type: 'stt_start', hands_free: this.state.automatic, voice_turn: this.turn });
+    this.send({ type: 'stt_start', hands_free: this.state.automatic, voice_turn: this.turn, desktop_first:true });
   };
   finish = () => {
     if (this.turn && this.state.phase === 'starting') {
@@ -106,8 +114,7 @@ export class VoiceSession {
   };
 
   setBargeIn = (enabled: boolean) => {
-    this.stopMonitor?.();
-    this.stopMonitor = undefined;
+    this.closeMonitor();
     this.update({ bargeIn: enabled && this.state.call, monitoring: false });
     if (this.state.phase === 'speaking') this.monitor();
   };
@@ -116,24 +123,31 @@ export class VoiceSession {
 
   private monitor() {
     if (!this.state.call || !this.state.bargeIn || !this.state.automatic || this.stopMonitor) return;
-    this.stopMonitor = monitorInterruption(
-      () => this.update({ monitoring: true }),
-      () => this.start(true),
+    // A monitor can span several speech packets. Its callbacks must never
+    // restart capture after a pause, a new turn or a device failure.
+    const id = ++this.monitorId;
+    const stop = monitorInterruption(
+      () => { if (id === this.monitorId) this.update({ monitoring: true }); },
       () => {
-        this.stopMonitor = undefined;
+        if (id === this.monitorId && this.playing && this.state.phase === 'speaking') this.start(true);
+      },
+      () => {
+        if (id !== this.monitorId) return;
+        this.closeMonitor();
         this.update({ monitoring: false, bargeIn: false,
           notice: 'Interruption detection unavailable. Use Interrupt to speak.' });
       },
       this.micInput,
     );
+    if (id === this.monitorId) this.stopMonitor = stop;
+    else stop();
   }
 
   private drain() {
     if (this.playing) return;
     const packet = this.queue.shift();
     if (!packet) {
-      this.stopMonitor?.();
-      this.stopMonitor = undefined;
+      this.closeMonitor();
       if (this.more) {
         this.update({ phase: 'synthesizing', monitoring: false, level: 0,
           speechLevel: undefined, speechShape: undefined });
@@ -149,7 +163,9 @@ export class VoiceSession {
     const callbacks: PlaybackCallbacks = {
       onStart: () => {
         if (generation !== this.generation) return;
-        this.update({ phase: 'speaking', speechLevel: undefined, speechShape: undefined });
+        const show=packet.show;
+        this.update({ phase: 'speaking', speechLevel: undefined, speechShape: undefined,
+          performance:show==='music'||show==='violin'||show==='music_box'||show==='dance'||show==='sing'||show==='hum' ? show : undefined });
         this.monitor();
       },
       onLevel: (speechLevel, speechShape) => {
@@ -168,7 +184,8 @@ export class VoiceSession {
         this.drain();
       },
     };
-    if (packet.audio) playBase64Audio(packet.audio, callbacks);
+    if (packet.audio) playBase64Audio(packet.audio, callbacks,
+      packet.timings);
   }
 
   private complete() {
@@ -178,7 +195,7 @@ export class VoiceSession {
     this.update({ phase: repeat ? 'waiting' : 'ready', monitoring: false,
       level: 0, speechLevel: undefined, speechShape: undefined });
     // Start another capture only after audio really ended, leaving a brief echo gap.
-    if (repeat) this.next = setTimeout(() => this.start(true), 600);
+    if (repeat) this.next = setTimeout(() => this.start(true), 380);
   }
 
   /** False means the frame belongs to a cancelled or superseded turn. */

@@ -281,7 +281,11 @@ fn minimize_window(window: tauri::Window) {
 
 // The companion needs only geometry. Never read titles, process names or pixels.
 #[tauri::command]
-fn companion_bounds(window: tauri::Window, perch: bool) -> Option<serde_json::Value> {
+fn companion_bounds(
+    window: tauri::Window,
+    perch: bool,
+    approach: Option<bool>,
+) -> Option<serde_json::Value> {
     let monitor = window.current_monitor().ok()??;
     let work = monitor.work_area();
     let pos = window.outer_position().ok()?;
@@ -307,7 +311,13 @@ fn companion_bounds(window: tauri::Window, perch: bool) -> Option<serde_json::Va
             }
         }
     }
+    let cursor = if approach.unwrap_or(false) {
+        window.cursor_position().ok().map(|p| [p.x, p.y])
+    } else {
+        None
+    };
     Some(serde_json::json!({
+        "cursor": cursor,
         "x": pos.x, "y": pos.y, "w": size.width, "h": size.height,
         "left": work.position.x, "top": work.position.y,
         "width": work.size.width, "height": work.size.height, "ledge": ledge
@@ -370,7 +380,12 @@ fn launch_at_login(app: AppHandle, enabled: Option<bool>) -> Result<bool, String
 }
 
 #[tauri::command]
-fn desktop_shortcuts(app: AppHandle, toggle: String, talk: String, clipboard: String) -> Result<(), String> {
+fn desktop_shortcuts(
+    app: AppHandle,
+    toggle: String,
+    talk: String,
+    clipboard: String,
+) -> Result<(), String> {
     use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
     let manager = app.global_shortcut();
     let parse = |value: &str| -> Result<Option<Shortcut>, String> {
@@ -441,6 +456,16 @@ fn desktop_shortcuts(app: AppHandle, toggle: String, talk: String, clipboard: St
 }
 
 fn main() {
+    // Keep WebGL hardware acceleration, antialiasing and animation cadence.
+    // Rasterize the surrounding HTML on the CPU instead of keeping a second
+    // GPU tile cache for one small transparent window. Retain Wry defaults.
+    #[cfg(all(windows, not(debug_assertions)))]
+    {
+        let key = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
+        let mut flags = std::env::var_os(key).unwrap_or_default();
+        flags.push(" --enable-low-end-device-mode --js-flags=--optimize-for-size --disable-gpu-rasterization");
+        std::env::set_var(key, flags);
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -551,20 +576,64 @@ fn main() {
                     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
                     let mut last_cursor = None;
+                    let mut webview_visible = true;
+                    let mut low_memory = false;
+                    let mut last_hit = std::time::Instant::now();
                     let mut inside = false;
                     loop {
-                        if poll_handle.state::<AtomicBool>().load(Ordering::Relaxed) {
-                            last_cursor = None;
-                            inside = false;
-                            std::thread::sleep(Duration::from_millis(100));
-                            continue;
-                        }
-                        std::thread::sleep(Duration::from_millis(if inside { 20 } else { 50 }));
+                        let expanded = poll_handle.state::<AtomicBool>().load(Ordering::Relaxed);
+                        let delay = if !webview_visible || expanded {
+                            100
+                        } else if inside {
+                            20
+                        } else {
+                            50
+                        };
+                        std::thread::sleep(Duration::from_millis(delay));
 
                         if let Some(win) = poll_handle.get_webview_window("main") {
-                            if !win.is_visible().unwrap_or(false)
-                                || win.is_minimized().unwrap_or(false)
-                            {
+                            // Hiding the host HWND alone leaves WebView2 rendering in the tray.
+                            // Propagate all tray, hotkey and minimize transitions to the controller.
+                            let visible = win.is_visible().unwrap_or(true)
+                                && !win.is_minimized().unwrap_or(false);
+                            let passive = !visible || !expanded;
+                            let changed = visible != webview_visible;
+                            if changed || low_memory != passive {
+                                if win
+                                    .with_webview(move |webview| unsafe {
+                                        use webview2_com::Microsoft::Web::WebView2::Win32::{
+                                            ICoreWebView2_19,
+                                            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+                                            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+                                        };
+                                        use windows_core::Interface;
+                                        let controller = webview.controller();
+                                        if changed {
+                                            let _ = controller.SetIsVisible(visible);
+                                        }
+                                        // Keep timers and the backend connection alive. Older
+                                        // WebView2 runtimes may lack the optional memory hint.
+                                        if let Ok(view) = controller
+                                            .CoreWebView2()
+                                            .and_then(|v| v.cast::<ICoreWebView2_19>())
+                                        {
+                                            let target = if passive {
+                                                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+                                            } else {
+                                                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+                                            };
+                                            let _ = view.SetMemoryUsageTargetLevel(target);
+                                        }
+                                    })
+                                    .is_ok()
+                                {
+                                    webview_visible = visible;
+                                    low_memory = passive;
+                                }
+                            }
+                            if !visible || expanded {
+                                last_cursor = None;
+                                inside = false;
                                 continue;
                             }
 
@@ -576,7 +645,8 @@ fn main() {
                             if let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) {
                                 let x = cursor.x - pos.x;
                                 let y = cursor.y - pos.y;
-                                if last_cursor != Some((x, y)) {
+                                let moved = last_cursor != Some((x, y));
+                                if moved {
                                     let scale = win.scale_factor().unwrap_or(1.0);
                                     let _ = win.emit("gaze", (x as f64 / scale, y as f64 / scale));
                                     last_cursor = Some((x, y));
@@ -591,8 +661,14 @@ fn main() {
                                 } else {
                                     None
                                 };
-                                // Send one leave event instead of waking the WebView on every idle tick.
-                                if point.is_some() || inside {
+                                // Movement and boundary crossings need an immediate hit test.
+                                // A stationary cursor only needs to follow the animated silhouette.
+                                if point.is_some() != inside
+                                    || (inside
+                                        && (moved
+                                            || last_hit.elapsed() >= Duration::from_millis(100)))
+                                {
+                                    last_hit = std::time::Instant::now();
                                     let _ = win.emit("cursor-in-window", point);
                                 }
                                 inside = point.is_some();

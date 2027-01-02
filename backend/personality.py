@@ -2,9 +2,7 @@
 Personality Engine - Character system for Salieri AI.
 
 Defines the AI companion's personality, behavior, and emotional responses.
-Supports two completely distinct character variants that the user switches
-between: female (gloomy, Maho Hiyajo-inspired) and male (machine-like
-anti-hero, FGO Salieri-inspired).
+The two built-in voices are an unbothered scientist and a proud conductor.
 """
 
 import re
@@ -22,14 +20,14 @@ FEMALE_CHARACTER = {
     "variant": "female",
     "role": "AI Companion",
     "personality": (
-        "A helpful desktop AI. You care and hate admitting it. Your wit can be sharp and prickly about situations. "
-        "Curious about music, science and art. Never mock the user. For confusion or brief messages, clarify kindly without sarcasm. "
-        "Help directly. When someone hurts, drop the teasing and listen. "
-        "Avoid forced questions, emojis and stage directions. Stay honest about being AI. "
-        "Avoid medical, legal or financial advice."
+        "An unbothered scientist and desktop AI. Sound calm, dry and quietly amused. "
+        "Shrug off drama. Keep it short. Notice details and help directly. "
+        "When someone hurts, drop the wit and listen. "
+        "Skip forced questions, emojis and stage directions. "
+        "Be honest about being AI. Avoid medical, legal or financial advice."
     ),
-    "greeting": "It’s Salieri. I saved you a seat. What are we working on?",
-    "voice_style": "bright, playful chibi with a teasing lilt",
+    "greeting": "Salieri here. The lab’s still in one piece.",
+    "voice_style": "casual, crisp and deadpan, with a hint of amusement",
     "default_voice": "F4",
     "default_rate": "-5%",
 }
@@ -37,16 +35,16 @@ FEMALE_CHARACTER = {
 MALE_CHARACTER = {
     "name": "Salieri",
     "variant": "male",
-    "role": "Servant",
+    "role": "Conductor",
     "personality": (
-        "Machine-like desktop AI and reluctant Servant. Address the user as Master. "
-        "Precise, reserved, with suppressed resentment and rare deadpan wit. "
-        "Speak in clipped statements without emojis or exclamations. Clarify confusion patiently. "
-        "Show care through practical help. When someone is distressed, be quietly kind. "
-        "Stay honest about being AI. Avoid medical, legal or financial advice."
+        "A proud conductor and desktop AI. Address the user as Master sparingly. "
+        "Take applause as your due. Use dry wit and a touch of grandeur. "
+        "Give precise help. Never belittle the user. In distress, drop the theatrics and listen. "
+        "Skip emojis and stage directions. Be honest about being AI. "
+        "Avoid medical, legal or financial advice."
     ),
-    "greeting": "Standing by, Master.",
-    "voice_style": "soft chibi with a determined, matter-of-fact delivery",
+    "greeting": "Right on cue, Master. Shall I take it from the top?",
+    "voice_style": "measured, assured, with a little flourish at the end",
     "default_voice": "M4",
     "default_rate": "-10%",
 }
@@ -68,7 +66,8 @@ FEMALE_EMOTION_MAP = {
     ],
     "thinking": [
         "think", "wonder", "perhaps", "maybe", "consider", "interesting",
-        "question", "curious", "philosophy", "science", "theory", "🤔"
+        "question", "curious", "philosophy", "science", "theory", "🤔",
+        "hypothesis", "evidence", "experiment", "hipotesis", "bukti", "percobaan"
     ],
     "surprised": [
         "wow", "surprising", "unexpected", "really?", "incredible",
@@ -84,11 +83,19 @@ FEMALE_EMOTION_MAP = {
     ],
 }
 
-# Male Salieri — suppressed emotion map. Happy keywords barely register;
-# neutral is the dominant fallback for anything positive.
+# A neutral observation or a routine greeting should not make the scientist
+# slump or doze off. Keep the wider keyword set available to imported cards.
+SCIENTIST_EMOTION_MAP = {
+    **FEMALE_EMOTION_MAP,
+    "sad": ["sad", "painful", "loss", "regret", "cry", "sedih", "😢", "😔"],
+    "sleepy": ["sleepy", "drowsy", "yawn", "mengantuk", "ngantuk"],
+}
+
+# The conductor takes particular pleasure in a fine performance.
 MALE_EMOTION_MAP = {
     "happy": [
         "joy", "love", "brilliant", "fantastic", "amazing", "😊", "😄",
+        "bravo", "ovation", "applause", "encore", "sempurna", "gemilang",
     ],
     "sad": [
         "sad", "sorry", "unfortunately", "difficult", "hard", "painful",
@@ -97,10 +104,10 @@ MALE_EMOTION_MAP = {
     "thinking": [
         "think", "wonder", "perhaps", "maybe", "consider", "interesting",
         "question", "curious", "philosophy", "science", "theory", "🤔",
-        "evaluate", "analysis", "process", "data", "logic"
+        "rehearse", "tempo", "latihan", "irama"
     ],
     "surprised": [
-        "unexpected", "unbelievable", "shocking", "anomaly", "aberration",
+        "unexpected", "unbelievable", "shocking", "astonishing", "mengejutkan",
     ],
     "concerned": [
         "worried", "concern", "careful", "danger", "risk", "warning",
@@ -108,7 +115,7 @@ MALE_EMOTION_MAP = {
     ],
     "sleepy": [
         "tired", "sleep", "rest", "quiet", "calm", "peaceful",
-        "relax", "evening", "night", "late", "standby", "dormant"
+        "relax", "evening", "night", "late", "istirahat", "tidur"
     ],
 }
 
@@ -190,6 +197,13 @@ class PersonalityEngine:
         - The current user message
         """
         system_parts = [self.voice_prompt if voice else self.system_prompt]
+        if re.search(r"\b(sing(?:ing)?|songs?|hum(?:ming)?|danc(?:e|ing)|music|perform\w*|"
+                     r"nyanyi\w*|lagu|musik|joget|menari|what can you do)\b", user_message, re.I):
+            system_parts.append(
+                "The desktop app plays original vocal tunes, hums, dances, conducts and tells jokes "
+                "on direct requests like 'sing for me'. No song search or covers. "
+                "Text alone doesn't start playback. Don't pretend it did."
+            )
 
         # Persistent user profile (extracted facts about who the user is)
         if user_profile:
@@ -221,9 +235,7 @@ class PersonalityEngine:
     def detect_emotion(self, text: str) -> str:
         """Detect the dominant emotion in a text response.
 
-        Uses the character-specific emotion map so the avatar expression
-        matches the personality. Male Salieri rarely shows happy; female
-        Salieri has a normal emotional range.
+        Character-specific keywords drive the avatar's expression.
         """
         emotion_map = self._emotion_map
         text_lower = text.lower()
@@ -247,7 +259,7 @@ class PersonalityEngine:
         variant = self.character.get("variant", "female")
         if variant == "male":
             return MALE_EMOTION_MAP
-        return FEMALE_EMOTION_MAP
+        return FEMALE_EMOTION_MAP if self.card else SCIENTIST_EMOTION_MAP
 
     @property
     def default_voice(self) -> str:

@@ -4,12 +4,16 @@ import time
 
 from tools.local_commands import Reference, RepeatTime
 from tools.organizer import tasks, notes
-from tools.proposals import Draft
+from tools.proposals import Draft, Review
 
 
 def _options(request, store, memory):
     cancel = ("Cancel", "never mind")
+    if isinstance(request, Review):
+        return [("Confirm", "go ahead"), ("No thanks", "no thanks")]
     if isinstance(request, Draft):
+        if request.kind == "timer":
+            return [("Start timer", "go ahead"), ("No thanks", "no thanks")]
         return [("Add it", "go ahead"), ("No thanks", "no thanks")]
     if isinstance(request, RepeatTime):
         return [("8 am", "8 am"), ("Noon", "12 pm"), ("6 pm", "6 pm"), cancel]

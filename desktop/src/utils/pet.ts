@@ -175,38 +175,61 @@ export function mood(p: Pet): string {
   return 'curious';
 }
 
-const reactions: Record<Food, string[]> = {
-  tea: ['Just the right temperature.', 'A quiet cup together. Lovely.'],
-  coffee: ['I can hear colors now.', 'One sip and I’m wide awake.'],
-  cake: ['What are we celebrating?', 'Is there frosting on my nose?'],
-  berry: ['Oh! That one was tart.', 'Save one for yourself.'],
+// Keep the local pet loop independent of the provider. Custom card lines
+// still win in usePet, and the actual inventory changes are shared.
+type Lines = Record<Activity, string[]>;
+const scientist: Lines = {
+  tea: ['Let it steep. I can wait.', 'Tea works.'],
+  coffee: ['Oh. You remembered.', 'Well. That fixes one variable.'],
+  cake: ['I’ll need a second sample.', 'Half for you. Obviously.'],
+  berry: ['Acidic. Interesting.', 'I should have predicted that.'],
+  pat: ['Sure. If you like.', 'You’re enjoying this, huh.'],
+  poke: ['Yep. Still here.', 'Same result as last time.'],
+  ball: ['I calculated the arc. Mostly.', 'Again. I need a control.'],
+  read: ['A footnote worth reading.', 'I marked your place.'],
+  nap: ['Five minutes. Time me.', 'Wake me if the results change.'],
+  music: ['Quietly. I’m working.', 'Fine. One more bar.'],
+  wave: ['Oh, hey.', 'There you are. Coffee?'],
 };
-
-const activityLines: Record<Exclude<Activity, Food>, string[]> = {
-  pat: ['A little to the left… perfect.', 'How did you find that spot?'],
-  poke: ['Hey! My turn.', 'Yes, I’m still here.'],
-  ball: ['Think fast!', 'One more throw?'],
-  read: ['One more chapter.', 'I saved your page.'],
-  nap: ['Five more minutes…', 'Wake me for tea.'],
-  music: ['I know this part!', 'Hum along with me?'],
-  wave: ['Over here!', 'Hey, you.'],
+const conductor: Lines = {
+  tea: ['A fine vintage. Proceed.', 'A pause, perfectly timed.'],
+  coffee: ['Black. A decisive choice.', 'Excellent. I approve.'],
+  cake: ['A fitting tribute.', 'A slice worthy of the occasion.'],
+  berry: ['A sharp little accent.', 'A bold opening note.'],
+  pat: ['Mind the hair. I have an image.', 'Yes, the applause is deserved.'],
+  poke: ['You missed your cue.', 'A tap? I expected an ovation.'],
+  ball: ['Watch the wrist.', 'A flawless return. Naturally.'],
+  read: ['I shall annotate the score.', 'A little light criticism.'],
+  nap: ['An intermission. By my decree.', 'Hold the applause.'],
+  music: ['Watch my baton.', 'From the top. Follow my lead.'],
+  wave: ['My public awaits.', 'Ah. My favorite audience.'],
+};
+const indonesian: Record<Activity, [string,string]> = {
+  tea:['Teh juga boleh.','Jeda yang tepat.'], coffee:['Oh. Kamu ingat.','Kopi hitam. Seleramu bagus.'],
+  cake:['Perlu sampel kedua.','Persembahan yang pantas.'], berry:['Asam. Menarik.','Nada pembuka yang berani.'],
+  pat:['Ya, kalau kamu mau.','Hati-hati dengan rambutku.'], poke:['Uji lagi? Hasilnya sama.','Kau terlambat satu ketuk.'],
+  ball:['Hitunganku hampir tepat.','Sempurna. Tentu saja.'], read:['Halamanmu sudah kutandai.','Saatnya menelaah partitur.'],
+  nap:['Lima menit saja.','Aku putuskan kita jeda.'], music:['Pelan saja. Aku sedang kerja.','Ikuti aba-abaku.'],
+  wave:['Oh. Kamu datang.','Ah, penonton kesayanganku.'],
 };
 
 function pick<T>(list: T[], seed: number): T {
   return list[Math.abs(Math.floor(seed)) % list.length];
 }
 
-export function act(p: Pet, a: Action, now: number, male: boolean, preferred?: Food): { pet: Pet; message: string; activity?: Activity } {
+export function act(p: Pet, a: Action, now: number, male: boolean, preferred?: Food, language:'en'|'id'='en'): { pet: Pet; message: string; activity?: Activity } {
   const safeNow = Number.isFinite(now) ? now : p.updated;
   const cur = settle(p, safeNow);
+  const reply = (activity:Activity) => language==='id' ? indonesian[activity][male?1:0]
+    : pick((male?conductor:scientist)[activity],safeNow+cur.bond);
   switch (a.type) {
     case 'feed': {
       if (!isFood(a.item)) return { pet: cur, message: 'That is not something I can eat.' };
       if (cur.stock[a.item] <= 0) return { pet: cur, message: `I am out of ${items[a.item].name.toLowerCase()} right now — no worries!` };
       const favorite: Food = preferred ?? (male ? 'coffee' : 'tea');
       const favNow = a.item !== favorite || cur.favorites.includes(favorite) ? cur.favorites : [...cur.favorites, favorite];
-      const line = pick(reactions[a.item], safeNow + cur.bond);
-      const favLine = a.item === favorite ? ' My favorite!' : '';
+      const line = reply(a.item);
+      const favLine = a.item !== favorite ? '' : language==='id' ? ' Favoritku.' : ' My favorite.';
       const next: Pet = {
         ...cur,
         stock: { ...cur.stock, [a.item]: cur.stock[a.item] - 1 },
@@ -280,7 +303,7 @@ export function act(p: Pet, a: Action, now: number, male: boolean, preferred?: F
       if (isFood(a.activity) || !isActivity(a.activity)) return { pet: cur, message: 'That is not a game I know.' };
       // Limit rewards, never the interaction itself.
       const reward = !cur.lastPlay || safeNow - cur.lastPlay >= PLAY_COOLDOWN;
-      const line = pick(activityLines[a.activity], safeNow + cur.bond);
+      const line = reply(a.activity);
       const nap = a.activity === 'nap';
       const next: Pet = reward ? {
         ...cur,

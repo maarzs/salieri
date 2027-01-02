@@ -91,8 +91,12 @@ def change_timer(store, ident, action, seconds=None):
             deadline = now + seconds
         else:
             paused = seconds
-    elif action == "extend":
+    elif action in ("extend", "shorten"):
         seconds = _seconds({"seconds": seconds})
+        if action == "shorten":
+            if seconds >= (paused if paused is not None else deadline - now):
+                raise ValueError("That would use up the timer. Choose a smaller amount or stop it.")
+            seconds = -seconds
         if paused is None:
             deadline += seconds
         else:
@@ -117,7 +121,7 @@ def _apply(data, store, memory):
     if action not in ("add_timer","add_task","add_reminder","note") and (type(ident) is not int or not 0 < ident < 2**63):
         raise ValueError("Choose an item first.")
     db = store.conn
-    if action in ("pause", "resume", "extend", "reset_timer"):
+    if action in ("pause", "resume", "extend", "shorten", "reset_timer"):
         change_timer(store, ident, action, data.get("seconds"))
     elif action == "note":
         memory.change_fact(None, _text(data))

@@ -1,6 +1,6 @@
 import React from 'react';
 import type { VoiceState } from '../utils/voiceSession';
-import { Attachment, prepareImage } from './Attachment';
+import { Attachment } from './Attachment';
 import { usePartialTranscript } from './VoiceSettings';
 import { Icon } from './Icon';
 
@@ -11,6 +11,7 @@ interface InputAreaProps {
   onSend: (content: string, image?: string) => boolean | void;
   tools?: React.ReactNode;
   imageTarget?: string;
+  attachment?: {image:string; choose:(file:File)=>void; clear:()=>void};
   onVoiceRecord: () => void;
   onVoiceCall?: () => void;
   onOpenSettings?: () => void;
@@ -24,21 +25,12 @@ interface InputAreaProps {
 
 export function InputArea({
   name="Salieri", draft, onDraft, onSend, tools, imageTarget, onVoiceRecord, onVoiceCall, onOpenSettings, onToggleChat,
-  isRecording, disabled, visible, voice, onCancel,
+  isRecording, disabled, visible, voice, onCancel, attachment,
 }: InputAreaProps) {
-  const [image, setImage] = React.useState('');
+  const image=imageTarget ? attachment?.image ?? '' : '';
   const chooser = React.useRef<HTMLInputElement>(null);
-  const selecting = React.useRef(0);
-  const choose = async (file?: File) => {
-    if (!file || !imageTarget) return;
-    const seq = ++selecting.current;
-    setImage('Preparing image…');
-    try {
-      const result = await prepareImage(file);
-      if (seq === selecting.current) setImage(result);
-    } catch (err) {
-      if (seq === selecting.current) setImage((err as Error).message || 'Cannot open image.');
-    }
+  const choose = (file?: File) => {
+    if(file && imageTarget)attachment?.choose(file);
   };
   const canSend = !disabled && !isRecording && (image ? image.startsWith('data:image/') : !!draft.trim());
   const compact = !!onToggleChat;
@@ -66,7 +58,7 @@ export function InputArea({
   return (
     <div className={compact ? 'quick-reply' : 'input-area'} data-visible={reveal}>
       {image && <Attachment image={image} label={imageTarget || 'your provider'}
-        clear={()=>{selecting.current++;setImage('');}}/>}
+        clear={()=>attachment?.clear()}/>}
       {imageTarget && <input type="file" hidden ref={chooser} accept="image/png,image/jpeg,image/webp"
         onChange={e=>{void choose(e.target.files?.[0]);e.target.value='';}}/>}
       <div className={compact ? 'composer compact-input' : 'composer-box'}>
@@ -74,7 +66,7 @@ export function InputArea({
         event.preventDefault();
         if (!canSend) return;
         if (onSend(draft.trim() || 'Describe this image.', image || undefined) === false) return;
-        setImage('');
+        attachment?.clear();
         onDraft('');
         editor.current?.focus();
       }}>
@@ -97,7 +89,7 @@ export function InputArea({
         <div className="composer-buttons">
         {imageTarget && !capturing && <button type="button" aria-label="Attach image"
           onClick={()=>chooser.current?.click()}><Icon name="photo"/></button>}
-        {(speaking || capturing) && (
+        {((speaking && !voice.performance) || capturing) && (
           <button type="button"
             aria-label={speaking ? 'Stop playback' : 'Cancel voice input'} onClick={onCancel}>
             <Icon name={speaking ? 'stop' : 'close'} />

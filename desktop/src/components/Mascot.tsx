@@ -7,10 +7,12 @@ import femaleNeutral from '../assets/mascots/female/tiny.png';
 import type { WalkSample } from '../utils/stride';
 import { perform, gaitAt } from './puppet';
 import { PackContext } from '../utils/packStore';
-import { hitsRig } from './mascotRig';
+import { edgePeek, footContacts, hitsRig } from './mascotRig';
 import { motion, type PoseInput } from './rigMotion';
 import type { Outfit } from '../utils/pet';
 import type { Reaction } from '../hooks/usePet';
+import type { PerformanceKind } from '../types';
+import { playbackSeconds } from '../utils/audio';
 import { drawRare, type RareKind } from './rareArt';
 import { deskImage, deskPose, drawDesk } from './deskArt';
 import { carrySpring, strokeTracker } from '../utils/gestures';
@@ -20,6 +22,7 @@ import {playCue} from '../utils/sfx';
 import './mascot.css';
 
 interface MascotProps {
+  show?: PerformanceKind;
   character: 'male' | 'female';
   emotion: string;
   isSpeaking: boolean;
@@ -49,8 +52,14 @@ interface MascotProps {
   size?: 'normal' | 'small' | 'call';
 }
 
+function registerPoke(p:PoseInput,time:number) {
+  if (time <= p.pokeAt) return;
+  p.pokes = time - p.pokeAt < 2.2 ? p.pokes + 1 : 1;
+  p.pokeAt = time;
+}
+
 export const Mascot: React.FC<MascotProps> = ({
-  character, emotion, isSpeaking, speechLevel, speechShape, status = 'idle',
+  character, emotion, isSpeaking, speechLevel, speechShape, status = 'idle', show,
   onClick, onPoke, onPetMenu, job, onOrbit, onPat, onWave, onResize, study, preview, onStillFrame, onCarry, shelf, work, rare, gait, step, outfit, reaction, size = 'normal', motionMode = 'full',
 }) => {
   const activePack=React.useContext(PackContext);
@@ -59,34 +68,44 @@ export const Mascot: React.FC<MascotProps> = ({
     cheek:boolean; stroke:boolean; prev:number; at:number; x: number; y: number; scale: number; origin: Promise<PhysicalPosition>; dragging: boolean;
   } | null>(null);
   const pull=useRef(0);
+  const patSide=useRef(0);
   const speed=useRef({vx:0,at:0});
   const stroke=useRef(strokeTracker());
   const canvas = useRef<HTMLCanvasElement>(null);
   const image = useRef<HTMLImageElement>(null);
   const busy = isSpeaking || ['thinking','working','listening','transcribing'].includes(status);
-  const activeReaction = busy || (reaction?.special && motionMode==='still') ? undefined : reaction;
+  const attending = !isSpeaking && status==='listening' && reaction?.special==='attend';
+  const activeReaction = show || (busy && !attending) || (reaction?.special && motionMode==='still') ? undefined : reaction;
+  const showStart=useRef(0);
+  useEffect(()=>{showStart.current=performance.now();},[show]);
   const jobStart=useRef(0);
   useEffect(()=>{jobStart.current=performance.now();},[job]);
-  const props = {study,job,work:work && !job && !busy && !activeReaction,rare:busy?undefined:rare,gait:busy?undefined:gait};
-  const action = activeReaction?.activity;
+  const props = {study,show,job:show?undefined:job,work:work && !job && !busy && !activeReaction && !show,
+    rare:busy||show?undefined:rare,gait:busy||show?undefined:gait};
+  // Specials reuse the pat event envelope but have their own face and body.
+  const action = activeReaction?.special ? undefined : activeReaction?.activity;
   const state = isSpeaking ? 'speaking' : action === 'nap' ? 'sleeping' : action === 'music' ? 'music'
-    : action === 'read' ? 'reading' : action ? 'idle' : status;
-  const expression = !action ? emotion : action === 'poke' ? 'surprised'
-    : ['nap','read'].includes(action) ? 'neutral' : 'happy';
+    : action === 'read' ? 'reading' : activeReaction && !attending ? 'idle' : status;
+  const expression = !activeReaction ? emotion : activeReaction.special || action === 'poke' ||
+    action === 'nap' || action === 'read' ? 'neutral' : 'happy';
   const extras = useRef({outfit,activeReaction,...props});
   const settings = { status: state, mood: expression, level: speechLevel, shape: speechShape };
   const input = useRef<PoseInput>({ ...settings, x: 0, y: 0, near: false, drag: 0, pokeAt: -100, pokes: 0, still: false });
   const wake = useRef<() => void>(() => {});
   useEffect(() => {
+    // Care dispatches reactions directly instead of using desktop pointer events.
+    if (size==='call' && activeReaction?.activity==='poke')
+      registerPoke(input.current,activeReaction.start/1000);
+    if (action !== 'pat') patSide.current=0;
     extras.current = {outfit,activeReaction,...props};
     Object.assign(input.current, { status: state, mood: expression, level: speechLevel, shape: speechShape });
     wake.current();
-  }, [state, expression, speechLevel, speechShape, outfit, activeReaction, work, rare, gait, busy, job, study]);
+  }, [state, expression, speechLevel, speechShape, outfit, activeReaction, action, work, rare, gait, busy, job, study, size, show]);
 
   useEffect(() => {
     const el = canvas.current!;
     const img = image.current!;
-    const ctx = el.getContext('2d', { willReadFrequently: true });
+    const ctx = el.getContext('2d');
     if (!ctx) return;
     const pref = window.matchMedia('(prefers-reduced-motion: reduce)');
     const p = input.current;
@@ -94,6 +113,10 @@ export const Mascot: React.FC<MascotProps> = ({
     const male = character === 'male';
     const sample = motion(male,Math.random,pack?.motion);
     const spring = carrySpring();
+    const contact = footContacts();
+    let perchedAt:number|undefined;
+    let lastPaint = -Infinity;
+    let inView = true;
     let active = true;
     let model:ReturnType<typeof import('../../scripts/chibi/desktop.mjs').acquire>|undefined;
     // Always start the model, even for an old pack or saved style preference.
@@ -105,37 +128,69 @@ export const Mascot: React.FC<MascotProps> = ({
       unavailable=true;
       queue();
     }
-    void import('../../scripts/chibi/desktop.mjs').then(({acquire})=>{
-      if(!active)return;
-      model=acquire(male,queue);
-      queue();
-    }).catch(()=>{if(active)fallback();});
+    let loading=false;
+    function ensureModel(){
+      if(model || loading || unavailable || !active || document.hidden || !inView)return;
+      loading=true;
+      void import('../../scripts/chibi/desktop.mjs').then(({acquire})=>{
+        loading=false;
+        if(!active || document.hidden || !inView)return;
+        model=acquire(male,queue);
+        queue();
+      }).catch(()=>{if(active)fallback();});
+    }
+    ensureModel();
     let frame = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     function stop() {
       clearTimeout(timer);
       cancelAnimationFrame(frame);
       frame = 0;
+      contact();
     }
     function queue() {
-      if (!active || document.hidden || frame) return;
+      if (!active || document.hidden || !inView || frame) return;
       clearTimeout(timer);
       frame = requestAnimationFrame(paint);
     }
     function paint(now: number) {
       frame = 0;
-      if (!active || document.hidden || (!model && !unavailable)) return;
+      if (!active || document.hidden || !inView || (!model && !unavailable)) return;
+      // Gaze, voice and pointer events can all wake the same animation. Coalesce
+      // their paints on high refresh rate screens without queuing stale input.
+      if (now - lastPaint < 15) { queue(); return; }
+      lastPaint = now;
       p.still = pref.matches || motionMode === 'still';
-      const {outfit,activeReaction:moment,work,rare,gait,job,study}=extras.current;
-      p.engaged=!!(moment || work || rare || gait);
+      const {outfit,activeReaction:moment,work,rare,gait,job,study,show}=extras.current;
+      p.engaged=!!(moment || work || rare || gait || job || show);
       const pose = sample(now / 1000, p);
+      const showAge=show && ['violin','music_box','music','dance','sing','hum'].includes(show)
+        ? playbackSeconds() : Math.max(0,(now-showStart.current)/1000);
+      if(show){
+        pose.asleep=false;
+        if(show==='music'||show==='violin'||show==='music_box'||show==='dance'||show==='hum'){
+          pose.talking=false;
+          pose.jaw=0;
+        }
+        if(show==='hum')pose.closed=1;
+        if(show==='joke' && !p.still && !pose.talking) {
+          pose.happy=showAge>1.5;
+          pose.jaw=showAge>1.5 ? .35*Math.abs(Math.sin(showAge*12)) : 0;
+        }
+      }
       const t = moment ? Math.max(0,(now - moment.start)/1000) : 0;
       if (!moment?.special && moment?.activity === 'pat') {
         pose.closed = Math.max(pose.closed, p.still ? 1 : Math.min(1,t*5,Math.max(0,(4-t)*2)));
-        if (!p.still) pose.nod += 4 * Math.sin(t*5);
+        if (!p.still) {
+          const lean = Math.min(1,t*4,Math.max(0,(4-t)*1.5));
+          const side = size==='call' && pose.near ? pose.x : patSide.current;
+          pose.angle += side * .18 * lean;
+          pose.nod += (4 * Math.sin(t*5)-3) * lean;
+        }
       }
       const holdTime=Math.max(0,(now-jobStart.current)/1000);
-      const gesture=job ? {activity:'hold',time:holdTime,still:p.still} : moment && {activity:moment.activity,time:t,still:p.still};
+      const gesture=job ? {activity:'hold',time:holdTime,still:p.still}
+        : moment && !moment.special ? {activity:moment.activity,time:t,still:p.still} : undefined;
       if(job && !p.still){
         const look=job==='packed'?0:Math.max(0,1-holdTime/2);
         pose.y=.9*look; pose.nod+=6*look;
@@ -159,6 +214,11 @@ export const Mascot: React.FC<MascotProps> = ({
       const tilt=p.still ? 0 : spring(now,now-speed.current.at<100 ? speed.current.vx : 0,held);
       const seated=gait==='perch'&&!held;
       const walking=gait==='walk' && !p.still && !held ? step?.current : undefined;
+      if (contact(motionMode==='full' ? walking?.passing : undefined)) playCue('step');
+      if (!seated) perchedAt=undefined;
+      else perchedAt ??= time;
+      const peeking = perchedAt !== undefined && !moment && !job && !rare && !work &&
+        !p.still && motionMode==='full' && edgePeek(pose,time-perchedAt);
       const {stride,passing}=!p.still && !held && gait
         ? walking ?? gaitAt(time,seated)
         : {stride:held&&!p.still ? Math.sin(time*8)*.5 : 0,passing:0};
@@ -193,7 +253,8 @@ export const Mascot: React.FC<MascotProps> = ({
       if(model){
         try{
           live=model.paint(ctx!,{pose:body,time,age:t,held,still:p.still,tilt,angle:study?.angle,job,outfit,
-            expression:pack?.expression,activity:moment?.activity,special:moment?.special,gait,stride,passing,
+            show,showAge,level:p.level,
+            expression:pack?.expression,activity:moment?.special ? undefined : moment?.activity,special:moment?.special,gait,stride,passing,
             direction:walking?.direction??1,desk:pen && {image:deskImage,pen}});
         }catch{fallback();}
       }
@@ -221,16 +282,33 @@ export const Mascot: React.FC<MascotProps> = ({
       el.hidden = false;
       img.hidden = true;
       if(p.still)onStillFrame?.(el);
-      if (live && !p.still) timer = setTimeout(queue, pose.fast || moment || (job && holdTime<2) || held || tilt || gait || rare ? 12 : pose.asleep ? 136 : 67);
+      if (live && !p.still) {
+        const moving=show || pose.fast || moment || (job && holdTime<2) || held || tilt || gait==='walk' || peeking || rare;
+        timer = setTimeout(queue, moving ? 12 : pose.asleep ? 180 : writing ? 50 : 90);
+      }
     }
     function visibility() {
-      if (document.hidden) stop();
-      else queue();
+      if (document.hidden || !inView) {
+        stop();
+        model?.release();
+        model=undefined;
+      } else {
+        ensureModel();
+        queue();
+      }
     }
+    // Observe the wrapper: the canvas is hidden during first paint. Exported
+    // postcards must still be painted when their capture node is off screen.
+    const observer = !onStillFrame && typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver(entries => {
+          inView = entries[entries.length-1].isIntersecting;
+          visibility();
+        }) : undefined;
+    if (el.parentElement) observer?.observe(el.parentElement);
     function gaze(point: [number, number] | null) {
-      if (motionMode !== 'full' || pref.matches || !active || document.hidden || p.drag) return;
+      if (motionMode !== 'full' || pref.matches || !active || document.hidden || !inView || p.drag) return;
       const box = el.getBoundingClientRect();
-      if (!box.width) return;
+      if (!box.width || !box.height) return;
       const dx = point ? (point[0] - box.left) / box.width - .5 : 0;
       const dy = point ? (point[1] - box.top) / box.height - .44 : 0;
       const distance = Math.hypot(dx, dy);
@@ -254,6 +332,7 @@ export const Mascot: React.FC<MascotProps> = ({
     wake.current = queue;
     return () => {
       active = false;
+      observer?.disconnect();
       model?.release();
       stop();
       deskImage.removeEventListener('load', queue);
@@ -268,10 +347,9 @@ export const Mascot: React.FC<MascotProps> = ({
   }, [character, size, motionMode, pack, preview, step, onStillFrame]);
 
   const poke = () => {
+    if (busy) return;
     const p = input.current;
-    const time = performance.now() / 1000;
-    p.pokes = time - p.pokeAt < 2.2 ? p.pokes + 1 : 1;
-    p.pokeAt = time;
+    registerPoke(p,performance.now()/1000);
     wake.current();
     onPoke?.(p.pokes);
   };
@@ -282,11 +360,15 @@ export const Mascot: React.FC<MascotProps> = ({
     input.current.drag = 0;
     wake.current();
   };
+  const patAt = (x:number) => {
+    patSide.current=Math.max(-1,Math.min(1,(x-.5)*5));
+    onPat?.();
+  };
   const caress = (event:React.PointerEvent) => {
     if (!onPat || busy) return;
     const r=event.currentTarget.getBoundingClientRect();
     if (stroke.current.sample(((event.clientX-r.left)/r.width-.30)/.4,
-        ((event.clientY-r.top)/r.height-.035)/.26,performance.now())) onPat();
+        ((event.clientY-r.top)/r.height-.035)/.26,performance.now())) patAt((event.clientX-r.left)/r.width);
   };
   const move = (event: React.PointerEvent) => {
     const start = press.current;
@@ -304,10 +386,12 @@ export const Mascot: React.FC<MascotProps> = ({
       return;
     }
     const now=performance.now();
-    speed.current={vx:1000*(event.screenX-start.prev)/Math.max(8,now-start.at),at:now};
+    const vx=1000*(event.screenX-start.prev)/Math.max(8,now-start.at);
+    speed.current={vx,at:now};
     start.prev=event.screenX;
     start.at=now;
-    input.current.drag = dx < 0 ? -1 : 1;
+    // React to the current direction, even if we haven't crossed the starting point.
+    input.current.drag = Math.sign(vx) || input.current.drag || Math.sign(dx) || 1;
     wake.current();
     start.origin.then(origin => getCurrentWindow().setPosition(new PhysicalPosition(
       origin.x + Math.round(dx * start.scale), origin.y + Math.round(dy * start.scale)
@@ -325,8 +409,11 @@ export const Mascot: React.FC<MascotProps> = ({
   const appearance = {
     className: 'mascot mascot--' + size,
     'data-character': character,
-    'data-mood': expression,
+    // The action stays active for four seconds, but the rig times its own
+    // surprise so repeated pokes can progress to a frown.
+    'data-mood': action==='poke' ? 'surprised' : expression,
     'data-state': state,
+    'data-show': show,
     'data-work': props.work,
     'data-shelf': shelf,
     'data-gait': props.gait,
@@ -377,7 +464,7 @@ export const Mascot: React.FC<MascotProps> = ({
         else if (clicked && e.shiftKey) {
           const bounds = e.currentTarget.getBoundingClientRect();
           const y = (e.clientY - bounds.top) / bounds.height;
-          if (onPat && y < .31) onPat();
+          if (onPat && y < .31) patAt((e.clientX-bounds.left)/bounds.width);
           else if(onWave && y>.58 && y<.82 && Math.abs((e.clientX-bounds.left)/bounds.width-.5)>.09) onWave();
           else poke();
         } else if (clicked) onClick?.();

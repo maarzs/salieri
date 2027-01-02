@@ -1,16 +1,19 @@
 /// <reference types="vite/client" />
-import { createLife, advanceLife, type LifeInput } from '../utils/companionLife';
+import { createLife, advanceLife, workBreak, type LifeInput } from '../utils/companionLife';
 import { restoreGarden, tendGarden, type Gardening } from '../utils/garden';
 import { restoreHome, secrets, type Home } from '../utils/home';
 import { remember, restoreJournal, type Moment } from '../utils/moments';
 import type { RareKind } from '../components/rareArt';
 import type { Pack } from '../utils/companionPack';
 import { playCue, playReaction, stopReaction } from '../utils/sfx';
+import { puffAudio } from '../utils/puff';
 import { renderLine, type Card } from '../utils/cards';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { act, restorePet, type Action, type Activity } from '../utils/pet';
 import type { Board } from '../components/Organizer';
 
+// URLs only. Audio bytes are fetched and decoded on the first interaction.
+const lines = import.meta.glob<string>('../assets/reactions/*.ogg', {eager:true, query:'?url', import:'default'});
 const clips = import.meta.glob<string>('../assets/reactions/*.wav', {eager:true, query:'?url', import:'default'});
 function read(key:string) {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -18,9 +21,10 @@ function read(key:string) {
 const gardenKey='salieri.garden.v1';
 const homeKey = 'salieri.home.v1', journalKey = 'salieri.journal.v1';
 const key = 'salieri.pet.v1';
-export type Reaction = { activity: Activity; special?: 'peek'|'pout'|'proud'|'stretch'; start: number; idle?: boolean };
+type Special = 'peek'|'pout'|'proud'|'stretch'|'groom'|'yawn'|'admire'|'welcome'|'puzzled'|'attend';
+export type Reaction = { activity: Activity; special?: Special; start: number; idle?: boolean };
 
-export function usePet(male: boolean, board: Board | null | undefined, allowIdle: boolean, card?:Card, pack?:Pack, lastFocus=0, focus=false) {
+export function usePet(male: boolean, board: Board | null | undefined, allowIdle: boolean, card?:Card, pack?:Pack, lastFocus=0, focus=false, language:'en'|'id'='en', puff=true) {
   const [open, setOpen] = useState(false);
   const [pet, setPet] = useState(() => {
     try { return restorePet(localStorage.getItem(key), Date.now()); }
@@ -36,6 +40,7 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
   const [journal,setJournal]=useState(()=>restoreJournal(read(journalKey)));
   const [rare,setRare]=useState<{kind:RareKind;start:number}>();
   const sequence=useRef(secrets());
+  const recent=useRef(new Map<string,number>());
   const record=useCallback((kind:Moment)=>{
     const now=Date.now();
     setJournal(j=>remember(j,kind,now,male));
@@ -63,16 +68,36 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
   const context=useRef({allowIdle,open,focus,near:false});
   Object.assign(context.current,{allowIdle,open,focus});
   useEffect(()=>{life.current=createLife(Date.now(),male);},[male]);
+  // Do not carry a line, a pending audio decode, or a signature idle across a switch.
+  useEffect(()=>{
+    setLine('');
+    setReaction(undefined);
+    recent.current.clear();
+    return stopReaction;
+  },[male, language, puff, card?.name, pack?.name]);
   const observe=useCallback((event?:LifeInput['event'])=>{
     const {near,focus,allowIdle,open}=context.current;
-    const result=advanceLife(life.current,{now:Date.now(),male,near,focus,event,
+    const now=Date.now();
+    const result=advanceLife(life.current,{now,hour:new Date(now).getHours(),male,near,focus,event,
       energy:current.current.energy,bond:current.current.bond,
       busy:!allowIdle||open||!!event||current.current.mode==='assistant'});
     life.current=result.life;
     return result.act;
   },[male]);
+  // Visual feedback is independent of feeding, inventory, bond and audio.
+  const gesture=useCallback((kind:'welcome'|'puzzled'|'attend'|'stretch'|'coffee')=>{
+    if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const direct = kind==='puzzled' || kind==='attend';
+    if (!direct && current.current.mode==='assistant') return;
+    const start=performance.now();
+    const motion=kind==='coffee' ? workBreak(male,new Date().getHours()) : kind;
+    setReaction(active=>{
+      if (!direct && active && !active.idle) return active;
+      return motion==='coffee' ? {activity:'coffee',start} : {activity:'pat',special:motion,start};
+    });
+  },[male]);
   const dispatch = useCallback((action: Action) => {
-    const result = act(current.current, action, Date.now(), male, pack?.favorite);
+    const result = act(current.current, action, Date.now(), male, pack?.favorite, language);
     if (card && result.activity) {
       const moment = action.type==='feed' ? 'feed' : result.activity==='pat' || result.activity==='poke' ? result.activity : 'play';
       const lines=card.reactions[moment];
@@ -80,6 +105,8 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
     }
     const before = current.current;
     const next = result.pet;
+    const changedOutfit = next.outfit.head !== before.outfit.head ||
+      next.outfit.face !== before.outfit.face || next.outfit.pin !== before.outfit.pin;
     // Trigger once per accepted action, independent of the number of visible mascots.
     if (result.activity) {
       const a = result.activity;
@@ -89,7 +116,15 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
       if (a==='poke') secret('sneeze');
       if (home.voices && a!=='nap' && a!=='read' && a!=='music') {
         const clip=a==='poke'||a==='wave'?a:kind==='play'?'happy':'pat';
-        void playReaction(pack?.sound || clips['../assets/reactions/'+(male?'m':'f')+'-'+clip+'.wav']);
+        const base='../assets/reactions/'+(male?'m':'f')+'-';
+        const previous=recent.current.get(a);
+        const index=previous===undefined ? Math.floor(Math.random()*7) : (previous+1+Math.floor(Math.random()*6))%7;
+        recent.current.set(a,index);
+        const spoken=lines[base+language+'-'+a+'-'+index+'.ogg'];
+        const phrase=(result.message || a).split(/(?<=[.!?])\s/)[0].split(/\s+/).slice(0,6).join(' ');
+        void playReaction(pack?.sound || (puff
+          ? ()=> 'data:audio/wav;base64,'+puffAudio(phrase,male).audio
+          : spoken || clips[base+clip+'.wav']));
       }
       playCue(a === 'tea' || a === 'coffee' ? 'sip' : a === 'cake' || a === 'berry' ? 'bite' : a);
     } else if (action.type === 'buy' && next.stars < before.stars) {
@@ -98,13 +133,12 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
       observe('done');
       if(next.mode!=='assistant' && !matchMedia('(prefers-reduced-motion: reduce)').matches){
         setReaction(active=>active && !active.idle ? active : {
-          activity:'pat',special:'proud',start:performance.now()
+          activity:'pat',special:male?'proud':'admire',start:performance.now()
         });
       }
       record(action.id.startsWith('focus-')?'focus':action.id.startsWith('routine-')?'routine':'task');
       playCue('reward');
-    } else if (['wear','remove','clear','loadLook'].includes(action.type) &&
-        (next.outfit.head !== before.outfit.head || next.outfit.face !== before.outfit.face || next.outfit.pin !== before.outfit.pin)) {
+    } else if (changedOutfit) {
       record('dress');
       playCue('equip');
     }
@@ -112,10 +146,11 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
     setPet(result.pet);
     if (action.type !== 'tick' && action.type !== 'reward') {
       setLine(result.message);
-      setReaction(result.activity ? {activity:result.activity, start:performance.now()} : undefined);
+      setReaction(result.activity ? {activity:result.activity, start:performance.now()} :
+        changedOutfit ? {activity:'pat',special:'admire',start:performance.now()} : undefined);
     }
     return result.message;
-  }, [male,card,pack,record,secret,home.voices,observe]);
+  }, [male,card,pack,record,secret,home.voices,observe,language,puff]);
 
   useEffect(() => {
     try {
@@ -152,7 +187,8 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
 
   useEffect(() => {
     if (!reaction) return;
-    const timer = setTimeout(() => setReaction(undefined), 4000);
+    const brief = reaction.special==='puzzled' || reaction.special==='attend';
+    const timer = setTimeout(() => setReaction(undefined), brief ? 1500 : 4000);
     return () => clearTimeout(timer);
   }, [reaction]);
   useEffect(() => {
@@ -173,7 +209,7 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
         return;
       }
       const start=performance.now();
-      if(act==='peek'||act==='pout'||act==='stretch'||act==='proud')
+      if(act==='peek'||act==='pout'||act==='stretch'||act==='proud'||act==='groom'||act==='yawn')
         setReaction({activity:'pat',special:act,start,idle:true});
       else setReaction({activity:act,start,idle:true});
     },5000);
@@ -182,6 +218,6 @@ export function usePet(male: boolean, board: Board | null | undefined, allowIdle
 
   const nearby=useCallback((near:boolean)=>{context.current.near=near;},[]);
   const favorite=pack?.favorite ?? (male?'coffee':'tea');
-  return {observe,nearby,favorite,garden,tend,home,configure,journal,record,secret,rare,open, setOpen, pet, dispatch, line, unsaved,
+  return {observe,gesture,nearby,favorite,garden,tend,home,configure,journal,record,secret,rare,open, setOpen, pet, dispatch, line, unsaved,
     reaction: reaction?.idle && (!allowIdle || open) ? undefined : reaction};
 }

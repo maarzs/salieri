@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import io
+import importlib.util
 import logging
 import math
 import os
@@ -10,20 +11,44 @@ import threading
 import time
 import wave
 
+from idle_cache import IdleCache
+
 logger = logging.getLogger("salieri.stt")
 
-try:
-    import pyaudio
-except (ImportError, OSError):
-    pyaudio = None
+# Discovery does not load native libraries. A broken native installation is
+# detected on first use and updates the corresponding capability flag.
+pyaudio = None
+WhisperModel = None
+HAS_PYAUDIO = importlib.util.find_spec("pyaudio") is not None
+HAS_WHISPER = importlib.util.find_spec("faster_whisper") is not None
 
-try:
-    from faster_whisper import WhisperModel
-except (ImportError, OSError):
-    WhisperModel = None
 
-HAS_PYAUDIO = pyaudio is not None
-HAS_WHISPER = WhisperModel is not None
+def _get_pyaudio():
+    global pyaudio, HAS_PYAUDIO
+    if not HAS_PYAUDIO:
+        return None
+    if pyaudio is None:
+        try:
+            import pyaudio as module
+            pyaudio = module
+        except (ImportError, OSError):
+            HAS_PYAUDIO = False
+    return pyaudio
+
+
+def _get_whisper():
+    global WhisperModel, HAS_WHISPER
+    if not HAS_WHISPER:
+        return None
+    if WhisperModel is None:
+        try:
+            from faster_whisper import WhisperModel as model
+            WhisperModel = model
+        except (ImportError, OSError):
+            HAS_WHISPER = False
+    return WhisperModel
+
+
 RATE = 16_000
 BLOCK = 320  # 20 ms mono PCM16
 MAX_SECONDS = 60
@@ -72,13 +97,38 @@ def _inputs(audio):
 
 
 def list_microphones():
-    if not HAS_PYAUDIO:
+    if not _get_pyaudio():
         return []
     audio = pyaudio.PyAudio()
     try:
         return sorted({name for name, _ in _inputs(audio)})
     finally:
         audio.terminate()
+
+
+def _open_input(selected):
+    """Resolve a saved name on each fresh PortAudio snapshot, never by old index."""
+    for attempt in range(2):
+        audio = None
+        try:
+            audio = pyaudio.PyAudio()
+            index = None
+            if selected:
+                matches = [i for name, i in _inputs(audio) if name == selected]
+                if len(matches) != 1:
+                    raise MicrophoneError("Input missing or ambiguous")
+                index = matches[0]
+            stream = audio.open(format=pyaudio.paInt16, channels=1, rate=RATE,
+                                input=True, input_device_index=index, frames_per_buffer=BLOCK)
+            return audio, stream
+        except Exception as exc:
+            if audio is not None:
+                with contextlib.suppress(Exception):
+                    audio.terminate()
+            # A headset can move between enumeration and open. Retry a driver
+            # failure once, before any capture, and only for the same name.
+            if not selected or attempt or not isinstance(exc, OSError):
+                raise
 
 
 class _Activity:
@@ -91,6 +141,7 @@ class _Activity:
         self.noise = 70.0
         self.voiced = self.quiet = self.total = 0
         self.heard_voice = False
+        self.speech_samples = 0
 
     def feed(self, pcm: bytes) -> str | None:
         samples = memoryview(pcm).cast("h")
@@ -102,6 +153,7 @@ class _Activity:
         self.total += count
         if rms > max(180 * self.threshold, self.noise * max(1.2, self.threshold * (1.8 if self.heard_voice else 2.8))):
             self.voiced += count
+            self.speech_samples += count
             self.quiet = 0
             if self.voiced >= RATE * .12:
                 self.heard_voice = True
@@ -112,7 +164,12 @@ class _Activity:
                 self.voiced = 0
         if self.total >= RATE * MAX_SECONDS:
             return "limit"
-        if self.heard_voice and self.quiet >= self.pause:
+        # Short commands can finish sooner at the default setting. Keep
+        # explicit thresholds and long dictation pauses intact.
+        pause = self.pause
+        if pause == RATE * 900 // 1000 and self.speech_samples < RATE:
+            pause = RATE * 700 // 1000
+        if self.heard_voice and self.quiet >= pause:
             return "speech"
         if not self.heard_voice and self.total >= RATE * WAIT_SECONDS:
             return "timeout"
@@ -151,7 +208,8 @@ class _Capture:
                     # Soft gate between words. Never attenuate a speech onset,
                     # and let the first 120 ms of each pause decay naturally.
                     active = self.activity.quiet < RATE * .12
-                    self.gain = 1.0 if active else max(.12, self.gain * .72)
+                    floor = max(.06, min(.16, 8 / max(1, self.activity.noise)))
+                    self.gain = 1.0 if active else max(floor, self.gain * .72)
                     if self.gain < 1:
                         samples = memoryview(bytearray(data)).cast("h")
                         for i, value in enumerate(samples):
@@ -195,6 +253,7 @@ class STTEngine:
         self._capture = None
         self._lock = threading.Lock()
         self._inference = threading.Lock()
+        self._cache = IdleCache(self._inference, self._release_model)
         self._generation = 0
         self.configure({})
         self.local_only = False
@@ -204,6 +263,13 @@ class STTEngine:
         self.sensitivity = max(0, min(100, int(settings.get("stt_sensitivity", 50))))
         self.silence = max(400, min(2500, int(settings.get("stt_silence", 900))))
         self.denoise = settings.get("stt_denoise", True)
+        # Keep prompts bounded and plain text; vocabulary is never interpreted
+        # as an instruction and remains entirely local to Whisper.
+        vocabulary = settings.get("stt_vocabulary", "")
+        if not isinstance(vocabulary, str):
+            vocabulary = ""
+        vocabulary = " ".join("".join(ch if ch.isprintable() else " " for ch in vocabulary).split())[:320]
+        self.vocabulary = vocabulary
 
     async def partial(self):
         capture = self._capture
@@ -233,9 +299,9 @@ class STTEngine:
 
     def start_listening(self):
         """Open the microphone. Call via asyncio.to_thread from async code."""
-        if not HAS_PYAUDIO:
+        if not _get_pyaudio():
             raise RuntimeError("Microphone support is unavailable. Install PyAudio.")
-        if not HAS_WHISPER:
+        if not HAS_WHISPER or (self.model is None and _get_whisper() is None):
             raise RuntimeError("Speech recognition is unavailable. Install faster-whisper.")
         with self._lock:
             if self.recording:
@@ -243,15 +309,7 @@ class STTEngine:
             capture = _Capture(self.sensitivity, self.silence, self.denoise)
             audio = stream = None
             try:
-                audio = pyaudio.PyAudio()
-                index = None
-                if self.mic_input:
-                    matches = [i for name, i in _inputs(audio) if name == self.mic_input]
-                    if len(matches) != 1:
-                        raise OSError("Input missing or ambiguous")
-                    index = matches[0]
-                stream = audio.open(format=pyaudio.paInt16, channels=1, rate=RATE,
-                                    input=True, input_device_index=index, frames_per_buffer=BLOCK)
+                audio, stream = _open_input(self.mic_input)
                 threading.Thread(target=capture.read, args=(audio, stream), daemon=True).start()
             except Exception as exc:
                 if stream is not None:
@@ -305,10 +363,13 @@ class STTEngine:
         result = await asyncio.to_thread(self._transcribe, capture.frames)
         return result if generation == self._generation else None
 
+    def _release_model(self):
+        self.model = None
+
     def _transcribe(self, frames, partial=False):
         # The generator performs inference during iteration. Keep that work and
         # model initialization on the worker. No recording is written to disk.
-        with self._inference, io.BytesIO() as recording:
+        with self._cache.use(), io.BytesIO() as recording:
             with wave.open(recording, "wb") as wav:
                 wav.setnchannels(1)
                 wav.setsampwidth(2)
@@ -334,9 +395,11 @@ class STTEngine:
                     raise RuntimeError("Could not load Whisper. Check your connection for the first model download.") from exc
                 finally:
                     self.model_status = ""
+            prompt = ", ".join(part for part in ("Salieri", "Maestro", self.vocabulary) if part)
             segments, _ = self.model.transcribe(
                 recording, language=None if language == "auto" else language,
                 beam_size=1 if partial else 5, vad_filter=True, condition_on_previous_text=False,
+                initial_prompt=prompt,
             )
             return " ".join(segment.text.strip() for segment in segments).strip() or None
 
@@ -358,5 +421,8 @@ class STTEngine:
                     ensure_model(size)
                 self.model_status = f"Loading Whisper {size}…"
             local_only = True
-        self.model = WhisperModel(size, device=device, compute_type=precision, local_files_only=local_only)
+        model_class = _get_whisper()
+        if model_class is None:
+            raise RuntimeError("Speech recognition is unavailable. Install faster-whisper.")
+        self.model = model_class(size, device=device, compute_type=precision, local_files_only=local_only)
         logger.info("STT: Whisper loaded (%s, %s)", size, device)

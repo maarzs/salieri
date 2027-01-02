@@ -99,6 +99,7 @@ export function batchFigure(joint){
       edge.updateMatrix();
       const hull=edge.geometry.clone().applyMatrix4(part.matrix.clone().multiply(edge.matrix));
       hull.deleteAttribute('uv');
+      hull.deleteAttribute('normal'); // Unlit ink shells only need positions.
       add(shell,hull);
     }
     joint.remove(part);
@@ -109,12 +110,28 @@ export function batchFigure(joint){
   }
 }
 
-// Match the live desktop and standalone turntable. A cool contour light
-// separates the dark curls from the room without a shadow map.
+// Work in the doll's standing frame. Key and window direction stay constant
+// through head turns, walking and sitting. Only the key needs a depth pass.
 export function lightStage(scene){
-  const key=new T.DirectionalLight(0xffebd4,2.12);
-  key.position.set(-4,6,5);
-  const rim=new T.DirectionalLight(0xd6e5ff,2.8);
-  rim.position.set(4,4,-5);
-  scene.add(key,rim,new T.HemisphereLight(0xfff7fb,0xffc5b3,1.72));
+  const key=new T.DirectionalLight(0xffeedc,2.08);
+  key.target.position.set(0,1.7,0);
+  key.position.set(-3.5,6,5.9);
+  key.castShadow=true;
+  const {shadow}=key;
+  shadow.mapSize.set(1024,1024);
+  // Allow for the projected height of the tilted head and an extended baton.
+  Object.assign(shadow.camera,{left:-2.2,right:2.2,bottom:-2.5,top:2.5,near:4,far:12});
+  shadow.camera.updateProjectionMatrix();
+  shadow.bias=-.00045;
+  shadow.normalBias=.013;
+  shadow.radius=4;
+  shadow.intensity=.73;
+
+  // Warm backlight defines curls against both pale and dark surfaces.
+  // Cool sky and reflected desk light keep the coat and eye sockets readable.
+  const rim=new T.DirectionalLight(0xffdda1,4.25);
+  rim.position.set(-4.1,3.2,-4.8);
+  const bounce=new T.DirectionalLight(0xffe2ce,.57);
+  bounce.position.set(4,-2,4);
+  scene.add(key,key.target,rim,bounce,new T.HemisphereLight(0xeaf1ff,0xffd2b8,1.44));
 }

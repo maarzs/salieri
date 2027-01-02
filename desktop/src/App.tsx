@@ -1,11 +1,16 @@
 import {AlertActions} from './components/ChatChoices';
+import {ImageDrafts} from './utils/imageDrafts';
+import {Icon} from './components/Icon';
+import {prepareImage} from './components/Attachment';
+import {resolveChatter} from './utils/puff';
 import {OrbitMenu, type OrbitAction} from './components/OrbitMenu';
 import {Pocket} from './components/Pocket';
 import {isCheckInRequest} from './utils/checkIns';
 import {useCheckIns,CheckBubble,CheckIns} from './components/CheckIns';
 import {usePocket} from './hooks/usePocket';
 import {useChatDrafts} from './hooks/useChatDrafts';
-import { playCue, primeSfx, setSfxMuted } from './utils/sfx';
+import { playCue, primeSfx, setSfxCharacter, setSfxMuted } from './utils/sfx';
+import { focusGesture } from './utils/companionLife';
 import { PackContext, useActivePack, usePackSkin } from './utils/packStore';
 import { ClipboardTools } from './components/ClipboardTools';
 import { PetPanel } from './components/PetPanel';
@@ -13,8 +18,9 @@ import { version } from '../package.json';
 import { useRoaming } from './hooks/useRoaming';
 import { useSoundscape } from './hooks/useSoundscape';
 import { usePet } from './hooks/usePet';
-import { focusCommand } from './utils/focusCommand';
-import { parsePetCommand } from './utils/petCommands';
+import { focusCommand, type FocusCommand } from './utils/focusCommand';
+import { parsePetCommand, type PetCommand } from './utils/petCommands';
+import { decodeDesktop } from './utils/desktopAction';
 import React, { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { enableShortcuts } from './components/DesktopSettings';
@@ -35,7 +41,7 @@ import { Message, AppStatus, Settings, SettingsPatch, WSMessage, HistoryEntry } 
 import { listen } from '@tauri-apps/api/event';
 import { usePresence, usePushToTalk } from './hooks/usePresence';
 import type { MemoryData, MemorySend } from './components/MemoryPanel';
-import type { Usage } from './types';
+import type { Usage, PerformanceKind } from './types';
 import { VoiceSession } from './utils/voiceSession';
 import { prepareAudio } from './utils/audio';
 import { showNotification, requestNotificationPermission } from './utils/notifications';
@@ -53,6 +59,9 @@ export const App: React.FC = () => {
     if(error) req.reject(new Error(error)); else req.resolve(text);
   },[]);
   const planMessage=useRef<import('./components/PlanMessage').Capture>(null);
+  const plannerOpen=useRef<()=>void>(null);
+  const runDesktop=useRef<(packet:unknown)=>string>();
+  const directVoice=useRef<(text:string)=>{message?:string;saved?:boolean}|undefined>();
   const [actions,setActions] = useState(false);
   const [board, setBoard] = useState<Board>();
   const [clock, setClock] = useState(Date.now);
@@ -74,6 +83,11 @@ export const App: React.FC = () => {
   const [readingHistory,setReadingHistory]=useState(false);
   const [showHint,setShowHint]=useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [,refreshImages]=React.useReducer((v:number)=>v+1,0);
+  const imageScope=settings && !settings.local_only
+    ? JSON.stringify([settings.provider,settings.base_url,settings.profile_name,settings.model]) : '';
+  const images=React.useMemo(()=>new ImageDrafts(refreshImages),[imageScope]);
+  const imageDraft=images.read(chatId);
   const [inputs, setInputs] = useState<string[]>();
   const hour = new Date().getHours();
   const now = new Date(clock);
@@ -94,6 +108,7 @@ export const App: React.FC = () => {
   const [alertId,setAlertId]=useState<number>();
   const [bubbleVisible, setBubbleVisible] = useState(false);
   const [selectedCharacter, setSelectedCharacter] = useState<'male' | 'female'>('female');
+  React.useLayoutEffect(()=>setSfxCharacter(selectedCharacter),[selectedCharacter]);
   const [memory, setMemory] = useState<MemoryData>({ facts: [] });
   const [memoryLine, setMemoryLine] = useState('');
   const pendingNote = useRef(false);
@@ -137,6 +152,14 @@ export const App: React.FC = () => {
   const voice = useSyncExternalStore(session.subscribe, session.snapshot);
   const isVoiceCall = voice.call;
   const isSpeaking = voice.phase === 'speaking';
+  const [gestureShow,setGestureShow]=useState<{kind:PerformanceKind}>();
+  const show=voice.performance ?? gestureShow?.kind;
+  const moveRequest=useRef<(trip:'closer'|'away')=>void>(()=>{});
+  useEffect(()=>{
+    if(!gestureShow)return;
+    const id=setTimeout(()=>setGestureShow(undefined),gestureShow.kind==='spin'?2050:gestureShow.kind==='bow'?2600:4100);
+    return ()=>clearTimeout(id);
+  },[gestureShow]);
   const isRecording = voice.phase === 'listening';
   const voiceBusy = !['ready', 'paused', 'speaking'].includes(voice.phase);
 
@@ -207,10 +230,28 @@ export const App: React.FC = () => {
   const displayName = card?.name || pack?.name || 'Salieri';
   const companion = usePet(selectedCharacter === 'male', board,
     !tray && !orbit && !isExpanded && !showSettings && !isVoiceCall && !voiceBusy && !isSpeaking && !quiet && !desktop.quiet &&
-    !concentrating && !draft && !bubbleVisible && !rest && status === 'idle' && settings?.motion !== 'still', card, pack, log.blocks.at(-1)?.end,concentrating);
+    !concentrating && !draft && !bubbleVisible && !rest && status === 'idle' && settings?.motion !== 'still', card, pack, log.blocks.at(-1)?.end,concentrating,settings?.tts_language,settings?.tts_engine==='puff');
   const [roomPreview,previewRoom]=useState(false);
   useSoundscape(companion.home.scene,(roomPreview || concentrating) && !silenceEffects && !showSettings && !rest && !desktop.playing);
-  const {dispatch: petAction, setOpen: setPetOpen} = companion;
+  const {dispatch: petAction, setOpen: setPetOpen, gesture} = companion;
+  const previousPhase = useRef(voice.phase);
+  useEffect(()=>{
+    if (previousPhase.current==='speaking' && (voice.phase==='starting' || voice.phase==='listening'))
+      gesture('attend');
+    previousPhase.current=voice.phase;
+  },[voice.phase,gesture]);
+  const previousWork = useRef(-1);
+  useEffect(()=>{
+    if (!concentrating || !focus) { previousWork.current=-1; return; }
+    const left=remaining(focus,Date.now());
+    const elapsed=focus.duration-left;
+    const moment=focusGesture(previousWork.current,elapsed,left);
+    previousWork.current=elapsed;
+    if (moment && companion.home.work && !companion.open && !isExpanded && !tray && !orbit &&
+        !showSettings && !silenceEffects && !rest && !draft && !bubbleVisible &&
+        status==='idle' && settings?.motion!=='still') gesture(moment);
+  },[clock,concentrating,focus,companion.home.work,companion.open,isExpanded,tray,orbit,
+    showSettings,silenceEffects,rest,draft,bubbleVisible,status,settings?.motion,gesture]);
   const [initialPage,setInitialPage]=useState('Care');
   const openCompanion = useCallback(() => {
     setInitialPage('Care');
@@ -220,13 +261,24 @@ export const App: React.FC = () => {
   const quietRef = useRef(false);
   quietRef.current = quiet || desktop.quiet || concentrating || companion.open;
   const lastIdle = useRef(0);
+  const wasResting = useRef(false);
   useEffect(()=>{
-    if (lastIdle.current >= 300 && desktop.idle < 5 && !quietRef.current && !isVoiceCall && settings?.proactivity_level !== 'off') {
+    // Desktop awareness samples Windows every 12 s. Otherwise only react
+    // to waking this app, without asking Windows what the user was doing.
+    const returned = settings?.desktop_awareness
+      ? lastIdle.current >= 300 && desktop.idle < 15
+      : wasResting.current && !rest;
+    lastIdle.current = desktop.idle;
+    wasResting.current = rest;
+    if (!returned || quietRef.current || isVoiceCall || voiceBusy || isSpeaking || status!=='idle' ||
+        showSettings || tray || orbit || draft || bubbleVisible || companion.pet.mode==='assistant') return;
+    gesture('welcome');
+    if (settings?.desktop_awareness && settings.proactivity_level!=='off') {
       setEmotion('happy');
       setPokeLine('Welcome back. Ready to pick up where we left off?');
     }
-    lastIdle.current = desktop.idle;
-  },[desktop.idle,isVoiceCall,settings?.proactivity_level]);
+  },[desktop.idle,rest,isVoiceCall,voiceBusy,isSpeaking,status,showSettings,settings?.desktop_awareness,
+    settings?.proactivity_level,companion.pet.mode,tray,orbit,draft,bubbleVisible,gesture]);
   useEffect(() => {
     if (isConnected) send({type:'focus_mode', active:concentrating});
   }, [isConnected, send, concentrating]);
@@ -317,7 +369,9 @@ export const App: React.FC = () => {
     if (!isVoiceCall && voice.notice && voice.notice !== 'Microphone off' && !isExpanded) showBubble(voice.notice);
   }, [voice.notice, isVoiceCall, isExpanded, showBubble]);
   const faceEmotion = emotion === 'neutral' && avatarStatus === 'idle' && !sleep ? mood : emotion;
-  const companionLabel = memoryLine || pokeLine || (voice.notice && voice.notice !== 'Microphone off' ? voice.notice : '')
+  const performing=voice.performance;
+  const companionLabel = (performing && ({sing:'Singing',hum:'Humming',music:'Playing music',violin:'Playing violin',music_box:'Music box',dance:'Dancing'} as Record<string,string>)[performing])
+    || memoryLine || pokeLine || (voice.notice && voice.notice !== 'Microphone off' ? voice.notice : '')
     || (isSpeaking ? 'Speaking' : isRecording ? 'Listening' : quiet ? 'Do not disturb' : concentrating ? linkedTask?.title || 'Focusing together' : rest ? 'Resting' : status === 'thinking' ? 'Thinking'
       : !isConnected ? 'Reconnecting…' : desktop.quiet ? 'Quiet mode' : desktop.playing ? 'Listening along'
       : '');
@@ -342,6 +396,7 @@ export const App: React.FC = () => {
           endTool(data.error as string | undefined, String(data.content||''));
         return;
       }
+      resolveChatter(msg);
       if (!session.receive(msg)) return;
       if (msg.usage) setUsage(msg.usage);
       if (msg.mood) setMood(msg.mood);
@@ -405,6 +460,7 @@ export const App: React.FC = () => {
           setMemory(prev => ({facts: prev.facts, error: msg.message}));
           break;
         case 'chat_response': {
+          if(data.local === true && data.desktop_action) msg.content=runDesktop.current?.(data.desktop_action) ?? msg.content;
           const followup = msg.followup && {...msg.followup, expires: Date.now() + msg.followup.ttl};
           const key = streamKey.current;
           streamKey.current = null;
@@ -428,6 +484,12 @@ export const App: React.FC = () => {
           setEmotion((msg.emotion as string) || 'neutral');
           setStatus('idle');
           if (msg.content) showBubble(msg.content as string);
+          if((msg.source==='local' || msg.source==='assisted') && msg.show){
+            const kind=msg.show;
+            if(kind==='closer'||kind==='away')moveRequest.current(kind);
+            else if(kind==='joke'||kind==='tired'||kind==='bow'||kind==='spin')setGestureShow({kind});
+            else setGestureShow(undefined);
+          }
           break;
 
         }
@@ -463,6 +525,11 @@ export const App: React.FC = () => {
           break;
 
         case 'stt_result':
+          if(data.desktop_first === true && msg.voice_turn){
+            const result=directVoice.current?.(msg.content ?? '');
+            send({type:'desktop_result',voice_turn:msg.voice_turn,handled:!!result,
+              content:result?.message || (result ? 'On it.' : '')});
+          }
           setBubbleMessage(null);
           setStatus('thinking');
           setMessages((prev) => [
@@ -477,6 +544,7 @@ export const App: React.FC = () => {
           break;
 
         case 'error':
+          gesture('puzzled');
           setReading(false);
           streamKey.current = null;
           setIsSaving(false);
@@ -488,8 +556,8 @@ export const App: React.FC = () => {
             {
               id: Date.now().toString(),
               role: 'system',
-              failed: msg.failed,
-              content: 'Error: ' + (msg.message ?? 'Unknown error'),
+              failed: msg.failed, localMiss:msg.local_miss,
+              content: (msg.local_miss?'':'Error: ') + (msg.message ?? 'Unknown error'),
               timestamp: Date.now(),
             },
           ]);
@@ -573,6 +641,7 @@ export const App: React.FC = () => {
         }
 
         case 'history_cleared':
+          images.clear(chatId);
           setMood('neutral');
           setEmotion('neutral');
           setMessages([]);
@@ -624,7 +693,7 @@ export const App: React.FC = () => {
         }
       }
     });
-  }, [onMessage, showBubble, session, send, setDraft, selectChat]);
+  }, [onMessage, showBubble, session, send, setDraft, selectChat, gesture, images, chatId]);
 
   useEffect(() => {
     if (isConnected) {
@@ -702,12 +771,23 @@ export const App: React.FC = () => {
     if(idleDesktop && !document.hidden)setShowHint(true);
   },[expandedWindow,idleDesktop]);
   const hintVisible=showHint && idleDesktop;
-  const canMove=!tray && !orbit && !pocket.receiving && !silenceEffects && !focus && !rest && status==='idle' && settings?.motion!=='still'
+  const movementAllowed=!tray && !orbit && !pocket.receiving && !silenceEffects && !focus && !rest && settings?.motion!=='still'
     && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const canMove=movementAllowed && status==='idle';
   const auto=companion.pet.mode!=='assistant' && !draft && !hintVisible && !bubbleVisible && !companion.reaction;
   const roaming=useRoaming(expandedWindow || !canMove,hovering || !auto,
     companion.home.wander,companion.home.perch,companion.record);
   const collapse=useCallback(()=>{setPetOpen(false);setIsExpanded(false);dismissBubble();},[setPetOpen,dismissBubble]);
+  moveRequest.current=trip=>{
+    if(!movementAllowed || isVoiceCall || showSettings || companion.open){
+      const reason=isVoiceCall ? 'End the call to move on the desktop.' : 'Desktop movement is paused.';
+      if(isExpanded)setMemoryLine(reason);
+      else showBubble(reason);
+      return;
+    }
+    collapse();
+    roaming.travel(trip);
+  };
   const petPanel = companion.open && <PetPanel initialPage={initialPage} name={displayName} companion={companion} character={selectedCharacter}
     motionMode={settings?.motion} actions={{working:concentrating,focusBusy:!!focus,canMove,previewRoom,
       still:settings?.motion==='still',quiet:silenceEffects || !!rest || !!desktop.playing,
@@ -760,61 +840,69 @@ export const App: React.FC = () => {
     setIsExpanded(value => !value);
   };
 
+  const runFocus=useCallback((command:FocusCommand)=>{
+    const time=Date.now();
+    if(command.kind==='range')return 'Choose a focus time from 1 to 180 minutes.';
+    if(!focus){
+      if(command.kind!=='start')return 'No session running. Try “focus for 15 minutes”.';
+      setFocus(beginFocus(command.minutes,time));
+      collapse();
+      return;
+    }
+    const phase=focus.phase==='focus'?'Focus':'Break';
+    if(command.kind==='stop'){
+      setFocus(null);
+      return phase+' stopped.';
+    }
+    const change=command.kind==='pause' && !focus.paused || command.kind==='resume' && !!focus.paused;
+    const next=change ? toggleFocus(focus,time) : focus;
+    if(change)setFocus(next);
+    const progress=next.plan && next.plan.rounds>1 ? ' · '+next.round+'/'+next.plan.rounds : '';
+    const status=next.waiting ? 'Round '+next.round+' is ready. Say “resume focus” to begin.' : phase+progress+(next.paused?' paused':'')+' · '+focusClock(remaining(next,time))+' left.';
+    return command.kind==='start' ? status+' Stop it first to start a new session.' : status;
+  },[focus,setFocus,collapse]);
+
+  const runPet=useCallback((action:PetCommand)=>{
+    if(typeof action!=='string')return petAction(action);
+    if(action==='walk'||action==='perch'){
+      if(!canMove)return 'Movement is paused. Check focus, quiet hours and reduced motion.';
+      collapse();
+      roaming.travel(action);
+      return;
+    }
+    openCompanion();
+    if(action!=='open')setInitialPage(action);
+  },[petAction,canMove,collapse,roaming.travel,openCompanion]);
+
+  const directDesktop=useCallback((text:string):{message?:string;saved?:boolean}|undefined=>{
+    if(/^(?:open |show )?(?:my )?(pocket|file pocket|check-?ins)[.!?]*$/i.test(text.trim())){
+      setTray(/pocket/i.test(text)?'pocket':'checkins');
+      return {};
+    }
+    const result=checks.schedule(text);
+    if(result)return result;
+    if(isCheckInRequest(text)){
+      return {message:'Check the topic and time. Try “ask me tomorrow at 5 pm about my interview” or “ask me in 10 minutes about practice”.',saved:false};
+    }
+    const command=focusCommand(text);
+    if(command)return {message:runFocus(command)};
+    const action=parsePetCommand(text);
+    if(action)return {message:runPet(action)};
+  },[checks.schedule,runFocus,runPet]);
+  directVoice.current=directDesktop;
+
   const handleSendMessage = useCallback((text: string, image?: string, choice?: string) => {
+    setGestureShow(undefined);
+    if(session.snapshot().performance)session.pause('');
     const reply=(content:string)=>{
       if (isExpanded) {
         setMessages(prev=>[...prev,{id:'pet-'+Date.now()+'-'+prev.length,role:'system',content,timestamp:Date.now()}]);
       } else showBubble(content);
     };
-    if(!image && !choice){
-      if(/^(?:open |show )?(?:my )?(pocket|file pocket|check-?ins)[.!?]*$/i.test(text.trim())){
-        setTray(/pocket/i.test(text)?'pocket':'checkins');return;
-      }
-      const result=checks.schedule(text);
-      if(result){
-        reply(result.message);
-        return result.saved;
-      }
-      if(isCheckInRequest(text)){
-        reply('Check the topic and time. Try “ask me tomorrow at 5 pm about my interview” or “ask me in 10 minutes about practice”.');
-        return false;
-      }
-    }
-    const command=!image && !choice && focusCommand(text);
-    if (command) {
-      const time=Date.now();
-      if (command.kind==='range') return reply('Choose a focus time from 1 to 180 minutes.');
-      if (!focus) {
-        if (command.kind!=='start') return reply('No session running. Try “focus for 15 minutes”.');
-        setFocus(beginFocus(command.minutes,time));
-        collapse();
-        return;
-      }
-      const phase=focus.phase==='focus'?'Focus':'Break';
-      if (command.kind==='stop') {
-        setFocus(null);
-        return reply(phase+' stopped.');
-      }
-      const change=command.kind==='pause' && !focus.paused || command.kind==='resume' && !!focus.paused;
-      const next=change ? toggleFocus(focus,time) : focus;
-      if (change) setFocus(next);
-      const progress=next.plan && next.plan.rounds>1 ? ' · '+next.round+'/'+next.plan.rounds : '';
-      const status=next.waiting ? 'Round '+next.round+' is ready. Say “resume focus” to begin.' : phase+progress+(next.paused?' paused':'')+' · '+focusClock(remaining(next,time))+' left.';
-      return reply(command.kind==='start' ? status+' Stop it first to start a new session.' : status);
-    }
-    const action = !image && !choice && parsePetCommand(text);
-    if (action === 'open') { openCompanion(); return; }
-    if (action==='Room' || action==='Garden' || action==='Postcard' || action==='Stickers' || action==='Diary' || action==='Life') {
-      openCompanion();
-      setInitialPage(action);
-      return;
-    }
-    if (action) {
-      if (action==='walk' || action==='perch') {
-        if (canMove) {collapse(); roaming.travel(action); return;}
-      }
-      const content = typeof action==='string' ? 'Movement is paused. Check focus, quiet hours and reduced motion.' : petAction(action);
-      return reply(content);
+    const result=!image && !choice && directDesktop(text);
+    if(result){
+      if(result.message)reply(result.message);
+      return result.saved;
     }
     suspendVoice();
     if (!send({ type: 'chat', content: text, image, choice })) {
@@ -837,9 +925,10 @@ export const App: React.FC = () => {
     dismissBubble();
     setPokeLine('');
     return true;
-  }, [checks.schedule, send, dismissBubble, suspendVoice, isExpanded, openCompanion, petAction, showBubble, collapse, canMove, roaming.travel, focus, setFocus]);
+  }, [directDesktop, send, dismissBubble, suspendVoice, isExpanded, showBubble, session]);
 
   const stopReply = () => {
+    setGestureShow(undefined);
     if(readId.current) return suspendVoice();
     setReading(false);
     session.pause();
@@ -899,6 +988,26 @@ export const App: React.FC = () => {
     setModels([]);
   };
 
+  // The socket listener is stable. Resolve against current focus and pet state
+  // when a final response arrives, outside of React state updater callbacks.
+  runDesktop.current=packet=>{
+    const cmd=decodeDesktop(packet);
+    if(!cmd)return 'That control is unavailable.';
+    if('pet' in cmd)return runPet(cmd.pet) ?? 'On it.';
+    if('focus' in cmd)return runFocus(cmd.focus) ?? 'Focus started.';
+    if('checkin' in cmd)return checks.saveCheckIn(cmd.checkin).message;
+    if(isVoiceCall || document.querySelector('dialog[open]'))return 'Finish your call or close the current panel first.';
+    setIsExpanded(true);
+    switch(cmd.panel){
+      case 'planner': requestAnimationFrame(()=>plannerOpen.current?.());break;
+      case 'studio': case 'settings': handleOpenSettings();setJumpStudio(cmd.panel==='studio');break;
+      case 'actions': setActions(true);break;
+      case 'pocket': case 'checkins': setTray(cmd.panel);break;
+      case 'clipboard': setClip('');break; // Only direct user gestures may read the clipboard.
+    }
+    return 'Opening '+cmd.panel+'.';
+  };
+
   const loadMoreHistory = useCallback(() => {
     if (loadingHistory || !hasMoreHistory) return;
     setLoadingHistory(true);
@@ -933,7 +1042,7 @@ export const App: React.FC = () => {
   const due=!expandedWindow && !orbit && !silenceEffects && !rest && !draft && !focus &&
     !pocket.receiving && !bubbleVisible && status==='idle' && !companion.reaction && checks.due;
   const withPack=(view:React.ReactNode)=><PackContext.Provider value={pack}>{view}</PackContext.Provider>;
-  if(tray==='pocket')return withPack(<Pocket character={selectedCharacter} motion={settings?.motion}
+  if(tray==='pocket')return withPack(<Pocket character={selectedCharacter} motion={settings?.motion} night={hour<6 || hour>=18}
     outfit={companion.pet.outfit} {...pocket} close={()=>setTray(undefined)}/>);
   if(tray==='checkins')return withPack(<CheckIns checks={checks} close={()=>setTray(undefined)}/>);
   if (showSettings) {
@@ -960,6 +1069,8 @@ export const App: React.FC = () => {
     return withPack(
       <div className="app-container app-container--expanded">
         <VoiceCall name={displayName} outfit={companion.pet.outfit}
+          show={show}
+          reaction={companion.reaction?.special==='attend'||companion.reaction?.special==='puzzled' ? companion.reaction : undefined}
           character={selectedCharacter}
           emotion={faceEmotion}
           voice={voice} motionMode={settings?.motion}
@@ -978,11 +1089,12 @@ export const App: React.FC = () => {
         {petPanel}
         <TitleBar
           scene={companion.home.scene}
-          still={settings?.motion==='still' || silenceEffects}
+          still={settings?.motion==='still' || (silenceEffects && !performing)}
           night={hour<6 || hour>=18}
           folded={readingHistory || !!focus || timers.length>0 || clip!==null}
           portrait={
         <Mascot
+          show={show}
           character={selectedCharacter}
           emotion={faceEmotion}
           isSpeaking={isSpeaking}
@@ -995,7 +1107,7 @@ export const App: React.FC = () => {
           onOpenSettings={handleOpenSettings}
           profiles={settings?.local_only ? undefined : settings?.profiles} onSwitch={name=>handleSaveSettings({switch_profile:name})}
           disabled={inputDisabled || isSaving} />
-        {focus && <FocusControl value={focus} change={setFocus} />}
+        {focus && <FocusControl value={focus} change={setFocus} task={linkedTask?.title}/>}
         <Timers items={timers} cancel={cancelTimer} send={send} />
         {focus?.phase==='break' && linkedTask && !linkedTask.done &&
           <div className="finish-task"><span>Finished {linkedTask.title}?</span>
@@ -1013,6 +1125,7 @@ export const App: React.FC = () => {
             if(!send({type:'clipboard_tool',id,action,content,language})) endTool('Reconnect to the local service.');
           })}/>}
         <ChatArea readingHistory={readingHistory} onReading={setReadingHistory} onPlan={(kind,title)=>planMessage.current?.(kind,title)} onClearHistory={handleClearHistory} drafts={drafts} recovery={recovery} card={card} board={board} onChoice={(text,token)=>handleSendMessage(text,undefined,token)}
+          performing={!!performing}
           localOnly={!!settings?.local_only} onActions={()=>setActions(true)} send={chatSend} onSend={handleSendMessage} onStop={stopReply} disabled={inputDisabled} speaking={isSpeaking}
           character={selectedCharacter} onStart={text=>setDraft(prev=>prev ? prev+'\n'+text : text)}
           onKeep={text=>{pendingNote.current=true;sendMemory('save_memory',undefined,text);}}
@@ -1026,14 +1139,18 @@ export const App: React.FC = () => {
         />
         <InputArea name={displayName} key={chatId} tools={<>
         {sleep && <button className="settings-link" onClick={()=>handleSendMessage('wake up')}>Wake</button>}
-        <Organizer captureRef={planMessage} openPanel={page=>{openCompanion();setInitialPage(page);}}
+        <Organizer command={handleSendMessage} captureRef={planMessage} openRef={plannerOpen} openPanel={page=>{openCompanion();setInitialPage(page);}}
           studio={()=>{handleOpenSettings();setJumpStudio(true);}} blocks={log.blocks} board={board} send={send} stats={stats} focus={focus}
           actions={actions} clipboard={()=>void openClipboard()} closeActions={()=>setActions(false)}
           localOnly={!!settings?.local_only} toggleLocal={()=>handleSaveSettings({local_only:!settings?.local_only})}
           onFocus={(taskId,minutes=25,plan)=>setFocus(plan?startPlan(plan,Date.now(),taskId):{...beginFocus(minutes,Date.now()),taskId})}/>
         {!focus && <FocusControl value={focus} change={setFocus} />}
         </>}
-          imageTarget={settings && !settings.local_only ? settings.profile_name + ' · ' + settings.model : undefined}
+          imageTarget={settings && imageScope && chatId ? settings.profile_name + ' · ' + settings.model : undefined}
+          attachment={{image:imageDraft,clear:()=>images.clear(chatId),choose:async file=>{
+            const accepted=await images.choose(chatId,()=>prepareImage(file));
+            if(!accepted)setMemoryLine('Four chats have attachments. Send or remove an image first.');
+          }}}
           draft={draft} onDraft={setDraft}
           onSend={handleSendMessage}
           onVoiceRecord={handleVoiceRecord}
@@ -1048,8 +1165,13 @@ export const App: React.FC = () => {
   return withPack(
     <div className="app-container app-container--compact" style={{'--mascot-size':scale+'px'} as React.CSSProperties}>
       {petPanel}
-      {!focus && timers.length > 0 && <div className="floating-timer"><Timers items={timers} cancel={cancelTimer} compact/></div>}
-      {focus && <div className="floating-timer"><FocusControl compact value={focus} change={setFocus}/></div>}
+      {!focus && timers.length > 0 && <div className="floating-timer"><Timers items={timers} cancel={cancelTimer} compact expand={toggleExpand}/></div>}
+      {focus && <div className="floating-timer">
+        <FocusControl compact value={focus} change={setFocus}/>
+        {timers.length>0 && <button className="timer-count" onClick={toggleExpand} aria-label={'Show all timers · '+timers.length}>
+          <Icon name="timer" size={14}/>{timers.length}
+        </button>}
+      </div>}
       {desktop.playing && !concentrating && !rest && !desktop.quiet && !isSpeaking && !isRecording && <span className="music-note" aria-hidden="true">♫</span>}
       {(status==='thinking'||isSpeaking||reading) && <button className="compact-stop" onClick={stopReply}>Stop</button>}
       {orbit && <OrbitMenu choose={selectOrbit} working={false} dismiss={()=>setOrbit(false)}/>}
@@ -1071,6 +1193,7 @@ export const App: React.FC = () => {
         onRead={toggleExpand}
       />}
       <Mascot
+        show={show}
         gait={roaming.gait} step={roaming.step} shelf={roaming.shelf} work={concentrating && companion.home.work}
         onResize={step=>{if(!expandedWindow && isConnected && !inputDisabled && !isSpeaking) setWheelSize(v=>Math.min(300,Math.max(120,(v??scale)+step)));}}
         onOrbit={()=>setOrbit(value=>!value)}
@@ -1085,7 +1208,7 @@ export const App: React.FC = () => {
       />
       <InputArea name={displayName}
         draft={draft} onDraft={setDraft} visible={hovering && !orbit && !pocket.receiving}
-        onSend={handleSendMessage}
+        onSend={imageDraft ? ()=>{setIsExpanded(true);return false;} : handleSendMessage}
         onVoiceRecord={handleVoiceRecord}
         onOpenSettings={handleOpenSettings}
         onToggleChat={toggleExpand}

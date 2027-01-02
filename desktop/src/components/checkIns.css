@@ -25,3 +25,54 @@
 
 .check-bubble .chat-alert-inline .chat-choices {margin:0;width:100%;padding:0}
 .check-bubble .chat-alert-inline button {font-size:13px;line-height:17px;padding:7px 10px}
+
+/* Check-ins share the library's restrained brass-and-paper finish. */
+.checks {
+  min-height: 0; padding: clamp(13px, 3vw, 20px); gap: 13px;
+  border-color: color-mix(in srgb, var(--brass) 34%, var(--line));
+  box-shadow: inset 0 1px color-mix(in srgb, var(--brass) 16%, transparent);
+}
+.checks > header { flex: none; gap: 10px; }
+.checks > header strong { font: 600 21px/1.2 var(--display); letter-spacing: .01em; }
+.checks > header button { width: 38px; height: 38px; flex: none; color: var(--muted); }
+.checks > p { font-size: 13px; }
+.checks form { flex: none; gap: 9px; }
+.checks form label { color: var(--ink); font-size: 13px; }
+.checks input:not([type=checkbox]), .checks select {
+  min-height: 40px; border-color: var(--line); border-radius: 8px;
+  background: var(--lift);
+}
+.checks input:focus-visible, .checks select:focus-visible { border-color: var(--brass); }
+.checks form div { gap: 8px; }
+.checks form button { min-width: 68px; min-height: 40px; border-radius: 8px; }
+.checks form small { min-height: 0; overflow-wrap: anywhere; }
+.checks section {
+  flex: 1 1 auto; min-height: 72px; overscroll-behavior: contain;
+  scrollbar-gutter: stable; padding-right: 3px;
+}
+.checks article {
+  gap: 10px; padding: 10px 3px 10px 9px;
+  border-top-color: color-mix(in srgb, var(--brass) 20%, var(--line));
+  border-left: 2px solid color-mix(in srgb, var(--brass) 52%, var(--line));
+}
+.checks article div { overflow-wrap: anywhere; line-height: 1.4; }
+.checks article button { width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 8px; }
+.checks .checks-auto { flex: none; min-height: 34px; color: var(--ink); }
+.checks .checks-auto+small { margin-top: -8px; line-height: 1.4; }
+.check-bubble { border: 1px solid color-mix(in srgb, var(--brass) 30%, var(--line)); }
+.check-bubble > div { flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
+.check-bubble button { min-height: 36px; padding-inline: 10px; }
+.checks button:focus-visible, .check-bubble button:focus-visible { outline-color: var(--brass); }
+@media (max-height: 560px) {
+  .checks { gap: 8px; padding: 10px 13px; }
+  .checks > header strong { font-size: 18px; }
+  .checks > p { font-size: 12px; line-height: 1.35; }
+  .checks input:not([type=checkbox]), .checks select, .checks form button { min-height: 36px; padding-block: 6px; }
+  .checks article { padding-block: 6px; }
+  .checks .checks-auto { min-height: 28px; }
+}
+@media (max-width: 420px) {
+  .checks { gap: 10px; }
+  .checks form div { align-items: stretch; }
+  .checks select { min-width: 0; }
+}

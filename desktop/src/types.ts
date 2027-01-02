@@ -2,6 +2,7 @@ import type { Card, Library } from './utils/cards';
 export type FollowUp = { token: string; ttl: number; items: {label: string; reply: string}[] };
 
 export interface Message {
+  localMiss?: boolean;
   alertId?: number;
   followup?: FollowUp & {expires: number};
   source?: 'ai' | 'local' | 'assisted';
@@ -26,7 +27,10 @@ export type AppStatus =
   | 'listening'
   | 'error';
 
+export type PerformanceKind = 'sing'|'hum'|'dance'|'music'|'violin'|'music_box'|'joke'|'tired'|'bow'|'spin';
 export interface WSMessage {
+  local_miss?: boolean;
+  show?: PerformanceKind|'stop'|'closer'|'away';
   followup?: FollowUp;
   source?: 'ai' | 'local' | 'assisted';
   failed?: boolean;
@@ -35,7 +39,9 @@ export interface WSMessage {
   emotion?: string;
   streamId?: string;
   audio?: string;
+  puff?: {text:string;male:boolean};
   segment?: boolean;
+  timings?: [number, number, 'closed'|'wide'|'round'|'open'][];
   memories?: Fact[];
   mood?: string;
   usage?: Usage;
@@ -102,7 +108,12 @@ export interface Settings {
   utility_model?: string;
   pack_id?: string;
   pack_voice?: string;
-  tts_engine?: 'bundled'|'voicevox'|'aivis';
+  tts_engine?: 'puff'|'bundled'|'qwen'|'elevenlabs'|'voicevox'|'aivis';
+  eleven_key_set?: boolean;
+  eleven_female?: string;
+  eleven_male?: string;
+  eleven_model?: 'eleven_flash_v2_5'|'eleven_v3';
+  stt_vocabulary?: string;
   tts_speaker?: number;
   context_turns: number;
   price_input: number;
@@ -138,6 +149,7 @@ export type SettingsPatch = Partial<Omit<Settings, 'provider'> & {
   switch_profile: string;
   remove_profile: string;
   api_key: string | null;
+  eleven_key: string | null;
   mascot_character: 'male' | 'female';
   proactivity_level: 'off' | 'low' | 'medium' | 'high';
 }>;

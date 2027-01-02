@@ -8,7 +8,7 @@ export function wardrobe(head,body,green){
   const gold=green?'#d7ab4a':'#f4cd69';
   const brass=green?'#9c6f2c':'#c8923a';
   function buildEars(){
-    const g=group(head,0,.63,.22);
+    const g=group(head,0,.748,.22);
     for(const side of [-1,1]){
       const ear=group(g,side*.44,.28,-.05);
       ear.rotation.z=-side*.24;
@@ -24,7 +24,7 @@ export function wardrobe(head,body,green){
   }
 
   function buildCrown(){
-    const g=group(head,-.08,.895,.22);
+    const g=group(head,-.08,1.013,.22);
     g.rotation.z=.13;
     drum(g,gold,0,.034,0,.31,.287,.102,.91);
     for(let i=0;i<7;i++){
@@ -39,16 +39,16 @@ export function wardrobe(head,body,green){
   }
   // Spectacles are placed on the face plane so they track head tilt and the clean eye area.
   function buildGlasses(){
-    const g=group(head,0,-.15,.748);
+    const g=group(head,0,-.224,.799);
     const lens=new T.MeshStandardMaterial({color:green?'#e9f4ef':'#f2f7ff',roughness:.12,transparent:true,opacity:.11,depthWrite:false,side:T.DoubleSide});
     const frame=new T.MeshStandardMaterial({color:green?'#2b2c26':'#3a2430',roughness:.42,metalness:.2});
     for(const side of [-1,1]){
       const rim=new T.Mesh(new T.TorusGeometry(.21,.022,12,36),frame);
-      rim.position.set(side*.34,.01,0);
+      rim.position.set(side*.376,.01,0);
       rim.scale.set(1.06,.86,1);
       g.add(rim);
       const glass=new T.Mesh(new T.CircleGeometry(.191,32),lens);
-      glass.position.set(side*.34,.01,.012);
+      glass.position.set(side*.376,.01,.012);
       glass.scale.set(1.06,.86,1);
       g.add(glass);
       const hinge=new T.Mesh(new T.TorusGeometry(.045,.022,8,20),frame);

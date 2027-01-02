@@ -6,6 +6,7 @@
   padding: 8px 11px 11px; gap: 7px;
 }
 .composer-box .focus-radio {order:-1;flex-basis:100%;margin-bottom:5px}
+.focus-radio .focus-name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:12px/1.4 "Segoe UI",sans-serif}
 .app-container--expanded > .active-timer.focus-radio {
   margin:6px 12px 2px; padding-bottom:14px;
 }

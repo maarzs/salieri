@@ -10,7 +10,10 @@ function load(name) {
     compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
   });
   const exports = {};
-  new Function('exports',outputText)(exports);
+  new Function('exports','require',outputText)(exports,id=>{
+    assert.equal(id,'./pet');
+    return load('pet');
+  });
   return exports;
 }
 
@@ -30,6 +33,20 @@ test('walking follows travel distance across both directions and DPI settings',(
 const {act,restorePet} = load('pet');
 const {parsePetCommand: parse} = load('petCommands');
 const now = 1750000000000;
+test('desktop action bridge accepts only specific local controls and bounded arguments',()=>{
+  const {decodeDesktop}=load('desktopAction');
+  const run=(action,params={})=>decodeDesktop({type:'desktop_action',action,...params},now);
+  assert.deepEqual(run('feed_coffee'),{pet:parse('drink coffee')});
+  assert.deepEqual(run('wear_ears'),{pet:parse('wear cat ears')});
+  assert.deepEqual(run('open_garden'),{pet:'Garden'});
+  assert.deepEqual(run('start_focus',{minutes:20}),{focus:{kind:'start',minutes:20}});
+  assert.deepEqual(run('focus_status'),{focus:{kind:'status'}});
+  assert.equal(run('start_focus',{minutes:180.1}),null);
+  assert.equal(run('add_checkin',{topic:'Tea',due:now}),null);
+  assert.equal(run('add_checkin',{topic:'Tea',due:now+60000}).checkin.topic,'Tea');
+  for(const id of ['delete_history','reward','buy','read_clipboard','settings_update','__proto__'])
+    assert.equal(run(id),null);
+});
 const fresh = () => restorePet(null,now);
 const update = (pet,action) => act(pet,action,now,false).pet;
 
@@ -61,6 +78,34 @@ test('a pack can change the favorite without changing the avatar',()=>{
   assert.deepEqual(feed('coffee').favorites,['coffee']);
   assert.deepEqual(feed('tea').favorites,[]);
   assert.ok(feed('coffee').bond > feed('tea').bond);
+});
+
+test('language and persona change the reply without affecting care or rewards',()=>{
+  const p=fresh();
+  const actions=['tea','coffee','cake','berry'].map(item=>({type:'feed',item}))
+    .concat(['pat','poke','ball','read','nap','wave','music'].map(activity=>({type:'play',activity})));
+  for(const action of actions){
+    const messages=new Set();
+    for(const male of [false,true]){
+      const english=act(p,action,now,male,'cake','en');
+      const local=act(p,action,now,male,'cake','id');
+      assert.deepEqual(english,act(p,action,now,male,'cake'));
+      assert.deepEqual(english.pet,local.pet);
+      assert.equal(local.activity,action.item??action.activity);
+      assert.ok(english.message && local.message);
+      if(action.item==='cake'){
+        assert.match(local.message,/Favoritku/);
+        assert.deepEqual(local.pet.favorites,['cake']);
+        assert.equal(local.pet.bond,9);
+      }
+      messages.add(english.message);
+      messages.add(local.message);
+    }
+    assert.equal(messages.size,4,JSON.stringify(action));
+  }
+  assert.match(act(p,{type:'play',activity:'poke'},now,false,'tea','id').message,/Uji/);
+  assert.match(act(p,{type:'play',activity:'music'},now,true,'tea','id').message,/aba-abaku/);
+  assert.deepEqual(p,fresh());
 });
 
 test('outfit slots coexist, replace, clear and survive restart',()=>{
@@ -168,6 +213,11 @@ test('window ledges and walks stay inside scaled, negative-coordinate monitors',
   assert.deepEqual(destination(bounds,'perch',390,1.5),{x:-1252,y:190,window:true});
   assert.deepEqual(destination({...bounds,ledge:[-1800,0,-100]},'perch',390,1.5),{x:-787,y:474,window:false});
   assert.equal(destination({...bounds,x:-1920},'walk',390,1.5).x,-1702);
+  assert.deepEqual(destination({...bounds,cursor:[-1060,530]},'closer',390,1.5),
+    {x:-1216,y:249,window:false});
+  assert.deepEqual(destination({...bounds,cursor:[420,1200]},'closer',390,1.5),
+    {x:-570,y:474,window:false});
+  assert.equal(destination({...bounds,x:-1750},'away',390,1.5).x,-1920);
   assert.equal(destination({...bounds,ledge:[0,580,1000]},'perch',390,1.5).window,false);
 });
 

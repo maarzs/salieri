@@ -1,1 +1,1 @@
-{"name":"salieri-chibi-preview","private":true,"type":"module","scripts":{"build":"node build.mjs","test":"node --test motion.test.mjs"},"dependencies":{"three":"0.180.0"}}
+{"name":"salieri-chibi-preview","private":true,"type":"module","scripts":{"build":"node build.mjs","test":"node --test motion.test.mjs violin.test.mjs"},"dependencies":{"three":"0.180.0"}}

@@ -58,6 +58,15 @@ try {
   });
   // Only native window management is stubbed. Keep the real useBackend and WebSocket.
   await page.addInitScript(port => {
+    // Track actual decoded clips across cache hits. The short “Sure.” response
+    // is 355 ms, while synthesized UI cues also use AudioBufferSourceNode.
+    window.decodedClips=new WeakSet();
+    const decode=BaseAudioContext.prototype.decodeAudioData;
+    BaseAudioContext.prototype.decodeAudioData=function(...args){
+      const result=decode.apply(this,args);
+      result.then(buffer=>window.decodedClips.add(buffer),()=>{});
+      return result;
+    };
     // Existing installations can still have the retired appearance preference.
     localStorage.setItem('salieri.character.style','2d');
     let id = 0;
@@ -158,9 +167,101 @@ try {
   const before = time();
   const answer = await ask('what time is it now', /\d\d:\d\d/);
   assert(answer.includes(before) || answer.includes(time()));
+  await ask('Hello Salieri!',/window|audience/);
+  await box.fill('Write a science fiction story');
+  await box.press('Enter');
+  const offline=page.getByRole('group',{name:'Local options'});
+  await offline.getByRole('button',{name:'Browse actions'}).click();
+  await page.getByRole('dialog',{name:'Quick actions'}).waitFor();
+  await page.keyboard.press('Escape');
+  await ask('aku capek',/timer lima menit/);
+  await choose('No thanks',/nothing changed/);
+  await ask("I'm tired",/five-minute/);
+  await choose('Start timer',/5 minutes/);
+  await ask('cancel it',/Cancelled/);
+  await ask('start a 30 second timer for the eggs',/eggs/);
+  await ask('give it another ten seconds',/extended/);
+  await ask('cancel it',/Cancelled/);
+  console.log('PASS Local help, explicit break confirmation and labeled timer follow-ups.');
+  if(process.env.SALIERI_STAGE_TEST==='1'){
+    // Use the actual production audio element. No mock timeline or fake model.
+    const playing=page.locator('.mascot[data-show] canvas[data-style="3d"]:visible');
+    const stop=page.getByRole('button',{name:'Stop playback',exact:true});
+    const check=async(text,kind)=>{
+      await ask(text,/./);
+      await page.locator('.mascot[data-show="'+kind+'"]').waitFor({timeout:5000});
+      await playing.waitFor();
+    };
+    await check('sing for me','sing');
+    await stop.waitFor();
+    await page.waitForTimeout(650);
+    const first=await playing.evaluate(c=>c.toDataURL());
+    await page.waitForTimeout(320);
+    assert.ok(await playing.evaluate(c=>c.toDataURL())!==first, 'Singing should move the 3D model');
+    await page.screenshot({path:path.join(root,'visual-results','stage-singing.png')});
+    const n=await replies.count();
+    const seek=page.getByRole('slider',{name:'Performance position'});
+    await page.getByRole('button',{name:'Pause performance'}).click();
+    await seek.press('End');
+    await seek.press('ArrowLeft');
+    await page.waitForTimeout(260);
+    assert.ok(Number(await seek.inputValue())>6);
+    await page.getByRole('button',{name:'Encore',exact:true}).click();
+    await page.getByRole('button',{name:'Pause performance'}).waitFor();
+    assert.ok(Number(await seek.inputValue())<2);
+    assert.equal(await replies.count(),n,'Replay must not append chat messages');
+    await stop.waitFor();
+    await check('again','sing');
+    await check('something else','sing');
+    await check('sing a duet','sing');
+    await check('play a violin','violin');
+    await page.waitForTimeout(600);
+    await page.screenshot({path:path.join(root,'visual-results','stage-violin.png')});
+    await check('again','violin');
+    await check('something else','music_box');
+    await page.waitForTimeout(1050);
+    await page.screenshot({path:path.join(root,'visual-results','stage-box.png')});
+    await ask('stop',/stopp|cut/i);
+    await stop.waitFor({state:'hidden',timeout:2000});
+    for(const [request,kind] of [['hum something','hum'],['play some music','violin'],['conduct for me','music'],['dance for me','dance']]){
+      await check(request,kind);
+      await stop.click();
+      await playing.waitFor({state:'hidden',timeout:1800});
+    }
+    await check('make me laugh','joke');
+    await check('spin around','spin');
+    await check('take a bow','bow');
+    await check("I'm tired",'tired');
+    await check('nyanyi dong','sing');
+    await stop.waitFor({state:'hidden',timeout:15000});
+    await playing.waitFor({state:'hidden',timeout:1200});
+    await box.fill('Unfinished draft');
+    await page.keyboard.press('Control+k');
+    const lookup=page.getByRole('combobox',{name:'Search actions and tasks'});
+    await lookup.fill('performance');
+    await lookup.press('Enter');
+    const list=page.getByRole('combobox',{name:'Search performances'});
+    await snapshot('repertoire');
+    await list.fill('kotak musik');
+    await list.press('Enter');
+    await page.locator('.mascot[data-show="music_box"]').waitFor({timeout:5000});
+    assert.equal(await box.inputValue(),'Unfinished draft');
+    await stop.click();
+    await playing.waitFor({state:'hidden',timeout:1800});
+    await page.keyboard.press('Control+k');
+    await lookup.fill('could you start a 5 minute timer for tea');
+    await page.getByRole('option',{name:/Start 5m .*tea/}).waitFor();
+    await page.keyboard.press('Escape');
+    await box.clear();
+    console.log('PASS Ctrl+K stage and timer lookup preserve the draft.');
+    console.log('PASS Real local stage playback, changing frames, encore, natural finish, typed and button stops.');
+  }
   await ask('And what time will it be 25 minutes from now?', /\d\d:\d\d/);
   await ask('hari ini hari apa?', /\d{4}/);
   await ask('add a task to finish the slides today', /finish the slides/);
+  await ask('what time is it?', /\d\d:\d\d/);
+  await ask('no, I meant tomorrow', /Moved .*finish the slides/i);
+  await ask('maksudku hari ini', /Moved .*finish the slides/i);
   await ask('take a note', /write down/);
   await ask('Use the blue cover for the slides', /Note saved/);
   await ask('remind me to stretch in 10 minutes', /stretch/);
@@ -168,6 +269,7 @@ try {
   await ask('run a 30 second timer', /30 seconds/);
   await ask('how much longer?', /left/);
   await ask('pause it', /paused/);
+  await ask('take 5 seconds off it', /Took 5 seconds off/i);
   await ask('resume it', /resumed/);
   await ask('cancel it', /Cancelled/);
   await ask('what timers do I have?', /No timers/);
@@ -182,7 +284,7 @@ try {
   const count = await replies.count();
   await open();
   await replies.nth(count - 1).waitFor();
-  await ask('what reminders do I have?', /Reminder #1.*stretch/);
+  await ask('what reminders do I have?', /Reminder #\d+.*stretch/);
   await ask('what was my note about the slides?', /blue cover/);
   await ask('/remind me at 14:00 to send the deck', /send the deck/);
   await ask('list reminders', /send the deck/);
@@ -311,6 +413,49 @@ try {
   await button('Speaking voice').click();
   await page.locator('#speaking-voice:focus').waitFor({timeout:4000});
   if (process.env.SALIERI_VOICE_TEST === '1') {
+    const engine=page.locator('select').filter({has:page.locator('option[value="qwen"]')});
+    assert.equal(await engine.inputValue(),'puff');
+    // Observe the bytes given to the actual browser player without replacing playback.
+    await page.evaluate(()=>{
+      const play=HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play=function(){
+        if(this.src.startsWith('data:audio/wav;base64,')) window.lastPreview=this.src.split(',')[1];
+        return play.call(this);
+      };
+    });
+    const {render,packWave,rate}=await import('../voice-lab/sound.js');
+    for(const [name,gender] of [['salieri','female'],['maestro','male']]){
+      const {voice}=JSON.parse(fs.readFileSync(path.join(root,'voice-lab',name+'.json'),'utf8'));
+      const {pcm}=render("Oh, you're back! Missed me?",{...voice,variation:voice.variation/100},gender==='male');
+      const expected=Buffer.from(packWave(pcm,rate));
+      await page.evaluate(()=>{window.lastPreview=''});
+      await button('Preview '+gender+' voice').click();
+      await page.getByText('Playing…',{exact:true}).waitFor({timeout:5000});
+      const actual=Buffer.from(await page.evaluate(()=>window.lastPreview),'base64');
+      assert(actual.equals(expected),name+' differs from Voice Studio');
+      fs.writeFileSync(path.join(root,'visual-results',name+'-puff.wav'),actual);
+      await page.waitForFunction(()=>!document.querySelector('.character-voices button').disabled);
+    }
+    console.log('PASS Both Puff preview WAVs matched Voice Studio byte for byte.');
+    await engine.selectOption('qwen');
+    await page.getByText('Turn off Local Only to download the voice.').waitFor({timeout:4000});
+    assert.equal(await button('Install enhanced voice').count(),0);
+    await engine.selectOption('elevenlabs');
+    await page.getByText('Local Only is on. Bundled voices will play instead.').waitFor({timeout:4000});
+    assert.equal(await page.locator('.character-voices button:disabled').count(),2);
+    await engine.selectOption('bundled');
+    const clips=assets.filter(name=>name.endsWith('.ogg'));
+    assert.equal(clips.length,192);
+    await page.evaluate(async files=>{
+      const ctx=new AudioContext();
+      try {
+        for (const file of files) {
+          const decoded=await ctx.decodeAudioData(await (await fetch('/assets/'+file)).arrayBuffer());
+          if(decoded.duration<0.08 || decoded.duration>5) throw Error('Invalid clip '+file);
+        }
+      } finally {await ctx.close();}
+    },clips);
+    console.log('PASS Local Only blocks online previews and installs. All 192 reaction files decoded.');
     assert.equal(await page.locator('.character-voices button').count(), 2);
     for (const name of ['female','male']) {
       const sample = button('Preview '+name+' voice');
@@ -365,6 +510,27 @@ try {
   await page.locator('.chat-thread').first().getByRole('button',{name:/^Unpin /}).waitFor();
   await button('Close chats').click();
   const priorDraft=await box.inputValue();
+  await page.keyboard.press('Control+f');
+  const currentSearch=page.getByRole('searchbox',{name:'Find in this chat'});
+  await currentSearch.waitFor();
+  await page.locator('.chat-thread .rename-chat').click();
+  const nameField=page.getByRole('textbox',{name:'Chat name',exact:true});
+  await nameField.fill('Lantern desk');
+  await snapshot('chat-rename');
+  await nameField.press('Enter');
+  await page.locator('.chat-thread strong').filter({hasText:'Lantern desk'}).waitFor();
+  await currentSearch.fill('what time is it now');
+  await currentSearch.press('Enter');
+  await page.locator('.chat-results button').filter({hasText:'Lantern desk'}).first().waitFor();
+  await button('Close chats').click();
+  await button('Chats').click();
+  await page.getByRole('button',{name:'Rename Lantern desk'}).click();
+  await nameField.fill('');
+  await nameField.press('Enter');
+  await page.locator('.chat-thread strong').filter({hasText:'what time is it now'}).waitFor();
+  await button('Close chats').click();
+  assert.equal(await box.inputValue(),priorDraft);
+  console.log('PASS Rename, Ctrl+F scoped search and reset title with unsent text.');
   const source=page.locator('.message--user').last();
   const text=await source.locator('.bubble-text').innerText();
   await source.getByRole('button',{name:'Message actions'}).click();
@@ -410,10 +576,33 @@ try {
   await entry.waitFor();
   assert.doesNotMatch(await entry.innerText(),/weekly/);
   await button('Close planner').click();
+  await runAction('task buy ink tomorrow');
+  assert.equal(await field.inputValue(),'buy ink');
+  const nextDay=new Date();nextDay.setDate(nextDay.getDate()+1);
+  assert.equal(await planner.getByLabel('Due',{exact:true}).inputValue(),nextDay.toLocaleDateString('sv-SE'));
+  await planner.getByRole('button',{name:'Cancel'}).click();
+  await button('Close planner').click();
+  for(const [query,title] of [['ingatkan minum besok jam 8','minum'],['remind me tomorrow at 8 am to call Sam','call Sam']]){
+    await runAction(query);
+    assert.equal(await field.inputValue(),title);
+    assert.equal(await planner.getByLabel('Due',{exact:true}).inputValue(),nextDay.toLocaleDateString('sv-SE')+'T08:00');
+    await planner.getByRole('button',{name:'Cancel'}).click();
+    await button('Close planner').click();
+  }
   await runAction('1m30s basil');
   const basil=page.locator('.timers>div').filter({hasText:'basil'});
   await basil.waitFor();
   assert.match(await basil.innerText(),/01:[23]\d/);
+  await basil.getByRole('button',{name:'Pause timer'}).click();
+  await basil.getByRole('button',{name:'Resume timer'}).waitFor();
+  await basil.getByRole('button',{name:/Adjust timer/}).click();
+  const adjust=page.getByRole('dialog',{name:'Adjust timer'});
+  await adjust.getByLabel('Duration').fill('2m 30s');
+  await snapshot('timer-adjust');
+  await adjust.getByRole('button',{name:'Set remaining'}).click();
+  await basil.getByText('02:30').waitFor();
+  await basil.getByRole('button',{name:'Resume timer'}).click();
+  await basil.getByRole('button',{name:'Pause timer'}).waitFor();
   await basil.getByRole('button',{name:/Cancel timer/}).click();
   await basil.waitFor({state:'detached'});
   assert.equal(await box.inputValue(),priorDraft);
@@ -423,7 +612,9 @@ try {
     window.petVoices=0;
     const start=AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start=function(...args){
-      if(this.buffer?.duration>.4) window.petVoices++;
+      if(window.decodedClips.has(this.buffer) && this.buffer.getChannelData(0).some(v=>Math.abs(v)>.001)){
+        window.petVoices++;
+      }
       return start.apply(this,args);
     };
   });
@@ -503,6 +694,8 @@ try {
   assert.equal(chatRequests,priorRequests);
   console.log('PASS Local Only clipboard controls and pack save, reload and reset.');
   await button('Close settings').click();
+  await runAction('5m greens');
+  await page.locator('.timers>div').filter({hasText:'greens'}).waitFor();
   await box.fill('Work with me');
   await box.press('Enter');
   await page.locator('.app-container--compact [data-work=true]').waitFor({timeout:6500});
@@ -512,7 +705,12 @@ try {
     return duration ? f?.duration===duration*60000 && !!f.paused===paused : f===null;
   },[duration,paused],{timeout:3000});
   await checkFocus(25,false);
-  await button('Expand chat').press('Enter');
+  await page.getByRole('button',{name:/Show all timers/}).click();
+  const greens=page.locator('.timers>div').filter({hasText:'greens'});
+  await greens.getByRole('button',{name:/Cancel timer/}).click();
+  await greens.waitFor({state:'detached'});
+  await checkFocus(25,false);
+  console.log('PASS Timer controls remain reachable during focus.');
   const command=async text=>{await box.fill(text);await box.press('Enter');};
   await command('pause focus');
   await checkFocus(25,true);

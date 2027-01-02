@@ -1,13 +1,58 @@
-# Salieri AI for Windows · 0.8.0
+# Salieri AI for Windows · 0.8.1
 
 If you have a local build, open `release/win-unpacked/Salieri AI.exe` directly. Leave its companion files in place.
 
 ## Start the portable app
 
-1. Extract the entire `Salieri-AI-0.8.0-windows-x64.zip` archive on Windows 10 or 11 x64 with WebView2. Keep the `backend` folder beside `Salieri AI.exe`.
+1. Extract the entire Windows x64 ZIP on Windows 10 or 11 with WebView2. Keep the `backend` folder beside `Salieri AI.exe`.
 2. Close any earlier Salieri instance. Run `Salieri AI.exe` and wait for Settings.
 3. For an OpenAI-compatible API, enter your provider's base URL, key and model ID. A blank base URL selects the OpenAI API. **Load models** requests the endpoint's model list. You can always type the ID yourself. For Ollama, select the local provider, enter the host and choose an installed model.
 4. **Test** sends a short prompt to the entered endpoint and may be billed by your provider. **Save** applies the form. Close Settings and click the mascot to chat.
+
+## New in 0.8.1
+
+### Find a conversation
+
+Open **Chats** and use the pencil beside a chat to give it a name. Save a blank name to go back to the first message. Type part of a title to narrow the list or press Enter to search messages. **Ctrl+F** starts a search in the current chat.
+
+Unsent images stay with their chat while the app is running, up to four chats at a time. Switching provider profiles, changing models, enabling Local Only or quitting clears them. The optional draft recovery setting saves text only.
+
+### Plan without memorizing commands
+
+Press **Ctrl+K** and type `task buy groceries tomorrow`, `remind me tomorrow at 8:30 to water plants` or `ingatkan minum besok jam 8`. The planner opens a draft. Check the title and date before saving. If the app leaves a weekday in the title, choose the date yourself. A timer shortcut like `1m 30s tea` starts immediately on Enter.
+
+Click a running timer’s name to add or subtract time or set the time remaining. Adjustments keep a paused timer paused. During focus, the timer count beside the desktop clock opens all running timers.
+
+In chat, try “Start a 30 second timer for the eggs” followed by “give it another ten seconds”. If you say “I'm tired”, your companion offers a five-minute break. The timer starts only when you accept.
+
+### Ask for a performance
+
+Try **“sing for me”** in chat or a voice call. Salieri sings a short wordless melody. **Ctrl+K → Performances** lists the available pieces and gestures. In chat, pause or scrub through a performance. **Encore** replays the same recording without adding a message. Say “something else” for a variation. Use **Stop playback**, type “stop” or interrupt a call to cut it short.
+
+| Try saying | What happens |
+| --- | --- |
+| “Sing a duet” or “nyanyi bareng” | The two voices trade phrases and harmonize. The selected companion stays on screen. |
+| “Hum something” or “sing a lullaby” | A quieter performance. |
+| “Play the violin” or “music box” | The companion bows in time with the recording or opens a clockwork box with a spinning star. |
+| “Dance for me”, “spin around”, “take a bow” | A short performance with the current character. |
+| “Make me laugh” or “surprise me” | A character-specific joke or a rotating selection of tricks. |
+| “Come closer” | Walk toward the pointer on the current monitor. |
+| “Go away” | Walk to the edge and hide in the tray. Use Alt+Shift+S or the tray to return. |
+
+Performances use bundled recordings, work in **Local Only** and need no streaming service. Each voice has three singing phrases and two hums. The library also includes a duet and two instrumentals. A direct music request plays even with spoken chat replies off. Quiet hours suppress music. The encore context expires after 90 seconds, changing chats or another unrelated backend request. Requests for specific commercial songs are outside the built-in library.
+
+### Small gestures
+
+In Companion or Pet mode, leave Salieri on the desktop for a minute. The scientist might brush back her hair or sip coffee. The conductor might straighten his lapel or practice a few beats. Between 10 pm and 6 am the two prefer quieter activities. These short animations run locally and never spend treats.
+
+- **On the desktop**, try a gentle pat, a few cheek pokes, or a quick drag and release. Look for the eyes to lead a turn and the hair and feet to settle after landing. Walks now have light footsteps. Use **Settings → Desktop → Sound effects** to change the volume.
+- **During focus**, the companion can pause at the desk to stretch or take a sip. The timer keeps running. Normal idle activities stay paused.
+- **In chat**, try “Set a two minute timer”, “Pause it”, “Take 20 seconds off it” and “Resume it”. For a correction across a clock question, try “Add a task to finish the slides today”, “What time is it?”, “No, I meant tomorrow” and “Maksudku hari ini”. These work in Local Only.
+- **In Voice settings**, reconnecting a headset refreshes the device list when Windows reports the change. If a selected microphone disappears or its name is ambiguous, select the intended device again. Salieri won't silently change to another microphone.
+
+The 3D view pauses when off screen and draws fewer frames when idle or asleep. Windows reduced motion still takes priority. Hiding Salieri in the tray stops 3D painting. After 12 seconds out of view, unused character models release their graphics resources. On return, Salieri rebuilds the live model.
+
+Local voice models load on demand. After two minutes without inference, Salieri releases the idle speech model and its cached styles, or the idle transcription model. The next voice request may take longer while its model reloads.
 
 ## New in 0.8.0
 
@@ -219,11 +264,11 @@ Usage shows successful requests and estimated token totals per profile and calen
 
 Hold Ctrl+Space with Salieri focused for one voice message and release to transcribe. Review the draft and press Enter to send. Turn off transcript review for immediate submission. This shortcut works in character mode or chat. With an active call, use the on-screen controls.
 
-In **Settings → Voice → Speaking voice**, preview the female (F4) and male (M4) chibi voices, choose English or Bahasa Indonesia and adjust speaking speed. The current character selects the voice, including for imported cards. Both run on your CPU using the same bundled Supertonic 3 model. No speech key or network connection is needed. [Voice setup and model license](../docs/VOICE.md).
+In **Settings → Voice → Speaking voice**, preview Salieri and Maestro. The default Puff voices use short, wordless chatter generated locally with the [Voice Studio](voice-lab/README.md) renderer. Use **Read aloud** for spoken words or choose Supertonic for automatic narration in English or Bahasa Indonesia. No speech key or network connection is needed. You can install Qwen3 for English or opt into ElevenLabs with a separate key and per-character voice IDs. See [voice setup, privacy and model license](../docs/VOICE.md).
 
 For sound effects, use the speaker button in **Companion** or choose **Settings → Desktop → Sound effects**. Volume changes apply immediately and stay on this device. Effects start at 45%. Muting them leaves spoken replies alone. Idle activities are silent, and effects pause during quiet hours, calls and dictation.
 
-Both characters blink, breathe and react to the reply, with distinct expressions for listening, thinking and speaking. Mouth movement follows the volume of the reply when Web Audio is available. The Windows reduced motion setting disables the animated poses and mouth movement.
+Both characters blink, breathe and react to the reply, with distinct expressions for listening, thinking and speaking. Mouth movement follows speech timings when available and audio levels otherwise. The Windows reduced motion setting disables the animated poses and mouth movement.
 
 - For one message, press the microphone in quick reply or chat. Press **Stop and transcribe** to finish or **Cancel voice input** to discard.
 - Open **Voice call** in chat. The microphone stays off until you press **Start speaking**. Use **Send now** when done. The meter shows input while listening and playback volume during spoken replies.
@@ -274,10 +319,22 @@ From `desktop`, run the following to type-check, build and verify a portable arc
 
 ~~~powershell
 npm run build
-python -m zipfile -e ../release/Salieri-AI-0.8.0-windows-x64.zip src-tauri/target/verify
+python -m zipfile -e ../release/Salieri-AI-0.8.1-windows-x64.zip src-tauri/target/verify
 ../backend/.venv/Scripts/python.exe scripts/smoke_windows.py src-tauri/target/verify
 ~~~
 
 To check the built chat against the unpacked backend, run `npm run test:daily` from `desktop` with Edge installed. The test uses an empty Local Only profile and replaces native window controls. Set `$env:SALIERI_SCREENSHOTS='1'` to save screenshots in `desktop/visual-results`.
+
+### Checking desktop memory on Windows
+
+Quit the running app from the tray before profiling. From `desktop`, use a host Python with `psutil` installed and a current unpacked build. The script starts a temporary Local Only profile, waits 14 seconds and samples the app, its Python backend and all WebView2 children once per second.
+
+~~~powershell
+python scripts/profile_windows.py 20 --soak 5
+python scripts/profile_windows.py 10 --states --cycles 2
+node scripts/test_rig_memory.mjs
+~~~
+
+The first command prints six consecutive idle windows. See the [0.8.1 results](../docs/PERFORMANCE.md) for the measured changes. Compare the **total** median private working set in MiB. Summed RSS counts shared Windows pages repeatedly. CPU is normalized across logical processors. The second command uses a temporary local WebView2 debugger and `websockets` from `backend/.venv` to check chat, collapse, tray and restore. Compare these samples separately from the first run. The Edge test checks both characters, delayed resource disposal and animated recovery.
 
 This build is unsigned. Distribution and automatic updates are separate from local packaging.

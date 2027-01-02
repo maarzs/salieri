@@ -15,6 +15,33 @@ function load(name) {
 }
 
 const { restoreDrafts, serializeDrafts } = load('draftStore');
+const { ImageDrafts } = load('imageDrafts');
+
+test('attachment decoding is per chat and never restores a stale selection', async () => {
+  const images=new ImageDrafts(()=>{});
+  let finish;
+  const old=images.choose(1,()=>new Promise(resolve=>{finish=resolve;}));
+  await images.choose(1,async()=>'new');
+  await images.choose(2,async()=>'other chat');
+  finish('first');
+  await old;
+  assert.equal(images.read(1),'new');
+  assert.equal(images.read(2),'other chat');
+  const pending=images.choose(1,async()=>'pending');
+  images.clear(1);
+  await pending;
+  assert.equal(images.read(1),'');
+  assert.equal(new ImageDrafts(()=>{}).read(2),'');
+});
+
+test('image drafts are bounded without evicting another chat', async () => {
+  const images=new ImageDrafts(()=>{});
+  for(let i=1;i<=4;i++)assert.ok(await images.choose(i,async()=>String(i)));
+  assert.equal(await images.choose(5,async()=>'5'),false);
+  assert.equal(images.read(1),'1');
+  images.clear(3);
+  assert.ok(await images.choose(5,async()=>'5'));
+});
 
 test('restoreDrafts treats legacy null as empty', () => {
   assert.deepEqual([...restoreDrafts(null)], []);

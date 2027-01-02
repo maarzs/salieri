@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/maarzs/salieri/releases/download/v0.8.0/Salieri-AI-0.8.0-windows-x64.zip">Download for Windows x64</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/maarzs/salieri/releases/tag/v0.8.0">Release notes &amp; checksum</a>
+  <strong><a href="https://github.com/maarzs/salieri/releases/download/v0.8.1/Salieri-AI-0.8.1-windows-x64.zip">Download for Windows x64</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/maarzs/salieri/releases/tag/v0.8.1">Release notes &amp; checksum</a>
   &nbsp; · &nbsp; <a href="desktop/README.md">Setup guide</a>
 </p>
 
@@ -20,9 +20,9 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-347d64" alt="MIT license"></a>
 </p>
 
-## What’s new in 0.8.0
+## What’s new in 0.8.1
 
-The scientist and the conductor are now animated in **3D**. Shift-click a hand to wave or the top of their head for a pat. Click to chat at a desk that changes with the time of day. Scroll up through a long conversation and the room folds into a portrait.
+Ask Salieri to **“play the violin”** and watch the bow follow the music. Try “sing a duet” to hear both voices, or open **Ctrl+K → Performances** to browse the collection. The recordings work offline.
 
 <p align="center">
   <img src="docs/screenshots/lamplight.png" width="31%" alt="The scientist at her desk at dusk">
@@ -30,11 +30,11 @@ The scientist and the conductor are now animated in **3D**. Shift-click a hand t
   <img src="docs/screenshots/night-radio.png" width="31%" alt="A voice call with the microphone listening">
 </p>
 
-- **Pocket** lets you drop files onto Salieri to make a ZIP or resize an image locally. Your originals stay untouched and the files stay out of chat.
-- **Check-ins** let you say “Ask me tomorrow at 6 pm about my interview.” Salieri waits for a quiet moment on your desktop to ask how it went. Use a reminder when the exact time matters.
-- **Right-click** for shortcuts. Press **Ctrl+K** and type `1:30 tea` to start a quick timer. All three tools work without an API key.
+- **Adjust a timer in conversation.** Start a timer for the eggs, then say “give it another ten seconds”. Direct commands work in Local Only.
+- **Pick up where you left off.** Rename chats, search messages with **Ctrl+F**, and switch chats without losing an unsent image.
+- **Keep model requests smaller.** Salieri selects relevant controls on your device. A reminder question can use just six commands, while ambiguous requests keep more options open.
 
-[See everything new in 0.8.0](desktop/README.md#new-in-080)
+[See everything new in 0.8.1](desktop/README.md#new-in-081)
 
 ## Explore the desktop companion
 
@@ -43,6 +43,8 @@ Type **“show me your room”** to visit Salieri’s study. Rearrange the furni
 Open [Character studio](desktop/README.md#character-studio) to change a smile, tune the blink interval or give chat a new palette. Export a pack with your character card, room background, voice choice and reaction sound.
 
 Press **Ctrl+K → Clipboard tools** to read copied text aloud locally. For a translation, summary or explanation, review the text and confirm before sending it to your chosen model. The global shortcut is optional.
+
+With model chat enabled, Salieri tries local commands first. For indirect requests, it uses the message and, for short follow-ups, the latest exchange to choose which controls to offer your model. For example, “try the second one” can refer to a choice between violin and music box. Clear greetings skip the command list. Uncertain requests can still use the full list. This selection runs on your device without an extra model call.
 
 ## Make Salieri your own
 
@@ -76,7 +78,7 @@ The two characters have different voices and personalities. One is sharp-tongued
 
 ## Get started
 
-The [portable ZIP](https://github.com/maarzs/salieri/releases/download/v0.8.0/Salieri-AI-0.8.0-windows-x64.zip) includes the app, Python runtime and voice dependencies. You need Windows 10 or 11 x64 with WebView2. Local commands work without a chat model. The Windows build is unsigned.
+The [portable ZIP](https://github.com/maarzs/salieri/releases/download/v0.8.1/Salieri-AI-0.8.1-windows-x64.zip) includes the app, Python runtime and voice dependencies. You need Windows 10 or 11 x64 with WebView2. Local commands work without a chat model. The Windows build is unsigned.
 
 1. **Extract the entire ZIP** and run `Salieri AI.exe`. Keep the `backend` folder beside it. If you’re upgrading, quit the previous version from the tray first.
 2. **Choose a provider** in Settings. Bring your own API key or run an installed model on your PC.

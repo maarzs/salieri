@@ -47,17 +47,23 @@ class Presence:
         hour = datetime.now().hour
         personal = f", {name}" if name else ""
         if last and time.time() - last >= 48*3600:
-            return f"Welcome back{personal}. Where should we pick up?"
+            if character == "male":
+                return f"Welcome back{personal}. Quite the intermission."
+            return f"Welcome back{personal}. You missed very little."
         if mood in ("sad", "concerned"):
             return f"Hey{personal}. How are things now?"
         if self.familiarity(character) == "familiar":
-            return f"Good to see you{personal}. Pick up where we left off or start something new?"
+            if character == "male":
+                return f"Ah{personal}. My favorite audience."
+            return f"Oh, hey{personal}. Your usual seat’s free."
         if character == "male":
-            return "Systems ready. Shall we continue?" if last else "Standing by, Master."
+            if hour >= 23 or hour < 5:
+                return f"A late performance{personal}. Pianissimo, then."
+            return f"Right on cue{personal}. Shall we resume?" if last else f"Welcome{personal}. The maestro is ready."
         if hour >= 23 or hour < 5:
-            return "Still up? Let’s make the last task a small one."
+            return f"Hey{personal}. Fewer interruptions at this hour."
         greeting = "Morning" if hour < 12 else "Afternoon" if hour < 18 else "Evening"
-        return f"{greeting}{personal}. What are we working on?"
+        return f"{greeting}{personal}. Nothing’s on fire. Good start."
 
     def cue(self, character):
         _, _, last, late_days = self._state(character)

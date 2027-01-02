@@ -26,13 +26,13 @@ class VoiceTools:
 
     async def handle(self, ws, data):
         action = data.get("action")
-        if action == "stop_test":
-            task = self.tasks.get("test")
+        if action in ("stop_test", "stop_preview"):
+            task = self.tasks.get(action[5:])
             if task and not task.done():
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
             return
-        if action not in ("test", "preview", "download", "inventory", "speakers"):
+        if action not in ("test", "preview", "download", "inventory", "speakers", "enhanced_status", "enhanced_install"):
             return
         if action in self.tasks and not self.tasks[action].done():
             if action != "speakers":
@@ -42,7 +42,21 @@ class VoiceTools:
 
     async def run(self, ws, action, data):
         try:
-            if action == "test":
+            if action in ("enhanced_status", "enhanced_install"):
+                from enhanced_voice import installed, install
+                if action == "enhanced_install":
+                    if self.backend.settings.get("local_only") or data.get("confirmed") is not True:
+                        await self.send(ws, action, error="Confirm the download with Local Only off.")
+                        return
+                    async def report(content):
+                        await self.send(ws, action, busy=True, ready=False, content=content)
+                    await install(report)
+                ready = installed()
+                task = self.tasks.get("enhanced_install")
+                busy = action == "enhanced_status" and bool(task and not task.done())
+                await self.send(ws, action, ready=ready, busy=busy,
+                                content="Installing…" if busy else "Ready offline" if ready else "Not installed")
+            elif action == "test":
                 if self.backend.voice_busy:
                     raise RuntimeError("Finish the current recording first.")
                 await self.test(ws, data)
@@ -62,9 +76,27 @@ class VoiceTools:
                 else:
                     text = ("Hore! Kamu kembali! Mau mulai dari mana hari ini?"
                             if engine.language == "id" else "Hey! You're back! I saved you a seat. What's first?")
-                if engine.engine != "bundled":
+                if engine.engine == "elevenlabs":
+                    settings = self.backend.settings
+                    if settings.get("local_only"):
+                        await self.send(ws, action, error="Local Only blocks ElevenLabs previews.")
+                        return
+                    fields = ("eleven_female", "eleven_male", "eleven_model", "eleven_key")
+                    config = settings.preview({k: data[k] for k in fields if k in data}).effective()
+                    engine.configure_output(config)
+                    if not engine.cloud:
+                        await self.send(ws, action, error="Enter the ElevenLabs key and this character’s voice ID.")
+                        return
+                if engine.engine == "qwen" and engine.language == "en":
+                    from enhanced_voice import installed
+                    if not installed():
+                        await self.send(ws, action, error="Install the enhanced voice before previewing it.")
+                        return
+                if engine.engine in ("voicevox", "aivis"):
                     text = "こんにちは。今日も一緒に頑張りましょう。"
-                packet = await asyncio.wait_for(tts_packet(engine, text), 15)
+                if engine.engine == "puff":
+                    text = "Oh, you're back! Missed me?"
+                packet = await asyncio.wait_for(tts_packet(engine, text), 120 if engine.engine == "qwen" else 45)
                 if not packet:
                     raise RuntimeError("Cannot play the selected voice. Check your speech engine.")
                 packet.pop("type", None)
@@ -80,12 +112,14 @@ class VoiceTools:
         except MicrophoneError as exc:
             await self.send(ws, action, error=str(exc))
         except Exception as exc:
-            log.warning("Voice %s failed: %s", action, exc)
+            log.warning("Voice %s failed: %s", action, type(exc).__name__)
             message = {"download": "Download failed. Check your connection and disk space, then retry.",
                        "inventory": "Cannot read the Whisper cache.",
                        "test": "Cannot test microphone. Check the input device and permissions.",
                        "speakers": "Cannot load voices. Start the engine or enter a style ID manually.",
-                       "preview": "Voice preview failed. Check the local engine, speaker ID or bundled files."}[action]
+                       "enhanced_status": "Cannot check the local voice files.",
+                       "enhanced_install": "Install failed. Check Python 3.10–3.12, storage and network, then retry.",
+                       "preview": "Preview failed. Check the selected voice and engine."}[action]
             await self.send(ws, action, error=message, request=data.get("request"))
 
     async def test(self, ws, data):

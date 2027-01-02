@@ -25,6 +25,16 @@ class Draft:
     repeat: str = ""
 
 
+@dataclass(frozen=True)
+class Review:
+    """One prepared local change bound to the item the user actually saw."""
+    title: str
+    data: dict
+    thread: int
+    kind: str = ""
+    original: dict | None = None
+
+
 def planning_kind(text):
     q = text.casefold().strip()
     if len(q) > 600 or not q or q[0] in "'\"“‘\x60" or re.search(
